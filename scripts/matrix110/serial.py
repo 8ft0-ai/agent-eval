@@ -220,7 +220,7 @@ def execute(state, path, cell, grader_sha):
         save(path, state)
         return
     grade_id = submit(state, path, cell, "grade", PRIVATE, PRIVATE_WORKFLOW, grader_sha,
-                      dict(run_id=public_id, task_id=cell["task"]))
+                      dict(run_id=public_id, task_id=cell["task"], source_repo=PUBLIC))
     result = wait_for_run(PRIVATE, grade_id)
     if result["headSha"] != grader_sha or result["event"] != "workflow_dispatch":
         raise RuntimeError("Private workflow provenance mismatch")
