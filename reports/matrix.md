@@ -1,0 +1,26 @@
+# Standalone public-visible benchmark
+
+Protocol: public_visible_v1 — visible-test pass percentage, **not** historical private /90.
+Unattempted and ungradeable cells have no numerical score.
+
+## Agent × model: graded / terminal / configured (8 first-pass tasks)
+
+| Agent | ultra | lightning | bolt | super | minimax |
+|---|---:|---:|---:|---:|---:|
+| opencode | 0/0/1 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| mini | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| claude | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| continue | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| qwen | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| codex | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| aider | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+
+## Attempts
+
+| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
+|---|---|---|---|---:|---|---:|---|
+| ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — |
