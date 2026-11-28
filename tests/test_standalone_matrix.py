@@ -23,6 +23,21 @@ class StandaloneMatrixTests(TestCase):
         b = next(matrix.queue(['opencode'], ['ultra'], [matrix.TASKS[0]], 1, 'b' * 40))
         self.assertNotEqual(a[0], b[0])
 
+    def test_configuration_version_changes_attempt_id(self):
+        a = next(matrix.queue(['opencode'], ['ultra'], [matrix.TASKS[0]], 1, 'a' * 40, 'default'))
+        b = next(matrix.queue(['opencode'], ['ultra'], [matrix.TASKS[0]], 1, 'a' * 40, 'credential-v2'))
+        self.assertNotEqual(a[0], b[0])
+
+    def test_auto_continue_is_opt_in_and_stops_on_infrastructure_failure(self):
+        workflow = (SOURCE.parents[2] / '.github/workflows/matrix-controller.yml').read_text()
+        self.assertIn('auto_continue:', workflow)
+        self.assertIn('default: false', workflow)
+        self.assertIn('flags+=(--auto-continue)', workflow)
+        self.assertIn('"'+chr(36)+'{flags[@]}"', workflow)
+        code = SOURCE.read_text()
+        self.assertIn('"execution_failed"', code)
+        self.assertIn('"setup_blocked"', code)
+
     def test_invalid_selector_is_rejected(self):
         for selection in ('ultra,ultra', 'private-paid-route'):
             with self.assertRaises(ValueError):

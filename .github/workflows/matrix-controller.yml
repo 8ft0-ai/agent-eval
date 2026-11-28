@@ -22,6 +22,16 @@ on:
         required: true
         default: '1'
         type: string
+      configuration:
+        description: Stable environment/configuration cohort ID
+        required: true
+        default: default
+        type: string
+      auto_continue:
+        description: Keep scheduling bounded batches until selected cells complete or route is held
+        required: true
+        default: false
+        type: boolean
       max_cells:
         description: Maximum new attempts this controller invocation, 1–32
         required: true
@@ -54,8 +64,13 @@ jobs:
           SELECTED_TASKS: ${{ inputs.tasks }}
           REPEATS: ${{ inputs.repeats }}
           MAX_CELLS: ${{ inputs.max_cells }}
+          CONFIGURATION: ${{ inputs.configuration }}
+          AUTO_CONTINUE: ${{ inputs.auto_continue }}
         run: |
+          flags=()
+          if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
           python3 scripts/matrix110/standalone.py \
             --agents "$SELECTED_AGENTS" --models "$SELECTED_MODELS" \
             --tasks "$SELECTED_TASKS" --repeats "$REPEATS" \
-            --max-cells "$MAX_CELLS" --publish
+            --configuration "$CONFIGURATION" \
+            --max-cells "$MAX_CELLS" --publish "${flags[@]}"
