@@ -27,6 +27,10 @@ The preferred design is **one master controller**, plus reusable runner, indepen
 
 ## Status
 
-**Public runner and serial controller migrated for validation.** The private grader remains pinned to the historical agent-runner; live execution from this repository must not be accepted as independently graded until the new repository SHA is explicitly admitted by the private grader. The new repository needs an NVIDIA_API_KEY GitHub Actions secret before live inference.
+**Public runner and serial controller migrated and tested.** The independent private grader explicitly admits the frozen `agent-eval` runner at `runner-110-v1` (`a22e0224`), while preserving historical source admission. The master controller executes pinned-tag workflows even as `main` changes for reporting.
+
+**Live inference is not yet accepted from this repository:** `NVIDIA_API_KEY` has not been provisioned for its Actions workflow; automated credential transfer was blocked by host safety controls. Until that secret is configured and a live candidate and private grade both pass, the original `agent-runner` remains the proven execution path.
+
+See the [five accepted legacy pilot records](reports/issue110/historical-agent-runner.md) and their original run/grade links.
 
 The current independently graded results remain in the [private #110 scoreboard](https://github.com/8ft0-ai/opencode-eval/blob/main/reports/issue110/results.md); existing evidence stays with its original source until safely migrated.
