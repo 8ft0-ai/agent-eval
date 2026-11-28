@@ -57,9 +57,9 @@ def selected(csv: str, allowed: tuple[str, ...], kind: str) -> list[str]:
     return values
 
 
-def queue(agents, models, tasks, repeats, sha):
+def queue(agents, models, tasks, repeats, sha, configuration="default"):
     for model, agent, task, repeat in product(models, agents, tasks, range(1, repeats + 1)):
-        config = {"protocol": PROTOCOL, "runner_revision": sha, "model": model,
+        config = {"protocol": PROTOCOL, "runner_revision": sha, "configuration": configuration, "model": model,
                   "agent": agent, "task": task, "repetition": repeat}
         ident = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:24]
         yield ident, config
@@ -248,9 +248,10 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         record["grade_sha256"] = sha256(grade_artifact["grade.json"]).hexdigest()
         record["status"] = "graded" if grade.get("status") == "graded" else "ungradeable"
     else:
-        record["status"] = "ungradeable" if receipt.get("patch_withheld") else "execution_failed"
+        # No source-only patch is ungradeable, not a zero or implicit agent success.
+        record["status"] = "ungradeable"
         record["reason"] = receipt.get("patch_withheld") or "no_public_grade"
-    if record["status"] == "graded" and record["reported_models"] != [record["requested_model"]]:
+    if (record["status"] == "graded" or record.get("reported_models")) and record.get("reported_models") != [record.get("requested_model")]:
         record["status"] = "model_identity_unverified"
     save(path, record, publish)
 
@@ -264,7 +265,16 @@ def main():
     p.add_argument("--max-cells", type=int, default=8)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--publish", action="store_true", help="Git commit/push each receipt to current main")
+    p.add_argument("--configuration", default="default", help="Version of agent/model/environment configuration")
+    p.add_argument("--auto-continue", action="store_true", help="Dispatch the next bounded master run automatically")
     args = p.parse_args()
+    if args.configuration not in ("default",) and not (
+        1 <= len(args.configuration) <= 64
+        and all(c.isalnum() or c in "-_." for c in args.configuration)
+    ):
+        p.error("configuration must be a short stable identifier")
+    if args.auto_continue and (not args.publish or args.dry_run):
+        p.error("--auto-continue requires live --publish")
     if not 1 <= args.repeats <= 10 or not 1 <= args.max_cells <= 32:
         p.error("repeats 1–10, max-cells 1–32")
     agents = selected(args.agents, AGENTS, "agents")
@@ -273,7 +283,8 @@ def main():
     repository = "dry-run/local" if args.dry_run else repo()
     sha = "0" * 40 if args.dry_run else revision(repository)
     done = 0
-    for ident, config in queue(agents, models, tasks, args.repeats, sha):
+    blocked = False
+    for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
         path = ROOT / "results/attempts" / f"{ident}.json"
         if path.exists():
             record = json.loads(path.read_text())
@@ -292,7 +303,31 @@ def main():
         evaluate(repository, ident, record, sha, path, args.publish)
         print(f"{ident}: {record['status']}", flush=True)
         done += 1
+        statuses = record.get("provider_statuses") or []
+        if record["status"] != "graded" and sum(x in (429, 503) for x in statuses) >= 3:
+            record["status"] = "provider_blocked"
+            record["reason"] = "upstream_429_or_503_circuit_breaker"
+            save(path, record, args.publish)
+        if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed"}:
+            blocked = True
+            print("HOLD: route or environment requires review", flush=True)
+            break
     print(f"Processed {done} selected new attempts", flush=True)
+    if args.auto_continue and done > 0 and not blocked:
+        remaining = 0
+        for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
+            path = ROOT / "results/attempts" / (ident + ".json")
+            if not path.exists() or json.loads(path.read_text()).get("status") not in TERMINAL:
+                remaining += 1
+        if remaining:
+            # Schedule another bounded job instead of exceeding Actions job limits.
+            gh("workflow", "run", "matrix-controller.yml", "-R", repository, "--ref", "main",
+               "-f", "agents=" + ",".join(agents), "-f", "models=" + ",".join(models),
+               "-f", "tasks=" + ",".join(tasks), "-f", "repeats=" + str(args.repeats),
+               "-f", "max_cells=" + str(args.max_cells),
+               "-f", "configuration=" + args.configuration,
+               "-f", "auto_continue=true")
+            print(f"Queued next bounded master run ({remaining} cells outstanding)", flush=True)
 
 
 if __name__ == "__main__":
