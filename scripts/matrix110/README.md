@@ -5,7 +5,7 @@ GitHub Actions grader. It does not run candidate patches locally, handle model
 credentials, create a new grading service, or alter frozen tasks.
 
 * Run it on an authorised machine with an authenticated gh CLI (Voyager).
-* Public runner SHA is frozen to main at first dispatch and pinned in the journal. The private grader main SHA is recorded at
+* Public runner SHA is frozen to the immutable `runner-110-v1` tag, and recorded in the journal. Publishing reports to `main` does not invalidate or change experiment source. The private grader main SHA is recorded at
   first dispatch. Stop and reconcile after either repository changes.
 * Every GitHub dispatch is journalled before submission. On interruption,
   rerunning the same command resumes the known run or reconciles the one

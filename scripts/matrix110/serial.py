@@ -19,6 +19,7 @@ PUBLIC = "8ft0-ai/agent-eval"
 PRIVATE = "8ft0-ai/opencode-eval"
 RUNNER = ""  # Frozen to current public main on the first dispatch; then journal-pinned.
 PUBLIC_WORKFLOW = "hosted-nemotron.yml"
+PUBLIC_REF = "runner-110-v1"  # Immutable tag: publishing new results on main cannot change the runner.
 PRIVATE_WORKFLOW = "grade-candidate.yml"
 AGENTS = ("opencode", "mini", "cline", "goose", "pi", "copilot",
           "claude", "continue", "qwen", "codex", "aider")
@@ -44,7 +45,8 @@ def gh(*args, json_result=False):
 
 
 def head(repo):
-    return gh("api", f"repos/{repo}/commits/main", "--jq", ".sha")
+    ref = PUBLIC_REF if repo == PUBLIC else "main"
+    return gh("api", f"repos/{repo}/commits/{ref}", "--jq", ".sha")
 
 
 def runs(repo, workflow):
@@ -144,7 +146,7 @@ def submit(state, path, cell, prefix, repo, workflow, sha, fields):
         cell[base_key] = max((r["databaseId"] for r in runs(repo, workflow)), default=0)
         cell[phase_key] = prefix + "_dispatch_intent"
         save(path, state)
-        gh("workflow", "run", workflow, "-R", repo, "--ref", "main",
+        gh("workflow", "run", workflow, "-R", repo, "--ref", PUBLIC_REF if repo == PUBLIC else "main",
            *(arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")))
         cell[phase_key] = prefix + "_dispatched"
         save(path, state)
@@ -261,7 +263,7 @@ def main():
     state = json.loads(args.state.read_text()) if args.state.exists() else {"schema": 1, "cells": {}}
     RUNNER = state.get("runner_sha") or head(PUBLIC)
     if head(PUBLIC) != RUNNER:
-        raise RuntimeError("Public runner main changed; freeze a new policy cohort before dispatch")
+        raise RuntimeError("Public runner tag changed; freeze a new policy cohort before dispatch")
     grader_sha = head(PRIVATE)
     if state.get("runner_sha", RUNNER) != RUNNER:
         raise RuntimeError("Existing journal belongs to another runner cohort")
