@@ -1,34 +1,30 @@
-# Issue #110 — serial agent × model matrix
+# Standalone benchmark controller
 
-This driver uses the public GitHub Actions agent-eval runner and the private
-GitHub Actions grader. It does not run candidate patches locally, handle model
-credentials, create a new grading service, or alter frozen tasks.
+The active, fork-independent controller is standalone.py.
 
-* Run it on an authorised machine with an authenticated gh CLI (Voyager).
-* Public runner SHA is frozen to the immutable `runner-110-v1` tag, and recorded in the journal. Publishing reports to `main` does not invalidate or change experiment source. The private grader main SHA is recorded at
-  first dispatch. Stop and reconcile after either repository changes.
-* Every GitHub dispatch is journalled before submission. On interruption,
-  rerunning the same command resumes the known run or reconciles the one
-  possible GitHub run. It never silently sends a duplicate attempt.
-* At most one candidate and its private grade are processed at a time.
-  The existing GitHub Actions public and private job limits remain active.
-* Frozen candidate grades are reported out of 90; no hidden test material,
-  candidate patches or credentials enter the generated results Markdown.
-* The default model subset is Ultra, Lightning and Bolt. Super VL requires
-  verified model identity; MiniMax requires reliable NVIDIA capacity.
-  Explicitly extend --models only after the route is admitted.
+- Discover the fork repository from the authenticated gh CLI (no hardcoded owner).
+- Dispatch one public candidate run at a time, pinned to standalone-public-v1.
+- Record durable dispatch intent before sending a request; resume without silently
+  duplicating ambiguous executions.
+- Download the public candidate and visible-grader receipts and verify identity.
+- Save an immutable JSON record per experiment and its source-only patch when present.
+- Regenerate reports/matrix.md and reports/attempts.csv.
+- On GitHub Actions, publish records to the fork using the master controller
+  workflow with actions:write and contents:write permissions. The candidate
+  workflow itself has only contents:read and never receives a write credential.
 
-Example pilot (one task per pair):
+Offline selection example:
 
-    python3 scripts/matrix110/serial.py --pilot \
-      --models ultra,lightning --max-cells 2 \
-      --state ~/.local/state/agent-eval/matrix110.json
+    python3 scripts/matrix110/standalone.py --agents opencode,mini \
+      --models ultra,bolt \
+      --tasks feature.minimal_report_format_001 --repeats 3 --dry-run
 
-Continue the same pilot by omitting max-cells, then finish remaining tasks
-by omitting --pilot. The journal persists on the authorised host; its companion
-.md is a sanitised results table suitable for copying to the repository.
-Do not launch two drivers against the same journal concurrently.
+Authenticated execution example:
 
-A full 11 × 5 × 8 grid is 440 *target* cells. Unsupported or provider-blocked
-cells are explicitly unscored, not treated as zero. Historical #88–#104 runs
-are retained separately and never pooled with this policy cohort.
+    python3 scripts/matrix110/standalone.py --agents opencode,mini \
+      --models ultra,bolt --tasks feature.minimal_report_format_001 \
+      --max-cells 4 --publish
+
+Use GitHub Actions > Master benchmark controller to run without a local machine.
+This benchmark uses the distinct public_visible_v1 scoring protocol; old private
+scored receipts remain archived rather than mixed into the public cohort.

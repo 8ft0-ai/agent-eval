@@ -1,0 +1,61 @@
+name: Master benchmark controller
+on:
+  workflow_dispatch:
+    inputs:
+      agents:
+        description: Comma-separated agents
+        required: true
+        default: opencode
+        type: string
+      models:
+        description: Comma-separated free NVIDIA model profiles
+        required: true
+        default: ultra
+        type: string
+      tasks:
+        description: Comma-separated frozen engineering tasks
+        required: true
+        default: root_cause.relay_request_correlation_001
+        type: string
+      repeats:
+        description: Repetitions per combination, 1–10
+        required: true
+        default: '1'
+        type: string
+      max_cells:
+        description: Maximum new attempts this controller invocation, 1–32
+        required: true
+        default: '8'
+        type: string
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+jobs:
+  controller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: true
+          ref: main
+      - name: Configure Git author
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Serial dispatch, grading receipts and durable results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED_AGENTS: ${{ inputs.agents }}
+          SELECTED_MODELS: ${{ inputs.models }}
+          SELECTED_TASKS: ${{ inputs.tasks }}
+          REPEATS: ${{ inputs.repeats }}
+          MAX_CELLS: ${{ inputs.max_cells }}
+        run: |
+          python3 scripts/matrix110/standalone.py \
+            --agents "$SELECTED_AGENTS" --models "$SELECTED_MODELS" \
+            --tasks "$SELECTED_TASKS" --repeats "$REPEATS" \
+            --max-cells "$MAX_CELLS" --publish
