@@ -7,7 +7,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 0/1/2 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| opencode | 1/2/2 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -24,4 +24,4 @@ Unattempted and ungradeable cells have no numerical score.
 | ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
 |---|---|---|---|---:|---|---:|---|
 | ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
-| d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | running | — | — |
+| d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |

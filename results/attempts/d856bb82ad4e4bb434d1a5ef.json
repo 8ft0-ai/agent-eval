@@ -1,13 +1,60 @@
 {
   "agent": "opencode",
   "attempt_id": "d856bb82ad4e4bb434d1a5ef",
+  "clean_exit": true,
   "configuration": "credential-acceptance-20261129",
   "dispatch_baseline": 46197607929,
+  "duration_seconds": 41.28,
+  "failure_categories": [],
+  "grade": {
+    "protocol": "public_visible_v1",
+    "score_percent": 100.0,
+    "source_patch_sha256": "407a24d132ba8f9e7bcb7e2c638546b7ce4bcc8991f2c8d1a7813bae8c38ca83",
+    "status": "graded",
+    "task": "feature.minimal_report_format_001",
+    "test_outcomes": {
+      "visible_tests/test_json_format.py::test_json_has_version_one_schema": "passed",
+      "visible_tests/test_json_format.py::test_json_option_is_recognised": "passed",
+      "visible_tests/test_json_format.py::test_json_preserves_integer_latency": "passed",
+      "visible_tests/test_json_format.py::test_json_services_have_exact_current_records": "passed",
+      "visible_tests/test_json_format.py::test_text_format_is_still_supported": "passed"
+    },
+    "visible_passed": 5,
+    "visible_total": 5
+  },
+  "grade_sha256": "30f7afede2f0bc2a605458bc2f0e839f4d8512c97de235866155495cc5eee1bc",
   "model": "ultra",
+  "patch_sha256": "407a24d132ba8f9e7bcb7e2c638546b7ce4bcc8991f2c8d1a7813bae8c38ca83",
   "protocol": "public_visible_v1",
+  "provider_statuses": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
   "repetition": 1,
+  "reported_models": [
+    "nvidia/nemotron-3-ultra-550b-a55b"
+  ],
+  "repository": "8ft0-ai/agent-eval",
+  "requested_model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "requests": 16,
   "run_id": 46198532213,
   "runner_revision": "460b7d92f387db356bfbce38942502a7e67b5317",
-  "status": "running",
-  "task": "feature.minimal_report_format_001"
+  "status": "graded",
+  "task": "feature.minimal_report_format_001",
+  "version": "2.4.2",
+  "workflow_conclusion": "success"
 }
