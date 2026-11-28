@@ -1,36 +1,47 @@
 # Agent Eval
 
-Reproducible, low-cost evaluation of AI coding agents and language models on frozen engineering tasks.
+Standalone, public benchmark for AI coding agents and language models on frozen
+engineering tasks. Fork this repository and run evaluations without access to
+any other 8ft0-ai repository.
 
-## Purpose
+## Quick start
 
-Run complete benchmarks or selected agent × model × task combinations, repeat experiments when useful, resume incomplete runs safely, and publish independently graded results.
+1. Fork this repository and enable GitHub Actions.
+2. Configure repository Actions secret NVIDIA_API_KEY with your own authorised
+   free NVIDIA inference credential.
+3. Run Actions > Standalone public evaluation for one cell, or
+   Actions > Master benchmark controller for a sequential resumable slice.
+4. Inspect results/attempts and generated reports/matrix.md and
+   reports/attempts.csv. Source-only patches can be regraded with Docker.
 
-The initial target is **11 agents × 5 models × 8 frozen tasks = 440 first-pass attempts**. The governing benchmark specification is [opencode-eval#110](https://github.com/8ft0-ai/opencode-eval/issues/110).
+[Standalone instructions](docs/STANDALONE.md)
 
-## Architecture
+## Components
 
-The preferred design is **one master controller**, plus reusable runner, independent grader and results publisher components. Execution is sequential by default; results must be saved after each completed attempt.
+- scripts/hosted-screen.py and scripts/install-screen-cli.sh — 11 pinned agents.
+- tasks/engineering — eight frozen agent-visible tasks.
+- scripts/grading — networkless, unprivileged public visible-test grader.
+- scripts/matrix110/standalone.py — deterministic queue, resume, repeats,
+  missing-only dispatch, git-backed receipts, complete coverage reports.
+- .github/workflows/standalone-eval.yml — standard public GitHub runner.
+- .github/workflows/matrix-controller.yml — master flow and results publisher.
 
-- **This repository (public):** intended home for the controller, public agent execution, configuration and sanitised results.
-- **[agent-runner](https://github.com/8ft0-ai/agent-runner) (public):** existing, working GitHub-hosted execution. Preserve until migration is verified.
-- **[opencode-eval](https://github.com/8ft0-ai/opencode-eval) (private):** existing independent grader, frozen private tests and historical results. Do not transfer hidden grading content into this public repository.
+The full first-pass matrix is 11 agents × 5 models × 8 tasks = 440 attempts.
 
-## Operating constraints
+## Scientific integrity and security
 
-- Prefer free standard GitHub-hosted runners and genuinely free model inference. No paid inference fallback without authorisation.
-- Preserve exact agent versions, requested and served model identities, task revisions, execution protocols and independent grading provenance.
-- Run arbitrary slices and selected repetitions. Do not combine incompatible cohorts.
-- Save immutable per-attempt evidence in Git and derive full coverage, task-level, reliability and efficiency reports.
-- Missing and ungradeable results are **not** zero scores.
-- Keep untrusted candidate execution isolated from write-capable credentials and private evaluation material.
+Public grading protocol public_visible_v1 measures published visible-test pass
+percentage. Public tests may be overfitted. This is reproducible regression
+evidence, not a blind hidden correctness benchmark.
 
-## Status
+The five historical 90/90 results were graded with private hidden checks and
+remain [archived separately](reports/issue110/historical-agent-runner.md).
+Do not combine the two grading protocols.
 
-**Public runner and serial controller migrated and tested.** The independent private grader explicitly admits the frozen `agent-eval` runner at `runner-110-v1` (`a22e0224`), while preserving historical source admission. The master controller executes pinned-tag workflows even as `main` changes for reporting.
+No private hidden tests, reference patches, paid fallback or private credentials
+are included. The candidate runs with read-only GitHub permissions. The isolated
+grader runs without network, Linux capabilities or secrets. The master controller
+has write permission only for dispatch and results; it never executes candidate code.
 
-**Live inference is not yet accepted from this repository:** `NVIDIA_API_KEY` has not been provisioned for its Actions workflow; automated credential transfer was blocked by host safety controls. Until that secret is configured and a live candidate and private grade both pass, the original `agent-runner` remains the proven execution path.
-
-See the [five accepted legacy pilot records](reports/issue110/historical-agent-runner.md) and their original run/grade links.
-
-The current independently graded results remain in the [private #110 scoreboard](https://github.com/8ft0-ai/opencode-eval/blob/main/reports/issue110/results.md); existing evidence stays with its original source until safely migrated.
+Governing [issue #5](https://github.com/8ft0-ai/agent-eval/issues/5) and
+[archived original specification](docs/legacy-issue110.md).

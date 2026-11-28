@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Fork-independent, strictly sequential GitHub Actions evaluation controller.
+
+Run from a checkout, authenticated gh CLI and a git working tree.
+Candidate runs have contents:read; controller never executes candidate patches.
+"""
+from __future__ import annotations
+import argparse
+from hashlib import sha256
+from itertools import product
+import json
+import csv
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+AGENTS = ("opencode", "mini", "cline", "goose", "pi", "copilot", "claude", "continue", "qwen", "codex", "aider")
+MODELS = ("ultra", "lightning", "bolt", "super", "minimax")
+TASKS = (
+    "root_cause.relay_request_correlation_001", "feature.minimal_report_format_001",
+    "review.unsigned_observer_token_001", "recovery.stale_handover_001",
+    "diagnostics.ci_failure_investigation_001", "refactor.backwards_compatible_api_001",
+    "security.auth_boundary_repair_001", "performance.incremental_regression_001",
+)
+WORKFLOW = "standalone-eval.yml"
+REF = "standalone-public-v1"
+PROTOCOL = "public_visible_v1"
+TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked"}
+
+
+def command(*args, cwd=None, json_result=False, timeout=60):
+    proc = subprocess.run(args, cwd=cwd or ROOT, capture_output=True, text=True, timeout=timeout)
+    if proc.returncode:
+        raise RuntimeError("Command failed: " + str(args[:4]) + f" ({proc.returncode})")
+    return json.loads(proc.stdout) if json_result else proc.stdout.strip()
+
+
+def gh(*args, json_result=False):
+    return command("gh", *args, json_result=json_result)
+
+
+def repo():
+    return gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+
+
+def revision(repository):
+    return gh("api", f"repos/{repository}/commits/{REF}", "--jq", ".sha")
+
+
+def selected(csv: str, allowed: tuple[str, ...], kind: str) -> list[str]:
+    values = [x.strip() for x in csv.split(",")]
+    if not values or any(x not in allowed for x in values) or len(set(values)) != len(values):
+        raise ValueError("Invalid " + kind)
+    return values
+
+
+def queue(agents, models, tasks, repeats, sha):
+    for model, agent, task, repeat in product(models, agents, tasks, range(1, repeats + 1)):
+        config = {"protocol": PROTOCOL, "runner_revision": sha, "model": model,
+                  "agent": agent, "task": task, "repetition": repeat}
+        ident = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:24]
+        yield ident, config
+
+
+def runs(repository):
+    return gh("run", "list", "-R", repository, "--workflow", WORKFLOW, "--limit", "100",
+              "--json", "databaseId,event,headSha,status,conclusion", json_result=True)
+
+
+def reconcile(repository, baseline, sha):
+    eligible = [x["databaseId"] for x in runs(repository)
+                if x["databaseId"] > baseline and x["event"] == "workflow_dispatch" and x["headSha"] == sha]
+    if len(eligible) > 1:
+        raise RuntimeError("Multiple matching dispatches; manual reconciliation required")
+    return eligible[0] if eligible else None
+
+
+def render_reports():
+    folder = ROOT / "results/attempts"
+    records = []
+    for path in sorted(folder.glob("*.json")):
+        item = json.loads(path.read_text())
+        if item.get("protocol") == PROTOCOL:
+            records.append(item)
+    report = ROOT / "reports"
+    report.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# Standalone public-visible benchmark",
+        "",
+        "Protocol: " + PROTOCOL + " — visible-test pass percentage, **not** historical private /90.",
+        "Unattempted and ungradeable cells have no numerical score.",
+        "",
+        "## Agent × model: graded / terminal / configured (8 first-pass tasks)",
+        "",
+        "| Agent | " + " | ".join(MODELS) + " |",
+        "|---|" + "|".join("---:" for _ in MODELS) + "|",
+    ]
+    for agent in AGENTS:
+        values = []
+        for model in MODELS:
+            group = [r for r in records if r.get("agent") == agent and r.get("model") == model]
+            values.append(f"{sum(r.get('status') == 'graded' for r in group)}/{sum(r.get('status') in TERMINAL for r in group)}/{len(group)}")
+        lines.append("| " + agent + " | " + " | ".join(values) + " |")
+    lines.extend(["", "## Attempts", "",
+                  "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
+                  "|---|---|---|---|---:|---|---:|---|"])
+    for r in records:
+        grade = r.get("grade") or {}
+        score = f"{grade['visible_passed']}/{grade['visible_total']}" if r.get("status") in {"graded", "model_identity_unverified"} and grade.get("visible_total") else "—"
+        run = r.get("run_id")
+        workflow = f"[run](https://github.com/{r.get('repository', '')}/actions/runs/{run})" if run and r.get('repository') else "—"
+        lines.append("| " + " | ".join((
+            r["attempt_id"], r["agent"], r["model"], r["task"],
+            str(r["repetition"]), r["status"], score, workflow)) + " |")
+    (report / "matrix.md").write_text("\n".join(lines) + "\n")
+    fields = ("attempt_id", "agent", "model", "task", "repetition", "status",
+              "run_id", "runner_revision", "requested_model", "reported_models",
+              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256")
+    with (report / "attempts.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for r in records:
+            writer.writerow({k: json.dumps(r[k]) if isinstance(r.get(k), (list, dict)) else r.get(k, "") for k in fields})
+
+
+def save(path, record, publish=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+    render_reports()
+    if publish:
+        # Trusted controller data only; never evaluate downloaded source patches.
+        args = ["git", "add", "--", str(path.relative_to(ROOT)), "reports/matrix.md", "reports/attempts.csv"]
+        patch = ROOT / "results/patches" / (record["attempt_id"] + ".patch")
+        if patch.is_file():
+            args.append(str(patch.relative_to(ROOT)))
+        command(*args)
+        changed = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
+        if changed.returncode != 0:
+            command("git", "commit", "-m", "results: record " + record["attempt_id"])
+            command("git", "push", "origin", "HEAD:main")
+
+
+def download(repository, run_id, name):
+    with tempfile.TemporaryDirectory(prefix="agent-eval-receipt-") as tmp:
+        proc = subprocess.run(["gh", "run", "download", str(run_id), "-R", repository,
+                               "-D", tmp, "-n", name], cwd=ROOT, capture_output=True, text=True, timeout=90)
+        if proc.returncode:
+            return None
+        files = {}
+        for file in Path(tmp).rglob("*"):
+            if file.is_file():
+                if file.stat().st_size > 512 * 1024:
+                    raise RuntimeError("Oversized candidate receipt")
+                files[file.name] = file.read_bytes()
+        return files
+
+
+def wait(repository, run_id):
+    start = time.monotonic()
+    while time.monotonic() - start < 31 * 60:
+        result = gh("run", "view", str(run_id), "-R", repository,
+                    "--json", "headSha,status,conclusion,event", json_result=True)
+        if result["status"] == "completed":
+            return result
+        time.sleep(12)
+    raise RuntimeError("Timeout waiting for workflow; retain dispatch intent")
+
+
+def evaluate(repository, ident, record, sha, path, publish=False):
+    if "run_id" not in record:
+        if "dispatch_baseline" not in record:
+            record["dispatch_baseline"] = max((r["databaseId"] for r in runs(repository)), default=0)
+            record["status"] = "dispatch_intent"
+            save(path, record, publish)
+            gh("workflow", "run", WORKFLOW, "-R", repository, "--ref", REF,
+               "-f", f"task={record['task']}", "-f", f"agent={record['agent']}",
+               "-f", f"model={record['model']}")
+        # Never dispatch a second time after recording intent.
+        for _ in range(18):
+            found = reconcile(repository, record["dispatch_baseline"], sha)
+            if found:
+                record["run_id"] = found
+                record["status"] = "running"
+                save(path, record, publish)
+                break
+            time.sleep(8)
+        if "run_id" not in record:
+            raise RuntimeError("Unresolved dispatch; no retry issued")
+    run_id = record["run_id"]
+    final = wait(repository, run_id)
+    if final["headSha"] != sha or final["event"] != "workflow_dispatch":
+        raise RuntimeError("Candidate workflow provenance mismatch")
+    record["workflow_conclusion"] = final["conclusion"]
+    record["repository"] = repository
+    candidate = download(repository, run_id, f"candidate-{run_id}-1")
+    if not candidate or "run.json" not in candidate:
+        record["status"] = "execution_failed"
+        record["reason"] = "candidate_receipt_missing"
+        save(path, record, publish)
+        return
+    receipt = json.loads(candidate["run.json"])
+    for field, value in (("agent", record["agent"]), ("task", record["task"]),
+                         ("model_profile", record["model"]), ("source_revision", sha),
+                         ("run_id", str(run_id)), ("provider", "NVIDIA"), ("mode", "score")):
+        if receipt.get(field) != value:
+            raise RuntimeError("Candidate receipt provenance mismatch: " + field)
+    record.update({
+        "version": receipt.get("version"),
+        "requested_model": receipt.get("requested_model"),
+        "reported_models": receipt.get("reported_models"),
+        "requests": receipt.get("upstream_requests"),
+        "provider_statuses": receipt.get("provider_statuses"),
+        "clean_exit": receipt.get("clean_exit"),
+        "duration_seconds": receipt.get("agent_duration_seconds"),
+        "failure_categories": receipt.get("failure_categories"),
+    })
+    if "result.patch" in candidate:
+        patch = candidate["result.patch"]
+        if len(patch) > 256 * 1024:
+            raise RuntimeError("Source patch exceeds runner cap")
+        record["patch_sha256"] = sha256(patch).hexdigest()
+        destination = ROOT / "results/patches" / (ident + ".patch")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(patch)
+    grade_artifact = download(repository, run_id, f"public-grade-{run_id}-1")
+    if grade_artifact and "grade.json" in grade_artifact:
+        grade = json.loads(grade_artifact["grade.json"])
+        if (grade.get("protocol") != PROTOCOL or grade.get("task") != record["task"]
+                or grade.get("source_patch_sha256") != record.get("patch_sha256")):
+            raise RuntimeError("Grading receipt provenance mismatch")
+        record["grade"] = grade
+        record["grade_sha256"] = sha256(grade_artifact["grade.json"]).hexdigest()
+        record["status"] = "graded" if grade.get("status") == "graded" else "ungradeable"
+    else:
+        record["status"] = "ungradeable" if receipt.get("patch_withheld") else "execution_failed"
+        record["reason"] = receipt.get("patch_withheld") or "no_public_grade"
+    if record["status"] == "graded" and record["reported_models"] != [record["requested_model"]]:
+        record["status"] = "model_identity_unverified"
+    save(path, record, publish)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--agents", default="opencode")
+    p.add_argument("--models", default="ultra")
+    p.add_argument("--tasks", default=TASKS[0])
+    p.add_argument("--repeats", type=int, default=1)
+    p.add_argument("--max-cells", type=int, default=8)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--publish", action="store_true", help="Git commit/push each receipt to current main")
+    args = p.parse_args()
+    if not 1 <= args.repeats <= 10 or not 1 <= args.max_cells <= 32:
+        p.error("repeats 1–10, max-cells 1–32")
+    agents = selected(args.agents, AGENTS, "agents")
+    models = selected(args.models, MODELS, "models")
+    tasks = selected(args.tasks, TASKS, "tasks")
+    repository = "dry-run/local" if args.dry_run else repo()
+    sha = "0" * 40 if args.dry_run else revision(repository)
+    done = 0
+    for ident, config in queue(agents, models, tasks, args.repeats, sha):
+        path = ROOT / "results/attempts" / f"{ident}.json"
+        if path.exists():
+            record = json.loads(path.read_text())
+            if record.get("attempt_id") != ident or any(record.get(k) != v for k, v in config.items()):
+                raise RuntimeError("Existing attempt identity conflict")
+        else:
+            record = {"attempt_id": ident, **config, "status": "planned"}
+        if record["status"] in TERMINAL:
+            continue
+        if done >= args.max_cells:
+            break
+        if args.dry_run:
+            print(ident, config["agent"], config["model"], config["task"], config["repetition"])
+            done += 1
+            continue
+        evaluate(repository, ident, record, sha, path, args.publish)
+        print(f"{ident}: {record['status']}", flush=True)
+        done += 1
+    print(f"Processed {done} selected new attempts", flush=True)
+
+
+if __name__ == "__main__":
+    main()
