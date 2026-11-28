@@ -37,6 +37,30 @@ class StandaloneMatrixTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Multiple matching'):
                 matrix.reconcile('owner/fork', 120, 'a' * 40)
 
+    def test_unattested_preflight_is_blocked_not_graded(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "receipt.json"
+            record = {
+                "attempt_id": "preflight", "task": matrix.TASKS[0],
+                "agent": "opencode", "model": "ultra", "run_id": 999,
+            }
+            receipt = {
+                "agent": "opencode", "task": None, "model_profile": "ultra",
+                "source_revision": "a" * 40, "run_id": "999",
+                "provider": "NVIDIA", "mode": "score",
+                "harness_error": "ValueError",
+            }
+            with mock.patch.object(matrix, "wait", return_value={
+                    "headSha": "a" * 40, "event": "workflow_dispatch", "conclusion": "failure"
+            }), mock.patch.object(matrix, "download", return_value={
+                    "run.json": json.dumps(receipt).encode()
+            }), mock.patch.object(matrix, "save"), mock.patch.object(matrix, "render_reports"):
+                matrix.evaluate("owner/fork", "preflight", record, "a" * 40, path)
+            self.assertEqual(record["status"], "setup_blocked")
+            self.assertNotIn("grade", record)
+
     def test_fork_uses_own_repo(self):
         source = SOURCE.read_text()
         self.assertIn('gh("repo", "view"', source)

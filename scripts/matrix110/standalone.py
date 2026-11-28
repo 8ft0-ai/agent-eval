@@ -28,7 +28,7 @@ TASKS = (
 WORKFLOW = "standalone-eval.yml"
 REF = "standalone-public-v1"
 PROTOCOL = "public_visible_v1"
-TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked"}
+TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked"}
 
 
 def command(*args, cwd=None, json_result=False, timeout=60):
@@ -204,11 +204,22 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         save(path, record, publish)
         return
     receipt = json.loads(candidate["run.json"])
-    for field, value in (("agent", record["agent"]), ("task", record["task"]),
+    for field, value in (("agent", record["agent"]),
                          ("model_profile", record["model"]), ("source_revision", sha),
                          ("run_id", str(run_id)), ("provider", "NVIDIA"), ("mode", "score")):
         if receipt.get(field) != value:
             raise RuntimeError("Candidate receipt provenance mismatch: " + field)
+    if receipt.get("task") != record["task"]:
+        # The original runner records the task only after provider preflight.
+        # Its missing-credential receipt has no task or patch. Preserve the
+        # setup block, but never treat it as a gradeable task attempt.
+        if receipt.get("task") is None and receipt.get("harness_error") and "result.patch" not in candidate:
+            record["status"] = "setup_blocked"
+            record["reason"] = "runner_preflight_failed_before_task_attestation"
+            record["harness_error"] = receipt["harness_error"]
+            save(path, record, publish)
+            return
+        raise RuntimeError("Candidate receipt task mismatch")
     record.update({
         "version": receipt.get("version"),
         "requested_model": receipt.get("requested_model"),
