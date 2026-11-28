@@ -23,4 +23,4 @@ Unattempted and ungradeable cells have no numerical score.
 
 | ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
 |---|---|---|---|---:|---|---:|---|
-| ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — |
+| ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | running | — | — |

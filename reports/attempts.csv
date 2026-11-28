@@ -1,2 +1,2 @@
 attempt_id,agent,model,task,repetition,status,run_id,runner_revision,requested_model,reported_models,requests,clean_exit,duration_seconds,patch_sha256,grade_sha256
-ad6fe489f39f5ee804d06040,opencode,ultra,feature.minimal_report_format_001,1,dispatch_intent,,460b7d92f387db356bfbce38942502a7e67b5317,,,,,,,
+ad6fe489f39f5ee804d06040,opencode,ultra,feature.minimal_report_format_001,1,running,46197607929,460b7d92f387db356bfbce38942502a7e67b5317,,,,,,,
