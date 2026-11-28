@@ -3,11 +3,15 @@
   "attempt_id": "ad6fe489f39f5ee804d06040",
   "configuration": "smoke-no-credential",
   "dispatch_baseline": 46197151832,
+  "harness_error": "ValueError",
   "model": "ultra",
   "protocol": "public_visible_v1",
+  "reason": "runner_preflight_failed_before_task_attestation",
   "repetition": 1,
+  "repository": "8ft0-ai/agent-eval",
   "run_id": 46197607929,
   "runner_revision": "460b7d92f387db356bfbce38942502a7e67b5317",
-  "status": "running",
-  "task": "feature.minimal_report_format_001"
+  "status": "setup_blocked",
+  "task": "feature.minimal_report_format_001",
+  "workflow_conclusion": "failure"
 }
