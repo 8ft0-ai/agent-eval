@@ -27,6 +27,6 @@ The preferred design is **one master controller**, plus reusable runner, indepen
 
 ## Status
 
-**Repository bootstrap only.** Runner/controller migration, workflows and results publishing have not yet been implemented here.
+**Public runner and serial controller migrated for validation.** The private grader remains pinned to the historical agent-runner; live execution from this repository must not be accepted as independently graded until the new repository SHA is explicitly admitted by the private grader. The new repository needs an NVIDIA_API_KEY GitHub Actions secret before live inference.
 
 The current independently graded results remain in the [private #110 scoreboard](https://github.com/8ft0-ai/opencode-eval/blob/main/reports/issue110/results.md); existing evidence stays with its original source until safely migrated.
