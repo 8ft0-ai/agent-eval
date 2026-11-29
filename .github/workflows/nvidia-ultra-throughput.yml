@@ -1,0 +1,144 @@
+name: NVIDIA Ultra bounded throughput diagnostic
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/nvidia-ultra-throughput.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvidia-ultra-throughput-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: contains(github.event.head_commit.message, '[ultra-throughput-20261129]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Non-scored bounded same-key capacity probe
+        shell: bash
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import http.client
+          import json
+          import os
+          import re
+          import sys
+          import time
+
+          MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+          HOST = "integrate.api.nvidia.com"
+          PATH = "/v1/chat/completions"
+          LIMIT = 12
+          PAUSE_SECONDS = 2
+          secret = os.environ.get("NVIDIA_API_KEY", "")
+          if not secret:
+              print("diagnostic=setup_blocked_missing_secret")
+              sys.exit(2)
+
+          # First 6 calls test request throughput; the next 6 add modest
+          # synthetic input pressure. No scored prompts, source or tools.
+          short = "Reply exactly OK. This is a non-scored availability check."
+          medium = short + " " + (
+              "Synthetic bounded throughput calibration text. "
+              "No user or repository data is included. "
+              "Reply exactly OK. "
+          ) * 180
+          statuses = []
+          known_input = 0
+          known_output = 0
+          covered = 0
+          durations = []
+          exact = 0
+          commenced = time.monotonic()
+
+          def safe_header(response, header):
+              value = response.getheader(header)
+              if value is None:
+                  return "not_present"
+              value = value.strip()
+              return value if re.fullmatch(r"[0-9]{1,12}", value) else "present_unreported"
+
+          def safe_usage(parsed, name):
+              usage = parsed.get("usage")
+              if not isinstance(usage, dict):
+                  return None
+              value = usage.get(name)
+              return value if type(value) is int and 0 <= value <= 1000000000 else None
+
+          for i in range(1, LIMIT + 1):
+              phase = "short" if i <= 6 else "medium"
+              payload = json.dumps({
+                  "model": MODEL,
+                  "messages": [{"role": "user", "content": short if i <= 6 else medium}],
+                  "max_tokens": 12,
+                  "stream": False,
+              }, separators=(",", ":")).encode("utf-8")
+              connection = http.client.HTTPSConnection(HOST, timeout=15)
+              started = time.monotonic()
+              try:
+                  connection.request("POST", PATH, body=payload, headers={
+                      "Authorization": "Bearer " + secret,
+                      "Content-Type": "application/json",
+                      "Accept": "application/json",
+                  })
+                  response = connection.getresponse()
+                  status = response.status
+                  raw = response.read(65537)
+                  elapsed_ms = round((time.monotonic() - started) * 1000)
+                  statuses.append(status)
+                  durations.append(elapsed_ms)
+                  parsed = {}
+                  if status == 200 and len(raw) <= 65536:
+                      try:
+                          value = json.loads(raw)
+                          if isinstance(value, dict):
+                              parsed = value
+                      except (ValueError, TypeError):
+                          pass
+                  served = parsed.get("model")
+                  match = served == MODEL
+                  exact += int(match)
+                  inp = safe_usage(parsed, "prompt_tokens")
+                  out = safe_usage(parsed, "completion_tokens")
+                  if inp is not None and out is not None:
+                      covered += 1
+                      known_input += inp
+                      known_output += out
+                  print("request=%02d phase=%s http_status=%d elapsed_ms=%d model_match=%s "
+                        "prompt_tokens=%s completion_tokens=%s retry_after=%s "
+                        "remaining_requests=%s remaining_tokens=%s" % (
+                          i, phase, status, elapsed_ms, str(match).lower(),
+                          str(inp) if inp is not None else "unavailable",
+                          str(out) if out is not None else "unavailable",
+                          safe_header(response, "Retry-After"),
+                          safe_header(response, "x-ratelimit-remaining-requests"),
+                          safe_header(response, "x-ratelimit-remaining-tokens"),
+                      ), flush=True)
+                  if status != 200 or not match:
+                      print("probe_stopped=provider_or_identity_rejection", flush=True)
+                      break
+              except (OSError, TimeoutError) as error:
+                  print("request=%02d phase=%s transport_error_type=%s" % (
+                      i, phase, type(error).__name__), flush=True)
+                  print("probe_stopped=transport_failure", flush=True)
+                  break
+              finally:
+                  connection.close()
+              if i < LIMIT:
+                  time.sleep(PAUSE_SECONDS)
+
+          wall_ms = round((time.monotonic() - commenced) * 1000)
+          print("summary planned=%d issued=%d http_200=%d http_429=%d "
+                "identity_matches=%d usage_covered=%d known_input_tokens=%d "
+                "known_output_tokens=%d elapsed_ms=%d retries=0 scored=0" % (
+                  LIMIT, len(statuses), statuses.count(200), statuses.count(429),
+                  exact, covered, known_input, known_output, wall_ms), flush=True)
+          sys.exit(0 if len(statuses) == LIMIT and all(x == 200 for x in statuses)
+                   and exact == LIMIT else 3)
+          PY
