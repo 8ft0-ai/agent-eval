@@ -20,14 +20,14 @@ ALLOWED = {
     "tool": {"category", "outcome", "retry_ordinal", "input_bytes", "output_bytes"},
     "validation": {"phase", "outcome", "duration_ms"},
     "code_change": {"files", "additions", "deletions", "patch_bytes", "source_boundary"},
-    "grader": {"protocol", "status", "visible_passed", "visible_total", "revision", "receipt_sha256"},
+    "grader": {"protocol", "status", "visible_passed", "visible_total", "revision", "receipt_sha256", "test_index", "test_outcome"},
 }
 PHASES = {"setup", "execution", "completion", "termination", "patch", "public_checks", "grading"}
 OUTCOMES = {"ok", "failed", "unavailable", "timeout", "budget"}
 CATEGORIES = {"read_file", "search", "edit_file", "shell", "test", "git", "other"}
 COUNT_FIELDS = {"wall_ms", "interventions", "retry_ordinal", "input_bytes", "output_bytes",
                 "duration_ms", "files", "additions", "deletions", "patch_bytes", "visible_passed",
-                "visible_total"}
+                "visible_total", "test_index"}
 
 def stamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -105,6 +105,10 @@ def parse(raw, expected=None):
             if (x["source"] != "public_grader" or data.get("protocol") != "public_visible_v1"
                     or data.get("status") not in {"graded", "ungradeable"}):
                 raise ValueError("bad grader event")
+            if ("test_index" in data) != ("test_outcome" in data):
+                raise ValueError("incomplete visible test identity")
+            if "test_index" in data and data.get("test_outcome") not in {"passed", "failed", "error"}:
+                raise ValueError("untrusted visible test outcome")
         for name, value in data.items():
             if name in COUNT_FIELDS and value is not None and (
                     type(value) is not int or not 0 <= value < 10**9):
@@ -193,6 +197,12 @@ def metrics(events):
     m["grader_duration_ms"] = grader["duration_ms"] if grader else None
     m["visible_passed"] = grader["data"].get("visible_passed") if grader else None
     m["visible_total"] = grader["data"].get("visible_total") if grader else None
+    test_events = [x for x in events if x["event_type"] == "grader"
+                   and "test_index" in x["data"]]
+    m["test_outcome_coverage"] = (len(test_events) / m["visible_total"]
+                                  if m["visible_total"] else None)
+    m["visible_failed"] = sum(x["data"]["test_outcome"] == "failed" for x in test_events) if test_events else None
+    m["visible_errors"] = sum(x["data"]["test_outcome"] == "error" for x in test_events) if test_events else None
     agent_events = [x for x in events if x["event_type"] == "agent"]
     execution = next((x for x in agent_events if x["data"].get("phase") == "execution"), None)
     m["agent_wall_ms"] = execution["duration_ms"] if execution else None
