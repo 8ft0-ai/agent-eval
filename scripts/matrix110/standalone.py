@@ -124,8 +124,24 @@ def render_reports():
         "",
         "Protocol: " + PROTOCOL + " — visible-test pass percentage, **not** historical private /90.",
         "Unattempted and ungradeable cells have no numerical score.",
+        "Across-revision totals are inventory ONLY, never a comparable leaderboard.",
         "",
-        "## Agent × model: graded / terminal / configured (8 first-pass tasks)",
+        "## Separated frozen runner cohorts (do not pool results)",
+        "",
+        "| Runner revision | Configuration | Graded | Terminal | Attempts |",
+        "|---|---|---:|---:|---:|",
+    ]
+    cohorts = sorted({(r.get("runner_revision", "historical"),
+                       r.get("configuration", "legacy")) for r in records})
+    for sha, config in cohorts:
+        group = [r for r in records if (r.get("runner_revision", "historical"),
+                                        r.get("configuration", "legacy")) == (sha, config)]
+        lines.append(f"| `{sha}` | `{config}` | "
+                     f"{sum(r.get('status') == 'graded' for r in group)} | "
+                     f"{sum(r.get('status') in TERMINAL for r in group)} | {len(group)} |")
+    lines.extend([
+        "",
+        "## Agent × model: pooled inventory only (8 first-pass tasks)",
         "",
         "| Agent | " + " | ".join(MODELS) + " |",
         "|---|" + "|".join("---:" for _ in MODELS) + "|",
