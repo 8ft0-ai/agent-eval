@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = {
@@ -57,7 +59,11 @@ def main():
     p.add_argument('--patch', type=Path, required=True)
     p.add_argument('--output', type=Path)
     args = p.parse_args()
+    started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    start = time.monotonic()
     data = grade(args.task, args.patch)
+    data["grader_started_at"] = started_at
+    data["grader_elapsed_ms"] = max(0, int((time.monotonic() - start) * 1000))
     output = json.dumps(data, indent=2, sort_keys=True) + '\n'
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

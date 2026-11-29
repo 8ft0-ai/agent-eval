@@ -15,11 +15,14 @@ import shutil
 import socketserver
 import subprocess
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tempfile
 import threading
+from llm_telemetry import SCHEMA, MAX_BYTES, completion_fields, canonical, digest
+from attempt_telemetry import event as telemetry_event, stamp as telemetry_stamp, encode as telemetry_encode, llm_to_event, parse as parse_telemetry
 import time
 from http.server import BaseHTTPRequestHandler
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TASK_ID = "root_cause.relay_request_correlation_001"
@@ -177,6 +180,11 @@ class ProviderRelay(socketserver.UnixStreamServer):
         self.transient_retries = 0
         self.retry_wait_seconds = []
         self.transport_error_types = []
+        self.telemetry_events = []
+        self.logical_requests = 0
+        self.run_id = os.environ.get("GITHUB_RUN_ID", "")
+        self.source_revision = os.environ.get("GITHUB_SHA", "")
+        self.provider = provider
         super().__init__(str(path), ProviderRequest)
 
     def observe(self, body):
@@ -222,6 +230,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
             self.send_error(400)
             return
 
+        self.server.logical_requests += 1
+        logical = self.server.logical_requests
         for attempt in range(MAX_TRANSIENT_RETRIES + 1):
             if len(self.server.statuses) >= self.server.request_limit:
                 self.server.local_budget_rejections += 1
@@ -229,21 +239,38 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.send_error(429)
                 return
             connection = http.client.HTTPSConnection(self.server.host, timeout=35)
-            self.server.statuses.append(None)  # Every upstream attempt consumes one slot.
+            sequence = len(self.server.statuses) + 1
+            self.server.statuses.append(None)
+            started = time.monotonic()
+            event = {
+                "schema_version": SCHEMA, "run_id": self.server.run_id,
+                "source_revision": self.server.source_revision,
+                "provider": self.server.provider, "requested_model": self.server.model,
+                "served_model": None, "logical_request": logical, "sequence": sequence,
+                "retry_ordinal": attempt,
+                "started_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "latency_ms": 0, "status": None, "error": None, "backoff_ms": None,
+                "prompt_tokens": None, "completion_tokens": None, "total_tokens": None,
+                "cached_tokens": None, "reasoning_tokens": None,
+                "finish_reason": None, "tool_calls": None,
+            }
             try:
                 connection.request("POST", self.server.endpoint, json.dumps(body), {
                     "Content-Type": "application/json",
                     "Authorization": "Bearer " + self.server.key,
                 })
                 response = connection.getresponse()
-                self.server.statuses[-1] = response.status
+                event["status"] = response.status
+                self.server.statuses[sequence - 1] = response.status
                 retry_after = response.getheader("Retry-After")
                 delay = transient_retry_delay(response.status, retry_after, attempt)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
-                    # Discard transient response bytes without exposing provider diagnostics.
                     response.read(2 * 1024 * 1024)
                     self.server.transient_retries += 1
                     self.server.retry_wait_seconds.append(round(delay, 2))
+                    event["error"] = "http"
+                    event["backoff_ms"] = int(delay * 1000)
+                    event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
                     time.sleep(delay)
                     continue
                 content_type = response.getheader("Content-Type", "")
@@ -253,24 +280,53 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     self.send_header("Retry-After", retry_after[:128])
                 self.end_headers()
                 if "text/event-stream" in content_type:
+                    last = None
+                    completed = False
                     for line in iter(response.readline, b""):
                         if line.startswith(b"data:"):
-                            self.server.observe(line[5:])
+                            chunk = line[5:].strip()
+                            if chunk == b"[DONE]":
+                                completed = True
+                            else:
+                                self.server.observe(chunk)
+                                try:
+                                    obj = json.loads(chunk)
+                                    if isinstance(obj, dict):
+                                        if obj.get("usage") is not None:
+                                            last = obj
+                                        elif last is None:
+                                            last = obj
+                                except (ValueError, UnicodeDecodeError):
+                                    pass
                         self.wfile.write(line)
                         self.wfile.flush()
+                    if last is not None:
+                        event.update(completion_fields(last))
+                    if not completed:
+                        event["error"] = "stream_incomplete"
                 else:
                     payload = response.read(2 * 1024 * 1024)
                     self.server.observe(payload)
+                    try:
+                        event.update(completion_fields(json.loads(payload)))
+                    except (ValueError, UnicodeDecodeError):
+                        pass
                     self.wfile.write(payload)
+                if response.status >= 400:
+                    event["error"] = "http"
                 return
             except OSError as error:
-                # Type only, never response bodies or credential-bearing messages.
                 self.server.transport_error_types.append(type(error).__name__)
+                event["error"] = "timeout" if isinstance(error, TimeoutError) else "transport"
                 self.close_connection = True
                 return
             finally:
+                if event["backoff_ms"] is None:
+                    event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+                if sequence != len(self.server.telemetry_events) + 1:
+                    raise RuntimeError("nonsequential_telemetry")
+                self.server.telemetry_events.append(event)
                 connection.close()
-
 
 def configure(agent, model, settings, prompt, task):
     env = {"PATH": "/cli/bin:/usr/bin:/bin", "HOME": "/tmp/home",
@@ -444,6 +500,7 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         thread = threading.Thread(target=relay.serve_forever, daemon=True)
         thread.start()
         start = time.monotonic()
+        record["_agent_started_at"] = telemetry_stamp()
         try:
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
@@ -451,6 +508,7 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
                 args, env, relay.budget_exhausted, 600 if task else 90)
             record["agent_exit"] = exit_code
             record["agent_duration_seconds"] = round(time.monotonic() - start, 2)
+            record["_agent_finished_at"] = telemetry_stamp()
             if termination:
                 record["termination_reason"] = termination
         finally:
@@ -464,6 +522,14 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         record["transport_failure_types"] = relay.transport_error_types[:16]
         record["reported_models"] = sorted(relay.models)
         record["usage_by_request"] = relay.usage or None
+        telemetry = b"".join(canonical(item) for item in relay.telemetry_events)
+        if len(telemetry) > MAX_BYTES:
+            raise ValueError("telemetry_oversize")
+        evidence = Path(os.environ["RUNNER_TEMP"]) / "evidence"
+        (evidence / "telemetry.jsonl").write_bytes(telemetry)
+        record["telemetry_schema_version"] = SCHEMA
+        record["telemetry_sha256"] = digest(telemetry)
+        record["telemetry_event_count"] = len(relay.telemetry_events)
 
     record["agent_error"] = next((label for label, pattern in {
         "unknown_option": rb"unknown (argument|option)|unexpected argument",
@@ -537,7 +603,10 @@ def run_score(root, cli, agent, provider, key, evidence, record):
     if changed:
         (evidence / "result.patch").write_bytes(patch)
     public_checks = runpy.run_path(str(ROOT / "scripts/hosted-codex.py"))["public_checks"]
+    record["_public_checks_started_at"] = telemetry_stamp()
+    checks_started = time.monotonic()
     checks_ok = public_checks(work, record)
+    record["public_checks_duration_seconds"] = round(time.monotonic() - checks_started, 3)
     record["task_and_public_checks_seconds"] = round(time.monotonic() - started, 2)
     return record["clean_exit"] and bool(changed) and checks_ok
 
@@ -551,6 +620,7 @@ def main():
     score = PHASE in {"score", "diagnostic"}
     key = os.environ.pop("PILOT_API_KEY", "")
     selected_route = ROUTES.get(provider)
+    setup_started = telemetry_stamp()
     record = {
         "agent": agent, "version": VERSIONS[agent], "provider": provider,
         "model_profile": PROFILE,
@@ -609,6 +679,51 @@ def main():
         if not record.get("clean_exit", False) and not categories:
             categories.append("agent_nonzero_exit")
         record["failure_categories"] = categories
+        try:
+            raw_path = evidence / "telemetry.jsonl"
+            # Preserve the provider ledger, then attest lifecycle phases in the same
+            # bounded stream. Never ingest agent stdout or tool arguments.
+            original = [json.loads(line) for line in raw_path.read_bytes().splitlines()] if raw_path.exists() else []
+            events = [telemetry_event("agent", "runner_clock", setup_started, 0,
+                                      {"phase": "setup", "outcome": "ok" if "_agent_started_at" in record else "failed"})]
+            if "_agent_started_at" in record:
+                events.append(telemetry_event("agent", "runner_clock", record["_agent_started_at"],
+                         max(0, int((record.get("agent_duration_seconds") or 0) * 1000)),
+                         {"phase": "execution", "outcome": "ok" if record.get("clean_exit") else "failed",
+                          "exit_code": record.get("agent_exit"), "interventions": 0}))
+            events.extend(llm_to_event(item) for item in original)
+            events.append(telemetry_event("agent", "runner_clock",
+                         record.get("_agent_finished_at") or telemetry_stamp(), 0,
+                         {"phase": "completion" if record.get("clean_exit") else "termination",
+                          "outcome": "ok" if record.get("clean_exit") else "failed",
+                          "termination": record.get("termination_reason") or None}))
+            if record.get("public_checks_duration_seconds") is not None:
+                events.append(telemetry_event("validation", "runner_clock", record["_public_checks_started_at"],
+                         min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
+                         {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
+            # Within the runner clock, sequence events by observed phase start;
+            # stable ties retain upstream request order.
+            events.sort(key=lambda item: item["started_at"])
+            combined = telemetry_encode(events)
+            parse_telemetry(combined, {"events": len(events), "llm_attempts": len(original),
+                           "run_id": record["run_id"], "source_revision": record["source_revision"],
+                           "provider": record["provider"], "requested_model": record["requested_model"]})
+            raw_path.write_bytes(combined)
+            record["telemetry_schema_version"] = "agent_eval_v2"
+            record["telemetry_sha256"] = digest(combined)
+            record["telemetry_event_count"] = len(events)
+            record["tool_instrumentation"] = "unavailable"
+            record.pop("_agent_started_at", None)
+            record.pop("_agent_finished_at", None)
+            record.pop("_public_checks_started_at", None)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError, OSError) as error:
+            record["telemetry_error"] = type(error).__name__
+            record["passed"] = False
+            record["failure_categories"].append("telemetry_invalid")
+            (evidence / "telemetry.jsonl").unlink(missing_ok=True)
+            record.pop("_agent_started_at", None)
+            record.pop("_agent_finished_at", None)
+            record.pop("_public_checks_started_at", None)
         (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return 0 if record["passed"] else 1
 

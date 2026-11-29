@@ -15,6 +15,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from attempt_telemetry import (parse as validate_telemetry, metrics as aggregate_telemetry,
+                               hash_bytes as telemetry_digest, event as telemetry_event,
+                               encode as telemetry_encode, stamp as telemetry_stamp,
+                               patch_stats)
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ("opencode", "mini", "cline", "goose", "pi", "copilot", "claude", "continue", "qwen", "codex", "aider")
@@ -26,9 +32,9 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v1"
+REF = "standalone-public-v2"
 PROTOCOL = "public_visible_v1"
-TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked"}
+TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
 
 def command(*args, cwd=None, json_result=False, timeout=60):
@@ -104,6 +110,35 @@ def render_reports():
             group = [r for r in records if r.get("agent") == agent and r.get("model") == model]
             values.append(f"{sum(r.get('status') == 'graded' for r in group)}/{sum(r.get('status') in TERMINAL for r in group)}/{len(group)}")
         lines.append("| " + agent + " | " + " | ".join(values) + " |")
+    instrumented = [r for r in records if isinstance(r.get("telemetry_metrics"), dict)]
+    lines.extend(["", "## LLM telemetry (instrumented attempts only)", "",
+                  f"Instrumented: {len(instrumented)}; historical/unavailable: {len(records) - len(instrumented)}.",
+                  "Missing usage is unavailable, never treated as zero.", "",
+                  "| ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Input tokens | Output tokens |",
+                  "|---|---:|---:|---:|---:|---:|---:|---:|"])
+    for r in instrumented:
+        m = r["telemetry_metrics"]
+        show = lambda v: "—" if v is None else str(v)
+        lines.append("| " + " | ".join((r["attempt_id"], show(m["requests"]),
+            show(m["retry_attempts"]), show(m["error_rate"]),
+            show(m["p50_latency_ms"]), show(m["p95_latency_ms"]),
+            show(m["reported_input_tokens"]), show(m["reported_output_tokens"]))) + " |")
+    successful = [r for r in instrumented if r.get("status") == "graded"]
+    for label, key in (("Input", "reported_input_tokens"), ("Output", "reported_output_tokens")):
+        values = [r["telemetry_metrics"][key] for r in successful]
+        value = (str(round(sum(values) / len(values), 2))
+                 if values and all(v is not None for v in values) else "unavailable")
+        lines.append(f"{label} tokens per successfully graded task: {value} (n={len(successful)}).")
+    lines.extend(["", "## Instrumentation and outcome coverage", "",
+                  "| Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |",
+                  "|---|---:|---:|---:|---:|---:|---:|"])
+    for agent in AGENTS:
+        group = [r for r in records if r.get("agent") == agent]
+        count = lambda predicate: sum(bool(predicate(r)) for r in group)
+        covered = lambda category: count(lambda r: (r.get("telemetry_metrics") or {}).get("coverage", {}).get(category, 0) > 0)
+        lines.append(f"| {agent} | {len(group)} | {count(lambda r: r.get('status') == 'graded')} | "
+                     f"{count(lambda r: r.get('clean_exit') is True)} | {covered('llm')} | "
+                     f"{covered('agent')} | {covered('tool')} |")
     lines.extend(["", "## Attempts", "",
                   "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
                   "|---|---|---|---|---:|---|---:|---|"])
@@ -118,7 +153,30 @@ def render_reports():
     (report / "matrix.md").write_text("\n".join(lines) + "\n")
     fields = ("attempt_id", "agent", "model", "task", "repetition", "status",
               "run_id", "runner_revision", "requested_model", "reported_models",
-              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256")
+              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256",
+              "telemetry_sha256", "telemetry_schema_version", "telemetry_metrics")
+    telemetry_columns = (
+        "requests", "logical_requests", "retry_attempts", "error_rate",
+        "p50_latency_ms", "p95_latency_ms", "reported_input_tokens",
+        "reported_output_tokens", "token_reporting_coverage", "agent_wall_ms",
+        "llm_duration_sum_ms", "tool_duration_sum_ms", "validation_duration_sum_ms",
+        "grader_duration_ms", "observed_tool_calls", "failed_tool_calls",
+        "p50_tool_latency_ms", "p95_tool_latency_ms", "changed_files",
+        "lines_added", "lines_deleted", "patch_bytes", "agent_clean_completion",
+        "visible_passed", "visible_total", "visible_failed", "visible_errors",
+        "test_outcome_coverage", "time_to_first_llm_ms", "time_to_first_change_ms",
+        "visible_passes_per_1000_reported_tokens", "tool_categories",
+        "tool_instrumentation", "coverage")
+    with (report / "telemetry.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=("attempt_id", "agent", "model", "task", "status") + telemetry_columns)
+        writer.writeheader()
+        for r in records:
+            metrics = r.get("telemetry_metrics") or {}
+            row = {k: r.get(k) for k in ("attempt_id", "agent", "model", "task", "status")}
+            row.update({k: json.dumps(metrics[k], sort_keys=True)
+                        if isinstance(metrics.get(k), dict) else metrics.get(k)
+                        for k in telemetry_columns})
+            writer.writerow(row)
     with (report / "attempts.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -134,10 +192,13 @@ def save(path, record, publish=False):
     render_reports()
     if publish:
         # Trusted controller data only; never evaluate downloaded source patches.
-        args = ["git", "add", "--", str(path.relative_to(ROOT)), "reports/matrix.md", "reports/attempts.csv"]
+        args = ["git", "add", "--", str(path.relative_to(ROOT)), "reports/matrix.md", "reports/attempts.csv", "reports/telemetry.csv"]
         patch = ROOT / "results/patches" / (record["attempt_id"] + ".patch")
         if patch.is_file():
             args.append(str(patch.relative_to(ROOT)))
+        telemetry = ROOT / "results/telemetry" / (record["attempt_id"] + ".jsonl")
+        if telemetry.is_file():
+            args.append(str(telemetry.relative_to(ROOT)))
         command(*args)
         changed = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
         if changed.returncode != 0:
@@ -230,6 +291,42 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "duration_seconds": receipt.get("agent_duration_seconds"),
         "failure_categories": receipt.get("failure_categories"),
     })
+    # Candidate telemetry is untrusted until the allowlist, provenance, count and
+    # immutable SHA-256 receipt are independently verified.
+    if "telemetry.jsonl" not in candidate:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = "telemetry_missing"
+        save(path, record, publish)
+        return
+    try:
+        expected = {
+            "run_id": str(run_id), "source_revision": sha, "provider": "NVIDIA",
+            "requested_model": receipt["requested_model"],
+            "llm_attempts": receipt["upstream_requests"],
+            "hash": receipt["telemetry_sha256"],
+            "events": receipt["telemetry_event_count"],
+        }
+        if receipt.get("telemetry_schema_version") != "agent_eval_v2":
+            raise ValueError("unexpected_telemetry_schema")
+        source_events = validate_telemetry(candidate["telemetry.jsonl"], expected)
+        if not any(x["event_type"] == "agent" and x["data"].get("phase") == "execution"
+                   for x in source_events):
+            raise ValueError("missing_execution_lifecycle")
+        observed_llm = [x["data"] for x in source_events if x["event_type"] == "llm"]
+        if ([e["status"] for e in observed_llm] != receipt.get("provider_statuses")
+                or not {e["served_model"] for e in observed_llm if e["served_model"]}
+                    .issubset(set(receipt.get("reported_models") or []))):
+            raise ValueError("llm_status_or_model_receipt_mismatch")
+        if receipt.get("tool_instrumentation") != "unavailable" and not any(
+                x["event_type"] == "tool" for x in source_events):
+            raise ValueError("tool_coverage_inconsistent")
+        record["candidate_telemetry_sha256"] = expected["hash"]
+        record["telemetry_schema_version"] = "agent_eval_v2"
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = type(exc).__name__ + "_validation"
+        save(path, record, publish)
+        return
     if "result.patch" in candidate:
         patch = candidate["result.patch"]
         if len(patch) > 256 * 1024:
@@ -251,6 +348,56 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         # No source-only patch is ungradeable, not a zero or implicit agent success.
         record["status"] = "ungradeable"
         record["reason"] = receipt.get("patch_withheld") or "no_public_grade"
+    # Extend the signed candidate stream using trusted controller measurements,
+    # never by copying source lines, grading logs or exception bodies.
+    final_events = list(source_events)
+    if "result.patch" in candidate:
+        final_events.append(telemetry_event("code_change", "source_patch",
+                            telemetry_stamp(), 0, patch_stats(candidate["result.patch"])))
+    if record.get("grade"):
+        grade = record["grade"]
+        final_events.append(telemetry_event("grader", "public_grader",
+                            grade.get("grader_started_at") or telemetry_stamp(),
+                            grade.get("grader_elapsed_ms") if type(grade.get("grader_elapsed_ms")) is int else 0, {
+                                "protocol": PROTOCOL,
+                                "status": grade["status"],
+                                "visible_passed": grade.get("visible_passed"),
+                                "visible_total": grade.get("visible_total"),
+                                "receipt_sha256": record["grade_sha256"],
+                                "revision": sha,
+                            }))
+        # Stable index only: never persist test names, paths or failure excerpts
+        # into the public telemetry stream.
+        outcomes = grade.get("test_outcomes")
+        if isinstance(outcomes, dict) and len(outcomes) <= 20 and all(
+                value in {"passed", "failed", "error"} for value in outcomes.values()):
+            for index, name in enumerate(sorted(outcomes), 1):
+                final_events.append(telemetry_event("grader", "public_grader",
+                            grade.get("grader_started_at") or telemetry_stamp(), 0, {
+                                "protocol": PROTOCOL, "status": grade["status"],
+                                "test_index": index, "test_outcome": outcomes[name]}))
+    try:
+        combined = telemetry_encode(final_events)
+        validated = validate_telemetry(combined, {"hash": telemetry_digest(combined),
+                      "events": len(final_events), "llm_attempts": receipt["upstream_requests"],
+                      "run_id": str(run_id), "source_revision": sha, "provider": "NVIDIA",
+                      "requested_model": receipt["requested_model"]})
+        destination = ROOT / "results/telemetry" / (ident + ".jsonl")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists() and destination.read_bytes() != combined:
+            raise ValueError("immutable_telemetry_conflict")
+        # Atomic on disk; on resume the immutable bytes must match exactly.
+        temp_telemetry = destination.with_suffix(".jsonl.tmp")
+        temp_telemetry.write_bytes(combined)
+        os.replace(temp_telemetry, destination)
+        record["telemetry_metrics"] = aggregate_telemetry(validated)
+        record["telemetry_sha256"] = telemetry_digest(combined)
+        record["telemetry_event_count"] = len(final_events)
+    except (ValueError, KeyError, TypeError) as exc:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = type(exc).__name__ + "_finalisation"
+        save(path, record, publish)
+        return
     if (record["status"] == "graded" or record.get("reported_models")) and record.get("reported_models") != [record.get("requested_model")]:
         record["status"] = "model_identity_unverified"
     save(path, record, publish)
@@ -308,7 +455,7 @@ def main():
             record["status"] = "provider_blocked"
             record["reason"] = "upstream_429_or_503_circuit_breaker"
             save(path, record, args.publish)
-        if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed"}:
+        if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed", "telemetry_invalid"}:
             blocked = True
             print("HOLD: route or environment requires review", flush=True)
             break

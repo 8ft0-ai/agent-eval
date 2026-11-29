@@ -42,6 +42,8 @@ class RelayTests(TestCase):
             statuses=[], request_limit=16, local_budget_rejections=0,
             budget_exhausted=threading.Event(), transient_retries=0,
             retry_wait_seconds=[], transport_error_types=[],
+            logical_requests=0, telemetry_events=[], run_id="synthetic",
+            source_revision="a"*40, provider="NVIDIA",
             observe=mock.Mock(),
         )
         handler = object.__new__(module.ProviderRequest)
@@ -104,6 +106,7 @@ class RelayTests(TestCase):
     def test_no_retry_when_last_slot_is_used(self):
         handler, connection, queue = self.handler([FakeResponse(429, "0")])
         handler.server.statuses = [200] * 15
+        handler.server.telemetry_events = [{}] * 15
         with mock.patch.object(module.http.client, "HTTPSConnection", connection):
             handler.do_POST()
         self.assertEqual(len(handler.server.statuses), 16)
@@ -154,6 +157,7 @@ class RelayTests(TestCase):
         handler, connection, queue = self.handler([FakeResponse(200)])
         handler.server.request_limit = 128
         handler.server.statuses = [200] * 127
+        handler.server.telemetry_events = [{}] * 127
         with mock.patch.object(module.http.client, "HTTPSConnection", connection):
             handler.do_POST()
         self.assertEqual(len(handler.server.statuses), 128)
