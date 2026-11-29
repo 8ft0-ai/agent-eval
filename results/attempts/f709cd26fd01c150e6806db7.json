@@ -1,0 +1,12 @@
+{
+  "agent": "mini",
+  "attempt_id": "f709cd26fd01c150e6806db7",
+  "configuration": "matched-2x2x2-20261129",
+  "dispatch_baseline": 46209636163,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "73978049ccea58747b234b0c201adb81a0490ea1",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
