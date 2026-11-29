@@ -677,37 +677,45 @@ def main():
         if not record.get("clean_exit", False) and not categories:
             categories.append("agent_nonzero_exit")
         record["failure_categories"] = categories
-        raw_path = evidence / "telemetry.jsonl"
-        # Preserve the provider ledger, then attest lifecycle phases in the same
-        # bounded stream. Never ingest agent stdout or tool arguments.
-        original = [json.loads(line) for line in raw_path.read_bytes().splitlines()] if raw_path.exists() else []
-        events = [telemetry_event("agent", "runner_clock", setup_started, 0,
-                                  {"phase": "setup", "outcome": "ok" if "_agent_started_at" in record else "failed"})]
-        if "_agent_started_at" in record:
-            events.append(telemetry_event("agent", "runner_clock", record["_agent_started_at"],
-                     max(0, int((record.get("agent_duration_seconds") or 0) * 1000)),
-                     {"phase": "execution", "outcome": "ok" if record.get("clean_exit") else "failed",
-                      "exit_code": record.get("agent_exit"), "interventions": 0}))
-        events.extend(llm_to_event(item) for item in original)
-        events.append(telemetry_event("agent", "runner_clock", telemetry_stamp(), 0,
-                     {"phase": "completion" if record.get("clean_exit") else "termination",
-                      "outcome": "ok" if record.get("clean_exit") else "failed",
-                      "termination": record.get("termination_reason") or None}))
-        if record.get("public_checks_duration_seconds") is not None:
-            events.append(telemetry_event("validation", "runner_clock", telemetry_stamp(),
-                     min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
-                     {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
-        combined = telemetry_encode(events)
-        parse_telemetry(combined, {"events": len(events), "llm_attempts": len(original),
-                       "run_id": record["run_id"], "source_revision": record["source_revision"],
-                       "provider": record["provider"], "requested_model": record["requested_model"]})
-        raw_path.write_bytes(combined)
-        record["telemetry_schema_version"] = "agent_eval_v2"
-        record["telemetry_sha256"] = digest(combined)
-        record["telemetry_event_count"] = len(events)
-        record["tool_instrumentation"] = "unavailable"
-        record.pop("_agent_started_at", None)
-        record.pop("_agent_finished_at", None)
+        try:
+            raw_path = evidence / "telemetry.jsonl"
+            # Preserve the provider ledger, then attest lifecycle phases in the same
+            # bounded stream. Never ingest agent stdout or tool arguments.
+            original = [json.loads(line) for line in raw_path.read_bytes().splitlines()] if raw_path.exists() else []
+            events = [telemetry_event("agent", "runner_clock", setup_started, 0,
+                                      {"phase": "setup", "outcome": "ok" if "_agent_started_at" in record else "failed"})]
+            if "_agent_started_at" in record:
+                events.append(telemetry_event("agent", "runner_clock", record["_agent_started_at"],
+                         max(0, int((record.get("agent_duration_seconds") or 0) * 1000)),
+                         {"phase": "execution", "outcome": "ok" if record.get("clean_exit") else "failed",
+                          "exit_code": record.get("agent_exit"), "interventions": 0}))
+            events.extend(llm_to_event(item) for item in original)
+            events.append(telemetry_event("agent", "runner_clock", telemetry_stamp(), 0,
+                         {"phase": "completion" if record.get("clean_exit") else "termination",
+                          "outcome": "ok" if record.get("clean_exit") else "failed",
+                          "termination": record.get("termination_reason") or None}))
+            if record.get("public_checks_duration_seconds") is not None:
+                events.append(telemetry_event("validation", "runner_clock", telemetry_stamp(),
+                         min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
+                         {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
+            combined = telemetry_encode(events)
+            parse_telemetry(combined, {"events": len(events), "llm_attempts": len(original),
+                           "run_id": record["run_id"], "source_revision": record["source_revision"],
+                           "provider": record["provider"], "requested_model": record["requested_model"]})
+            raw_path.write_bytes(combined)
+            record["telemetry_schema_version"] = "agent_eval_v2"
+            record["telemetry_sha256"] = digest(combined)
+            record["telemetry_event_count"] = len(events)
+            record["tool_instrumentation"] = "unavailable"
+            record.pop("_agent_started_at", None)
+            record.pop("_agent_finished_at", None)
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError, OSError) as error:
+            record["telemetry_error"] = type(error).__name__
+            record["passed"] = False
+            record["failure_categories"].append("telemetry_invalid")
+            (evidence / "telemetry.jsonl").unlink(missing_ok=True)
+            record.pop("_agent_started_at", None)
+            record.pop("_agent_finished_at", None)
         (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return 0 if record["passed"] else 1
 
