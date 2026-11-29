@@ -131,11 +131,11 @@ def render_reports():
         "| Runner revision | Configuration | Graded | Terminal | Attempts |",
         "|---|---|---:|---:|---:|",
     ]
-    cohorts = sorted({(r.get("runner_revision", "historical"),
-                       r.get("configuration", "legacy")) for r in records})
+    cohort_id = lambda r: (str(r.get("runner_revision") or "historical"),
+                           str(r.get("configuration") or "legacy"))
+    cohorts = sorted({cohort_id(r) for r in records})
     for sha, config in cohorts:
-        group = [r for r in records if (r.get("runner_revision", "historical"),
-                                        r.get("configuration", "legacy")) == (sha, config)]
+        group = [r for r in records if cohort_id(r) == (sha, config)]
         lines.append(f"| `{sha}` | `{config}` | "
                      f"{sum(r.get('status') == 'graded' for r in group)} | "
                      f"{sum(r.get('status') in TERMINAL for r in group)} | {len(group)} |")
