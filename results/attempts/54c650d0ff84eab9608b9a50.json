@@ -1,0 +1,12 @@
+{
+  "agent": "mini",
+  "attempt_id": "54c650d0ff84eab9608b9a50",
+  "configuration": "full-440-v4-20261129",
+  "dispatch_baseline": 46233510879,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "a931a56c7d80d39f70f989f2f048dc0e7f226bb7",
+  "status": "dispatch_intent",
+  "task": "security.auth_boundary_repair_001"
+}
