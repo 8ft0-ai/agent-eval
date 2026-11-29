@@ -1,5 +1,7 @@
 """Offline, network-free coverage and recovery tests for the public controller."""
 import importlib.util
+import os
+import runpy
 from pathlib import Path
 from unittest import TestCase, mock
 
@@ -13,6 +15,41 @@ class StandaloneMatrixTests(TestCase):
     def test_controller_uses_immutable_v4_runner(self):
         # The 32-cell v3 cohort remains pinned to its original commit.
         self.assertEqual(matrix.REF, "standalone-public-v4")
+
+    def test_v5_explicit_runner_selection_and_identity_separation(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v5"}):
+            v5 = runpy.run_path(str(SOURCE))
+        self.assertEqual(v5["REF"], "standalone-public-v5")
+        self.assertEqual(matrix.REF, "standalone-public-v4")
+        baseline = next(matrix.queue(["cline"], ["ultra"], [matrix.TASKS[1]], 1,
+                                     "a" * 40, "full-440-v4-20261129"))
+        paced = next(v5["queue"](["cline"], ["ultra"], [matrix.TASKS[1]], 1,
+                                "b" * 40, "ultra-paced-v5-20261129"))
+        self.assertNotEqual(baseline[0], paced[0])
+        self.assertEqual(baseline[1]["runner_revision"], "a" * 40)
+        self.assertEqual(paced[1]["runner_revision"], "b" * 40)
+
+    def test_unknown_runner_ref_fails_closed(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
+            with self.assertRaisesRegex(ValueError, "unsupported immutable"):
+                runpy.run_path(str(SOURCE))
+
+    def test_v5_batch_is_serial_pinned_and_no_auto_continue(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/ultra-v5-bounded-batch.yml").read_text()
+        self.assertIn("standalone-public-v5", workflow)
+        self.assertIn("AGENT_EVAL_RUNNER_REF: standalone-public-v5", workflow)
+        self.assertIn("--max-cells 8", workflow)
+        self.assertNotIn("--auto-continue", workflow)
+        self.assertIn("git ls-remote --tags --refs", workflow)
+        self.assertIn("HOLD: v5 runner tag already frozen", workflow)
+        self.assertIn("ultra-paced-v5-20261129", workflow)
+        self.assertIn("group: standalone-master", workflow)
+
+    def test_reports_separate_runner_cohorts(self):
+        source = SOURCE.read_text()
+        self.assertIn("Separated frozen runner cohorts", source)
+        self.assertIn("do not pool results", source)
+        self.assertIn("pooled inventory only", source)
 
     def test_full_matrix_and_repeats(self):
         cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1, 'f' * 40))

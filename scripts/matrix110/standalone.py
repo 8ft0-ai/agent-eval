@@ -33,7 +33,11 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v4"
+# Default stays v4 for historical replays. The bounded v5 workflow opts in
+# explicitly, and the allowlist prevents accidental arbitrary runner routing.
+REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
+if REF not in {"standalone-public-v4", "standalone-public-v5"}:
+    raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
@@ -120,12 +124,28 @@ def render_reports():
         "",
         "Protocol: " + PROTOCOL + " — visible-test pass percentage, **not** historical private /90.",
         "Unattempted and ungradeable cells have no numerical score.",
+        "Across-revision totals are inventory ONLY, never a comparable leaderboard.",
         "",
-        "## Agent × model: graded / terminal / configured (8 first-pass tasks)",
+        "## Separated frozen runner cohorts (do not pool results)",
+        "",
+        "| Runner revision | Configuration | Graded | Terminal | Attempts |",
+        "|---|---|---:|---:|---:|",
+    ]
+    cohort_id = lambda r: (str(r.get("runner_revision") or "historical"),
+                           str(r.get("configuration") or "legacy"))
+    cohorts = sorted({cohort_id(r) for r in records})
+    for sha, config in cohorts:
+        group = [r for r in records if cohort_id(r) == (sha, config)]
+        lines.append(f"| `{sha}` | `{config}` | "
+                     f"{sum(r.get('status') == 'graded' for r in group)} | "
+                     f"{sum(r.get('status') in TERMINAL for r in group)} | {len(group)} |")
+    lines.extend([
+        "",
+        "## Agent × model: pooled inventory only (8 first-pass tasks)",
         "",
         "| Agent | " + " | ".join(MODELS) + " |",
         "|---|" + "|".join("---:" for _ in MODELS) + "|",
-    ]
+    ])
     for agent in AGENTS:
         values = []
         for model in MODELS:
