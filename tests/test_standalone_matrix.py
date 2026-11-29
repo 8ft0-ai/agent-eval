@@ -64,6 +64,27 @@ class StandaloneMatrixTests(TestCase):
                 with self.assertRaises(RuntimeError):
                     matrix.execution_metadata(receipt)
 
+    def test_v6_timeout_retest_workflow_is_pinned_one_cell_only(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/ultra-v6-timeout-retest.yml").read_text()
+        self.assertIn("standalone-public-v6", workflow)
+        self.assertIn("AGENT_EVAL_RUNNER_REF: standalone-public-v6", workflow)
+        self.assertIn("--agents cline", workflow)
+        self.assertIn("--models ultra", workflow)
+        self.assertIn("--tasks recovery.stale_handover_001", workflow)
+        self.assertIn("--max-cells 1", workflow)
+        self.assertIn("timeout-900-v6-20261130", workflow)
+        self.assertNotIn("--auto-continue", workflow)
+        self.assertIn("HOLD: v4 runner tag changed", workflow)
+        self.assertIn("HOLD: v5 runner tag changed", workflow)
+        self.assertIn("group: standalone-master", workflow)
+
+    def test_report_does_not_mask_unclean_graded_runs(self):
+        source = SOURCE.read_text()
+        self.assertIn("Visible grade | Workflow", source)
+        self.assertIn("Exit | Termination | Visible grade", source)
+        self.assertIn('"unclean" if r.get("clean_exit") is False', source)
+        self.assertIn('"agent_exit", "termination_reason",', source)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
