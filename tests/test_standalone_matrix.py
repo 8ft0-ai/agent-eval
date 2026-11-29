@@ -1,5 +1,7 @@
 """Offline, network-free coverage and recovery tests for the public controller."""
 import importlib.util
+import os
+import runpy
 from pathlib import Path
 from unittest import TestCase, mock
 
@@ -13,6 +15,24 @@ class StandaloneMatrixTests(TestCase):
     def test_controller_uses_immutable_v4_runner(self):
         # The 32-cell v3 cohort remains pinned to its original commit.
         self.assertEqual(matrix.REF, "standalone-public-v4")
+
+    def test_v5_explicit_runner_selection_and_identity_separation(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v5"}):
+            v5 = runpy.run_path(str(SOURCE))
+        self.assertEqual(v5["REF"], "standalone-public-v5")
+        self.assertEqual(matrix.REF, "standalone-public-v4")
+        baseline = next(matrix.queue(["cline"], ["ultra"], [matrix.TASKS[1]], 1,
+                                     "a" * 40, "full-440-v4-20261129"))
+        paced = next(v5["queue"](["cline"], ["ultra"], [matrix.TASKS[1]], 1,
+                                "b" * 40, "ultra-paced-v5-20261129"))
+        self.assertNotEqual(baseline[0], paced[0])
+        self.assertEqual(baseline[1]["runner_revision"], "a" * 40)
+        self.assertEqual(paced[1]["runner_revision"], "b" * 40)
+
+    def test_unknown_runner_ref_fails_closed(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
+            with self.assertRaisesRegex(ValueError, "unsupported immutable"):
+                runpy.run_path(str(SOURCE))
 
     def test_full_matrix_and_repeats(self):
         cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1, 'f' * 40))
