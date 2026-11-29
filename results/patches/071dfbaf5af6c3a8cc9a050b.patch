@@ -1,0 +1,28 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..90e78b2 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -5,11 +5,17 @@ from .models import Record
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
+     result = list(existing)
++    # Build index of first occurrence of each record_id for O(1) lookup
++    first_index: dict[str, int] = {}
++    for i, record in enumerate(result):
++        if record.record_id not in first_index:
++            first_index[record.record_id] = i
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        rid = update.record_id
++        if rid in first_index:
++            result[first_index[rid]] = update
+         else:
++            first_index[rid] = len(result)
+             result.append(update)
+-    return result
++    return result
+\ No newline at end of file
