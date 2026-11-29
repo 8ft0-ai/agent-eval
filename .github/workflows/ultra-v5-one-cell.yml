@@ -1,0 +1,96 @@
+name: Ultra v5 paced single-cell live pilot
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ultra-v5-one-cell.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultra-v5-one-cell
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install exact Goose version
+        env:
+          SCREEN_AGENT: goose
+        run: bash scripts/install-screen-cli.sh
+      - name: Execute one scored candidate on paced Ultra
+        env:
+          SCREEN_AGENT: goose
+          SCREEN_PHASE: score
+          PILOT_MODEL_PROFILE: ultra
+          SCREEN_TASK: feature.minimal_report_format_001
+          PILOT_PROVIDER: NVIDIA
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python3 scripts/hosted-screen.py
+      - name: Independently grade frozen visible tests
+        if: always()
+        run: |
+          test -s "$RUNNER_TEMP/evidence/result.patch" || exit 0
+          mkdir -p "$RUNNER_TEMP/grade"
+          python3 scripts/grading/public_grade.py \
+            --task feature.minimal_report_format_001 \
+            --patch "$RUNNER_TEMP/evidence/result.patch" \
+            --output "$RUNNER_TEMP/grade/grade.json"
+      - name: Print bounded evidence summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          evidence = Path(os.environ["RUNNER_TEMP"]) / "evidence"
+          receipt = evidence / "run.json"
+          if not receipt.exists():
+              print("candidate_receipt=missing")
+          else:
+              x = json.loads(receipt.read_text())
+              statuses = x.get("provider_statuses") or []
+              print("candidate_receipt=present")
+              print("runner_revision=" + str(x.get("source_revision", "unknown")))
+              print("relay_pacing_policy=" + str(x.get("relay_pacing_policy", "missing")))
+              print("upstream_requests=%d" % len(statuses))
+              print("http_200=%d" % statuses.count(200))
+              print("http_429=%d" % statuses.count(429))
+              print("http_503=%d" % statuses.count(503))
+              print("transient_retries=%d" % int(x.get("transient_retries") or 0))
+              print("clean_exit=%s" % str(x.get("clean_exit")).lower())
+              print("duration_seconds=%s" % x.get("agent_duration_seconds"))
+              print("telemetry_sha256=" + str(x.get("telemetry_sha256", "missing")))
+              print("patch_withheld=%s" % bool(x.get("patch_withheld")))
+              print("served_model_exact=%s" % (
+                  x.get("reported_models") == [x.get("requested_model")]))
+          grade = Path(os.environ["RUNNER_TEMP"]) / "grade" / "grade.json"
+          if grade.exists():
+              g = json.loads(grade.read_text())
+              print("grade_status=%s" % g.get("status"))
+              print("grade_visible_passed=%s" % g.get("visible_passed"))
+              print("grade_visible_total=%s" % g.get("visible_total"))
+          else:
+              print("grade_receipt=missing")
+          PY
+      - name: Upload source-only candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Upload independent grade
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-grade-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/grade/
+          retention-days: 7
+          if-no-files-found: warn
