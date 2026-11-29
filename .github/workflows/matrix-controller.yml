@@ -67,7 +67,7 @@ jobs:
           SELECTED_TASKS: ${{ github.event_name == 'push' && 'feature.minimal_report_format_001' || inputs.tasks }}
           REPEATS: ${{ github.event_name == 'push' && '1' || inputs.repeats }}
           MAX_CELLS: ${{ github.event_name == 'push' && '1' || inputs.max_cells }}
-          CONFIGURATION: ${{ github.event_name == 'push' && 'telemetry-v2-smoke' || inputs.configuration }}
+          CONFIGURATION: ${{ github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
           AUTO_CONTINUE: ${{ github.event_name == 'push' && 'false' || inputs.auto_continue }}
         run: |
           flags=()
