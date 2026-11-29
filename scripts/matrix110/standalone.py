@@ -363,6 +363,16 @@ def evaluate(repository, ident, record, sha, path, publish=False):
                                 "receipt_sha256": record["grade_sha256"],
                                 "revision": sha,
                             }))
+        # Stable index only: never persist test names, paths or failure excerpts
+        # into the public telemetry stream.
+        outcomes = grade.get("test_outcomes")
+        if isinstance(outcomes, dict) and len(outcomes) <= 20 and all(
+                value in {"passed", "failed", "error"} for value in outcomes.values()):
+            for index, name in enumerate(sorted(outcomes), 1):
+                final_events.append(telemetry_event("grader", "public_grader",
+                            grade.get("grader_started_at") or telemetry_stamp(), 0, {
+                                "protocol": PROTOCOL, "status": grade["status"],
+                                "test_index": index, "test_outcome": outcomes[name]}))
     try:
         combined = telemetry_encode(final_events)
         validated = validate_telemetry(combined, {"hash": telemetry_digest(combined),
