@@ -4,4 +4,4 @@ attempt_id,agent,model,task,status,requests,logical_requests,retry_attempts,erro
 9091fc246f76c7d934afb0c2,opencode,ultra,root_cause.relay_request_correlation_001,graded,19,19,0,0.0,2273.0,7654.3,115223,3320,1.0,57260,55128,,3808,7340,,,,,1,4,10,1243,True,5,5,0,0,1.0,981,,0.042,,unavailable,"{""agent"": 3, ""code_change"": 1, ""grader"": 6, ""llm"": 19, ""tool"": 0, ""validation"": 1}"
 ad6fe489f39f5ee804d06040,opencode,ultra,feature.minimal_report_format_001,setup_blocked,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 d856bb82ad4e4bb434d1a5ef,opencode,ultra,feature.minimal_report_format_001,graded,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-f709cd26fd01c150e6806db7,mini,ultra,root_cause.relay_request_correlation_001,dispatch_intent,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+f709cd26fd01c150e6806db7,mini,ultra,root_cause.relay_request_correlation_001,running,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
