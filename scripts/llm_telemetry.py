@@ -48,7 +48,7 @@ def completion_fields(payload):
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         choice = choices[0]
         raw_finish = choice.get("finish_reason")
-        if raw_finish in FINISH:
+        if isinstance(raw_finish, str) and raw_finish in FINISH:
             finish = raw_finish
         message = choice.get("message")
         if isinstance(message, dict) and isinstance(message.get("tool_calls"), list):
@@ -82,8 +82,8 @@ def validate(data, expected):
                 or event["logical_request"] < 1
                 or type(event["retry_ordinal"]) is not int
                 or not 0 <= event["retry_ordinal"] <= 2
-                or event["error"] not in ERRORS
-                or event["finish_reason"] not in FINISH):
+                or not (event["error"] is None or isinstance(event["error"], str) and event["error"] in ERRORS)
+                or not (event["finish_reason"] is None or isinstance(event["finish_reason"], str) and event["finish_reason"] in FINISH)):
             raise ValueError("telemetry_sequence_or_enum")
         for key in ("run_id", "source_revision", "provider", "requested_model"):
             if event[key] != expected[key]:
