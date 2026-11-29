@@ -80,8 +80,13 @@ class MixedEvents(unittest.TestCase):
         b = fake("grader","public_grader",200,{"protocol":"public_visible_v1",
                  "status":"graded","visible_passed":6,"visible_total":7,
                  "revision":"a"*40,"receipt_sha256":"b"*64})
-        raw = encode([a,b])
-        self.assertEqual([x["event_type"] for x in parse(raw)],["code_change","grader"])
+        c = fake("grader","public_grader",0,{"protocol":"public_visible_v1",
+                 "status":"graded","test_index":1,"test_outcome":"failed"})
+        raw = encode([a,b,c])
+        self.assertEqual([x["event_type"] for x in parse(raw)],["code_change","grader","grader"])
+        summary = metrics(parse(raw))
+        self.assertEqual(summary["visible_failed"], 1)
+        self.assertEqual(summary["test_outcome_coverage"], 1/7)
         with self.assertRaises(ValueError):
             parse(raw, {"hash":"0"*64})
 
