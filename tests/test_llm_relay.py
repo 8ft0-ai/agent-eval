@@ -89,6 +89,34 @@ class RelayTests(TestCase):
         self.assertIsNone(events[0]["error"])
         self.assertNotIn("secret", json.dumps(events))
 
+    def test_stream_preserves_finish_and_model_after_usage_only_chunk(self):
+        chunks = [
+            b'data: {"model":"nvidia/test","choices":[{"delta":{"content":"secret"}}]}\n\n',
+            b'data: {"model":"nvidia/test","choices":[{"finish_reason":"stop","delta":{}}]}\n\n',
+            b'data: {"usage":{"prompt_tokens":29,"completion_tokens":7,"total_tokens":36},'
+            b'"choices":[]}\n\n',
+            b'data: [DONE]\n\n',
+        ]
+        events, statuses = self.request([Response(200, stream=chunks)])
+        self.assertEqual(statuses, [200])
+        self.assertEqual(events[0]["served_model"], "nvidia/test")
+        self.assertEqual(events[0]["finish_reason"], "stop")
+        self.assertEqual(events[0]["total_tokens"], 36)
+        self.assertNotIn("secret", json.dumps(events))
+        self.assertNotIn("delta", json.dumps(events))
+
+    def test_stream_malformed_usage_does_not_erase_known_fields(self):
+        chunks = [
+            b'data: {"model":"nvidia/test","choices":[{"finish_reason":"tool_calls"}]}\n\n',
+            b'data: {"usage":{"prompt_tokens":"sensitive","completion_tokens":null},'
+            b'"choices":[]}\n\n',
+            b'data: [DONE]\n\n',
+        ]
+        events, _ = self.request([Response(200, stream=chunks)])
+        self.assertEqual(events[0]["finish_reason"], "tool_calls")
+        self.assertIsNone(events[0]["prompt_tokens"])
+        self.assertNotIn("sensitive", json.dumps(events))
+
     def test_missing_done_distinguished(self):
         events, _ = self.request([Response(200, stream=[b'data: {"model":"nvidia/test"}\n\n'])])
         self.assertEqual(events[0]["error"], "stream_incomplete")
