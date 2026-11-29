@@ -203,7 +203,18 @@ def save(path, record, publish=False):
         changed = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
         if changed.returncode != 0:
             command("git", "commit", "-m", "results: record " + record["attempt_id"])
-            command("git", "push", "origin", "HEAD:main")
+            # GitHub can briefly reject a follow-up result commit while main is
+            # advancing. Reconcile, never force-push or silently discard a receipt.
+            for retry in range(4):
+                push = subprocess.run(["git", "push", "origin", "HEAD:main"],
+                                      cwd=ROOT, capture_output=True, text=True, timeout=60)
+                if push.returncode == 0:
+                    break
+                if retry == 3:
+                    raise RuntimeError("Result publication failed after 4 bounded attempts")
+                time.sleep(2 * (retry + 1))
+                command("git", "fetch", "origin", "main")
+                command("git", "rebase", "origin/main")
 
 
 def download(repository, run_id, name):
