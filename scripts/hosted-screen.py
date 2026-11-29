@@ -140,7 +140,8 @@ def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False)
         except (TypeError, ValueError, OverflowError):
             return None
     # Never shorten a provider-directed delay beyond the bounded ceiling.
-    return max(minimum, float(seconds)) if seconds <= ceiling else None
+    return ((max(minimum, float(seconds)) if ultra_429 else float(seconds))
+            if seconds <= ceiling else None)
 
 
 def run_with_budget(args, env, budget_event, timeout):
