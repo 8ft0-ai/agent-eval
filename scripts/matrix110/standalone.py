@@ -33,7 +33,7 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v3"
+REF = "standalone-public-v4"
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
