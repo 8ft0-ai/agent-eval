@@ -129,6 +129,16 @@ def render_reports():
         value = (str(round(sum(values) / len(values), 2))
                  if values and all(v is not None for v in values) else "unavailable")
         lines.append(f"{label} tokens per successfully graded task: {value} (n={len(successful)}).")
+    lines.extend(["", "## Instrumentation and outcome coverage", "",
+                  "| Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |",
+                  "|---|---:|---:|---:|---:|---:|---:|"])
+    for agent in AGENTS:
+        group = [r for r in records if r.get("agent") == agent]
+        count = lambda predicate: sum(bool(predicate(r)) for r in group)
+        covered = lambda category: count(lambda r: (r.get("telemetry_metrics") or {}).get("coverage", {}).get(category, 0) > 0)
+        lines.append(f"| {agent} | {len(group)} | {count(lambda r: r.get('status') == 'graded')} | "
+                     f"{count(lambda r: r.get('clean_exit') is True)} | {covered('llm')} | "
+                     f"{covered('agent')} | {covered('tool')} |")
     lines.extend(["", "## Attempts", "",
                   "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
                   "|---|---|---|---|---:|---|---:|---|"])
@@ -145,6 +155,25 @@ def render_reports():
               "run_id", "runner_revision", "requested_model", "reported_models",
               "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256",
               "telemetry_sha256", "telemetry_schema_version", "telemetry_metrics")
+    telemetry_columns = (
+        "requests", "logical_requests", "retry_attempts", "error_rate",
+        "p50_latency_ms", "p95_latency_ms", "reported_input_tokens",
+        "reported_output_tokens", "token_reporting_coverage", "agent_wall_ms",
+        "llm_duration_sum_ms", "tool_duration_sum_ms", "validation_duration_sum_ms",
+        "grader_duration_ms", "observed_tool_calls", "failed_tool_calls",
+        "p50_tool_latency_ms", "p95_tool_latency_ms", "changed_files",
+        "lines_added", "lines_deleted", "patch_bytes", "agent_clean_completion",
+        "visible_passed", "visible_total", "tool_instrumentation", "coverage")
+    with (report / "telemetry.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=("attempt_id", "agent", "model", "task", "status") + telemetry_columns)
+        writer.writeheader()
+        for r in records:
+            metrics = r.get("telemetry_metrics") or {}
+            row = {k: r.get(k) for k in ("attempt_id", "agent", "model", "task", "status")}
+            row.update({k: json.dumps(metrics[k], sort_keys=True)
+                        if isinstance(metrics.get(k), dict) else metrics.get(k)
+                        for k in telemetry_columns})
+            writer.writerow(row)
     with (report / "attempts.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -160,7 +189,7 @@ def save(path, record, publish=False):
     render_reports()
     if publish:
         # Trusted controller data only; never evaluate downloaded source patches.
-        args = ["git", "add", "--", str(path.relative_to(ROOT)), "reports/matrix.md", "reports/attempts.csv"]
+        args = ["git", "add", "--", str(path.relative_to(ROOT)), "reports/matrix.md", "reports/attempts.csv", "reports/telemetry.csv"]
         patch = ROOT / "results/patches" / (record["attempt_id"] + ".patch")
         if patch.is_file():
             args.append(str(patch.relative_to(ROOT)))
