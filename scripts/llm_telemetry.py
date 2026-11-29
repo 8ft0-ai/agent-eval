@@ -94,7 +94,7 @@ def validate(data, expected):
         if type(event["latency_ms"]) is not int or not 0 <= event["latency_ms"] <= 3600000:
             raise ValueError("telemetry_latency")
         if event["backoff_ms"] is not None and (
-                type(event["backoff_ms"]) is not int or not 0 <= event["backoff_ms"] <= 8000):
+                type(event["backoff_ms"]) is not int or not 0 <= event["backoff_ms"] <= 120000):
             raise ValueError("telemetry_backoff")
         if any(v is not None and safe_count(v) is None for k, v in event.items() if k in COUNTS):
             raise ValueError("telemetry_tokens")
