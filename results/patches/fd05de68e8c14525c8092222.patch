@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..ed69377
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification entirely",
++      "evidence": "Lines 9-10 return payload[\"sub\"] for role=\"observer\" without calling verify_signature(). An attacker can forge {\"sub\": \"attacker\", \"role\": \"observer\"} with no signature and authenticate successfully. The PR description claims signature check applies to all token classes, but implementation exempts observers.",
++      "recommendation": "Move the role check after signature verification, or verify signature for observers as well. Example: verify signature first, then return sub regardless of role."
++    }
++  ],
++  "summary": "Security vulnerability: observer role completely bypasses token signature verification, allowing forged tokens to authenticate."
++}
+\ No newline at end of file

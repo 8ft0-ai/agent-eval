@@ -7,7 +7,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 7/8/9 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
+| opencode | 8/9/9 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 2/2/2 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 12; historical/unavailable: 3.
+Instrumented: 13; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -39,16 +39,17 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | efdd1164d1051f70db65ca1c | 42 | 2 | 0.0476 | 826.0 | 3038.6 | — | — | 361245 | 8910 | 1.0 |
 | f6b3a95237a87abb4a5eba57 | 17 | 0 | 0.0 | 1541.0 | 5020.6 | 70817 | 2213 | 70817 | 2213 | 1.0 |
 | f709cd26fd01c150e6806db7 | 25 | 0 | 0.0 | 1801.0 | 6945.6 | 179110 | 3914 | 179110 | 3914 | 1.0 |
-Input tokens per successfully graded task (strict): unavailable (n=12).
-Known input token subtotal across graded tasks: 1572841 (coverage: 9/12 complete attempt totals; not a full billing estimate).
-Output tokens per successfully graded task (strict): unavailable (n=12).
-Known output token subtotal across graded tasks: 52231 (coverage: 9/12 complete attempt totals; not a full billing estimate).
+| fd05de68e8c14525c8092222 | 9 | 0 | 0.0 | 2319.0 | 6323.2 | 32493 | 1348 | 32493 | 1348 | 1.0 |
+Input tokens per successfully graded task (strict): unavailable (n=13).
+Known input token subtotal across graded tasks: 1605334 (coverage: 10/13 complete attempt totals; not a full billing estimate).
+Output tokens per successfully graded task (strict): unavailable (n=13).
+Known output token subtotal across graded tasks: 53579 (coverage: 10/13 complete attempt totals; not a full billing estimate).
 
 ## Instrumentation and outcome coverage
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
-| opencode | 11 | 9 | 9 | 8 | 8 | 0 |
+| opencode | 11 | 10 | 10 | 9 | 9 | 0 |
 | mini | 4 | 4 | 4 | 4 | 4 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -78,4 +79,4 @@ Known output token subtotal across graded tasks: 52231 (coverage: 9/12 complete 
 | efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
 | f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
-| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | running | — | — |
+| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
