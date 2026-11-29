@@ -170,4 +170,27 @@ def metrics(events):
     m["token_reporting_coverage"] = (sum(x["data"]["prompt_tokens"] is not None and x["data"]["completion_tokens"] is not None
                                            for x in events if x["event_type"] == "llm") / len(llm)) if llm else None
     m["coverage"] = {k: sum(x["event_type"] == k for x in events) for k in KINDS}
+    patch = next((x["data"] for x in events if x["event_type"] == "code_change"), None)
+    m["changed_files"] = patch["files"] if patch else None
+    m["lines_added"] = patch["additions"] if patch else None
+    m["lines_deleted"] = patch["deletions"] if patch else None
+    m["patch_bytes"] = patch["patch_bytes"] if patch else None
+    grader = next((x for x in events if x["event_type"] == "grader"), None)
+    m["grader_duration_ms"] = grader["duration_ms"] if grader else None
+    m["visible_passed"] = grader["data"].get("visible_passed") if grader else None
+    m["visible_total"] = grader["data"].get("visible_total") if grader else None
+    agent_events = [x for x in events if x["event_type"] == "agent"]
+    execution = next((x for x in agent_events if x["data"].get("phase") == "execution"), None)
+    m["agent_wall_ms"] = execution["duration_ms"] if execution else None
+    m["agent_clean_completion"] = execution["data"].get("outcome") == "ok" if execution else None
+    m["tool_categories"] = ({category: sum(t["data"]["category"] == category for t in tools)
+                             for category in CATEGORIES if any(t["data"]["category"] == category for t in tools)}
+                            if tools else None)
+    m["tool_calls_per_graded_task"] = (len(tools) if grader and grader["data"]["status"] == "graded" and tools
+                                       else None)
+    m["input_tokens_per_graded_task"] = (m["reported_input_tokens"] if grader and
+                                        grader["data"]["status"] == "graded" else None)
+    m["output_tokens_per_graded_task"] = (m["reported_output_tokens"] if grader and
+                                         grader["data"]["status"] == "graded" else None)
+    # Deliberately do not subtract overlapping phases from wall-clock time.
     return m
