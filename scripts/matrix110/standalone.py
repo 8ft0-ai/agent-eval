@@ -120,6 +120,12 @@ def render_reports():
             show(m["retry_attempts"]), show(m["error_rate"]),
             show(m["p50_latency_ms"]), show(m["p95_latency_ms"]),
             show(m["reported_input_tokens"]), show(m["reported_output_tokens"]))) + " |")
+    successful = [r for r in instrumented if r.get("status") == "graded"]
+    for label, key in (("Input", "reported_input_tokens"), ("Output", "reported_output_tokens")):
+        values = [r["telemetry_metrics"][key] for r in successful]
+        value = (str(round(sum(values) / len(values), 2))
+                 if values and all(v is not None for v in values) else "unavailable")
+        lines.append(f"{label} tokens per successfully graded task: {value} (n={len(successful)}).")
     lines.extend(["", "## Attempts", "",
                   "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
                   "|---|---|---|---|---:|---|---:|---|"])
