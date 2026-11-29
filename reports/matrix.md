@@ -101,5 +101,5 @@ Known output token subtotal across graded tasks: 82337 (coverage: 19/22 complete
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
 | f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
 | fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
-| fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — |
+| fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | running | — | — |
 | fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
