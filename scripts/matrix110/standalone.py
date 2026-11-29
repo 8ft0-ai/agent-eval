@@ -17,7 +17,10 @@ import tempfile
 import time
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from llm_telemetry import validate as validate_telemetry, aggregate as aggregate_telemetry, digest as telemetry_digest
+from attempt_telemetry import (parse as validate_telemetry, metrics as aggregate_telemetry,
+                               hash_bytes as telemetry_digest, event as telemetry_event,
+                               encode as telemetry_encode, stamp as telemetry_stamp,
+                               patch_stats)
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ("opencode", "mini", "cline", "goose", "pi", "copilot", "claude", "continue", "qwen", "codex", "aider")
@@ -256,7 +259,8 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "duration_seconds": receipt.get("agent_duration_seconds"),
         "failure_categories": receipt.get("failure_categories"),
     })
-    # The new cohort requires complete, content-free evidence for every upstream call.
+    # Candidate telemetry is untrusted until the allowlist, provenance, count and
+    # immutable SHA-256 receipt are independently verified.
     if "telemetry.jsonl" not in candidate:
         record["status"] = "telemetry_invalid"
         record["reason"] = "telemetry_missing"
@@ -266,22 +270,21 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         expected = {
             "run_id": str(run_id), "source_revision": sha, "provider": "NVIDIA",
             "requested_model": receipt["requested_model"],
-            "upstream_requests": receipt["upstream_requests"],
-            "telemetry_sha256": receipt["telemetry_sha256"],
+            "llm_attempts": receipt["upstream_requests"],
+            "hash": receipt["telemetry_sha256"],
+            "events": receipt["telemetry_event_count"],
         }
-        if (receipt.get("telemetry_event_count") != expected["upstream_requests"]
-                or receipt.get("telemetry_schema_version") != "llm_request_v1"):
-            raise ValueError("telemetry_receipt_count_or_schema")
-        events = validate_telemetry(candidate["telemetry.jsonl"], expected)
-        metrics = aggregate_telemetry(events)
-        record["telemetry_metrics"] = metrics
-        record["telemetry_schema_version"] = receipt["telemetry_schema_version"]
-        record["telemetry_sha256"] = expected["telemetry_sha256"]
-        destination = ROOT / "results/telemetry" / (ident + ".jsonl")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.exists() and destination.read_bytes() != candidate["telemetry.jsonl"]:
-            raise ValueError("telemetry_immutable_conflict")
-        destination.write_bytes(candidate["telemetry.jsonl"])
+        if receipt.get("telemetry_schema_version") != "agent_eval_v2":
+            raise ValueError("unexpected_telemetry_schema")
+        source_events = validate_telemetry(candidate["telemetry.jsonl"], expected)
+        if not any(x["event_type"] == "agent" and x["data"].get("phase") == "execution"
+                   for x in source_events):
+            raise ValueError("missing_execution_lifecycle")
+        if receipt.get("tool_instrumentation") != "unavailable" and not any(
+                x["event_type"] == "tool" for x in source_events):
+            raise ValueError("tool_coverage_inconsistent")
+        record["candidate_telemetry_sha256"] = expected["hash"]
+        record["telemetry_schema_version"] = "agent_eval_v2"
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         record["status"] = "telemetry_invalid"
         record["reason"] = type(exc).__name__ + "_validation"
@@ -308,6 +311,42 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         # No source-only patch is ungradeable, not a zero or implicit agent success.
         record["status"] = "ungradeable"
         record["reason"] = receipt.get("patch_withheld") or "no_public_grade"
+    # Extend the signed candidate stream using trusted controller measurements,
+    # never by copying source lines, grading logs or exception bodies.
+    final_events = list(source_events)
+    if "result.patch" in candidate:
+        final_events.append(telemetry_event("code_change", "source_patch",
+                            telemetry_stamp(), 0, patch_stats(candidate["result.patch"])))
+    if record.get("grade"):
+        grade = record["grade"]
+        final_events.append(telemetry_event("grader", "public_grader",
+                            telemetry_stamp(), 0, {
+                                "protocol": PROTOCOL,
+                                "status": grade["status"],
+                                "visible_passed": grade.get("visible_passed"),
+                                "visible_total": grade.get("visible_total"),
+                                "receipt_sha256": record["grade_sha256"],
+                                "revision": sha,
+                            }))
+    try:
+        combined = telemetry_encode(final_events)
+        validated = validate_telemetry(combined, {"hash": telemetry_digest(combined),
+                      "events": len(final_events), "llm_attempts": receipt["upstream_requests"],
+                      "run_id": str(run_id), "source_revision": sha, "provider": "NVIDIA",
+                      "requested_model": receipt["requested_model"]})
+        destination = ROOT / "results/telemetry" / (ident + ".jsonl")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists() and destination.read_bytes() != combined:
+            raise ValueError("immutable_telemetry_conflict")
+        destination.write_bytes(combined)
+        record["telemetry_metrics"] = aggregate_telemetry(validated)
+        record["telemetry_sha256"] = telemetry_digest(combined)
+        record["telemetry_event_count"] = len(final_events)
+    except (ValueError, KeyError, TypeError) as exc:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = type(exc).__name__ + "_finalisation"
+        save(path, record, publish)
+        return
     if (record["status"] == "graded" or record.get("reported_models")) and record.get("reported_models") != [record.get("requested_model")]:
         record["status"] = "model_identity_unverified"
     save(path, record, publish)
