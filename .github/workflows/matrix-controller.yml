@@ -47,7 +47,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   controller:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[telemetry-smoke]'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[telemetry-smoke]') || contains(github.event.head_commit.message, '[full-440-v4-20261129]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     steps:
@@ -62,13 +62,13 @@ jobs:
       - name: Serial dispatch, grading receipts and durable results
         env:
           GH_TOKEN: ${{ github.token }}
-          SELECTED_AGENTS: ${{ github.event_name == 'push' && 'opencode' || inputs.agents }}
-          SELECTED_MODELS: ${{ github.event_name == 'push' && 'ultra' || inputs.models }}
-          SELECTED_TASKS: ${{ github.event_name == 'push' && 'feature.minimal_report_format_001' || inputs.tasks }}
+          SELECTED_AGENTS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider' || github.event_name == 'push' && 'opencode' || inputs.agents }}
+          SELECTED_MODELS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'ultra,lightning,bolt,super,minimax' || github.event_name == 'push' && 'ultra' || inputs.models }}
+          SELECTED_TASKS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001' || github.event_name == 'push' && 'feature.minimal_report_format_001' || inputs.tasks }}
           REPEATS: ${{ github.event_name == 'push' && '1' || inputs.repeats }}
-          MAX_CELLS: ${{ github.event_name == 'push' && '1' || inputs.max_cells }}
-          CONFIGURATION: ${{ github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
-          AUTO_CONTINUE: ${{ github.event_name == 'push' && 'false' || inputs.auto_continue }}
+          MAX_CELLS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && '8' || github.event_name == 'push' && '1' || inputs.max_cells }}
+          CONFIGURATION: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'full-440-v4-20261129' || github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
+          AUTO_CONTINUE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'true' || github.event_name == 'push' && 'false' || inputs.auto_continue }}
         run: |
           flags=()
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
