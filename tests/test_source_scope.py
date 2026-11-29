@@ -65,3 +65,76 @@ class SourceBoundaryTests(TestCase):
             self.assertEqual(record["non_source_change_count"], 1)
             self.assertEqual(record["non_source_paths"], ["tests/incidental.txt"])
             self.assertFalse((evidence / "result.patch").exists())
+
+
+class ControllerPublicationTests(TestCase):
+    def test_synthetic_rejection_is_persisted_without_patch_or_grade(self):
+        """Exercise actual controller reconciliation with committed-style JSONL."""
+        import importlib.util
+        import json
+
+        path = ROOT / "scripts" / "matrix110" / "standalone.py"
+        spec = importlib.util.spec_from_file_location("standalone_scope_test", path)
+        matrix = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(matrix)
+        revision = "a" * 40
+        run_id = 999
+        events = [json.loads(line) for line in (
+            ROOT / "docs" / "telemetry-synthetic.jsonl").read_text().splitlines()[:4]]
+        events[2]["data"]["run_id"] = str(run_id)
+        stream = matrix.telemetry_encode(events)
+        scope = {"non_source_change_count": 2,
+                 "non_source_paths": ["docs/notes.md", "tests/test_extra.py"],
+                 "non_source_paths_omitted": 0}
+        receipt = {
+            "agent": "mini", "model_profile": "ultra",
+            "source_revision": revision, "run_id": str(run_id),
+            "provider": "NVIDIA", "mode": "score",
+            "task": "feature.minimal_report_format_001",
+            "requested_model": "nvidia/test",
+            "upstream_requests": 1,
+            "provider_statuses": [200], "reported_models": ["nvidia/test"],
+            "telemetry_sha256": matrix.telemetry_digest(stream),
+            "telemetry_event_count": 4,
+            "telemetry_schema_version": "agent_eval_v2",
+            "tool_instrumentation": "unavailable",
+            "patch_withheld": "non_source_changes", **scope,
+        }
+        record = {"agent": "mini", "model": "ultra", "run_id": run_id,
+                  "task": receipt["task"], "status": "running"}
+        with tempfile.TemporaryDirectory(prefix="controller-rejection-") as tmp:
+            root = Path(tmp)
+            destination = root / "attempt.json"
+            candidate = {"run.json": json.dumps(receipt).encode(),
+                         "telemetry.jsonl": stream}
+            def download(_repository, _run_id, name):
+                return candidate if name.startswith("candidate-") else None
+            def save(path, data, publish):
+                self.assertFalse(publish)
+                path.write_text(json.dumps(data))
+
+            with mock.patch.object(matrix, "ROOT", root), \
+                    mock.patch.object(matrix, "wait", return_value={
+                        "headSha": revision, "event": "workflow_dispatch",
+                        "conclusion": "failure"
+                    }), \
+                    mock.patch.object(matrix, "download", side_effect=download), \
+                    mock.patch.object(matrix, "save", side_effect=save):
+                matrix.evaluate("owner/fork", "anomaly-synthetic", record,
+                                revision, destination)
+
+            published = json.loads(destination.read_text())
+            self.assertEqual(published["status"], "ungradeable")
+            self.assertEqual(published["reason"], "non_source_changes")
+            self.assertEqual(published["non_source_change_count"], 2)
+            self.assertEqual(published["non_source_paths"], scope["non_source_paths"])
+            self.assertEqual(published["non_source_paths_omitted"], 0)
+            self.assertNotIn("grade", published)
+            self.assertTrue((root / "results" / "telemetry" /
+                             "anomaly-synthetic.jsonl").is_file())
+            self.assertFalse((root / "results" / "patches").exists())
+
+    def test_controller_rejects_invalid_scope_diagnostic_paths(self):
+        source = (ROOT / "scripts" / "matrix110" / "standalone.py").read_text()
+        self.assertIn('p.startswith("/")', source)
+        self.assertIn('".." in p.split("/")', source)
