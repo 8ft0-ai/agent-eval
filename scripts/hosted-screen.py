@@ -602,6 +602,7 @@ def run_score(root, cli, agent, provider, key, evidence, record):
     if changed:
         (evidence / "result.patch").write_bytes(patch)
     public_checks = runpy.run_path(str(ROOT / "scripts/hosted-codex.py"))["public_checks"]
+    record["_public_checks_started_at"] = telemetry_stamp()
     checks_started = time.monotonic()
     checks_ok = public_checks(work, record)
     record["public_checks_duration_seconds"] = round(time.monotonic() - checks_started, 3)
@@ -695,7 +696,7 @@ def main():
                           "outcome": "ok" if record.get("clean_exit") else "failed",
                           "termination": record.get("termination_reason") or None}))
             if record.get("public_checks_duration_seconds") is not None:
-                events.append(telemetry_event("validation", "runner_clock", telemetry_stamp(),
+                events.append(telemetry_event("validation", "runner_clock", record["_public_checks_started_at"],
                          min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
                          {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
             combined = telemetry_encode(events)
@@ -709,6 +710,7 @@ def main():
             record["tool_instrumentation"] = "unavailable"
             record.pop("_agent_started_at", None)
             record.pop("_agent_finished_at", None)
+            record.pop("_public_checks_started_at", None)
         except (ValueError, TypeError, KeyError, json.JSONDecodeError, OSError) as error:
             record["telemetry_error"] = type(error).__name__
             record["passed"] = False
@@ -716,6 +718,7 @@ def main():
             (evidence / "telemetry.jsonl").unlink(missing_ok=True)
             record.pop("_agent_started_at", None)
             record.pop("_agent_finished_at", None)
+            record.pop("_public_checks_started_at", None)
         (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return 0 if record["passed"] else 1
 
