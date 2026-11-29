@@ -9,6 +9,7 @@ import argparse
 from hashlib import sha256
 from itertools import product
 import json
+import re
 import csv
 import os
 from pathlib import Path
@@ -346,7 +347,13 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         omitted = receipt.get("non_source_paths_omitted")
         if (type(count) is not int or count < 1
                 or not isinstance(paths, list) or len(paths) > 30
-                or any(not isinstance(p, str) or len(p) > 160 for p in paths)
+                or any(not isinstance(p, str) or len(p) > 160
+                       or (p != "<redacted>" and (
+                           not re.fullmatch(r"[A-Za-z0-9_./-]+", p)
+                           or p.startswith("/") or ".." in p.split("/")
+                           or any(token in p.lower() for token in (
+                               "nvapi-", "sk-or-", "github_pat_", "secret", "apikey"))
+                       )) for p in paths)
                 or type(omitted) is not int or omitted < 0
                 or count != len(paths) + omitted):
             raise RuntimeError("Invalid source-boundary diagnostic receipt")
