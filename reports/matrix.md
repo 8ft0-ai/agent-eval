@@ -78,4 +78,4 @@ Known output token subtotal across graded tasks: 52231 (coverage: 9/12 complete 
 | efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
 | f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
-| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | dispatch_intent | — | — |
+| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | running | — | — |
