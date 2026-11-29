@@ -145,7 +145,7 @@ def render_reports():
         "",
         "| Agent | " + " | ".join(MODELS) + " |",
         "|---|" + "|".join("---:" for _ in MODELS) + "|",
-    ]
+    ])
     for agent in AGENTS:
         values = []
         for model in MODELS:
