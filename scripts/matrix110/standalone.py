@@ -320,7 +320,8 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     if record.get("grade"):
         grade = record["grade"]
         final_events.append(telemetry_event("grader", "public_grader",
-                            telemetry_stamp(), 0, {
+                            grade.get("grader_started_at") or telemetry_stamp(),
+                            grade.get("grader_elapsed_ms") if type(grade.get("grader_elapsed_ms")) is int else 0, {
                                 "protocol": PROTOCOL,
                                 "status": grade["status"],
                                 "visible_passed": grade.get("visible_passed"),
