@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..fc27604
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "The code at lines 9-10 returns payload[\"sub\"] for role=\"observer\" before calling verify_signature(). This allows any token with role=\"observer\" to be accepted regardless of signature validity. An attacker can forge tokens like {\"sub\": \"attacker\", \"role\": \"observer\"} without a valid signature.",
++      "recommendation": "Remove the early return for observer role, or ensure signature verification is performed for all roles including observer."
++    }
++  ],
++  "summary": "Observer role bypasses signature verification, allowing token forgery without a valid signature."
++}
+\ No newline at end of file
