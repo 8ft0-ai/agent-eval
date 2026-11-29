@@ -10,7 +10,7 @@ Unattempted and ungradeable cells have no numerical score.
 | opencode | 20/22/22 | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 16/18/18 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
-| goose | 2/2/3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| goose | 3/3/3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | claude | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 68; historical/unavailable: 3.
+Instrumented: 69; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -38,6 +38,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 09e3f923690628434b07ab41 | 23 | 0 | 0.0 | 1993.0 | 5173.1 | 84165 | 3058 | 84165 | 3058 | 1.0 |
 | 104edfe91bec5394ed0700b6 | 12 | 0 | 0.0 | 2283.5 | 9751.3 | 58187 | 3728 | 58187 | 3728 | 1.0 |
 | 111a4269f35c7a4f679ac2f6 | 25 | 0 | 0.0 | 720.0 | 3048.8 | 118135 | 3572 | 118135 | 3572 | 1.0 |
+| 13377398ceffd993fdff5f19 | 44 | 23 | 0.7273 | 43.0 | 4369.3 | — | — | 68337 | 1690 | 1.0 |
 | 14ee97d4a9158fbd3befcb05 | 15 | 0 | 0.0 | 2678.0 | 10015.8 | 68611 | 1795 | 68611 | 1795 | 1.0 |
 | 15c633df9f03eb6039a25ad9 | 24 | 0 | 0.0 | 587.5 | 9539.2 | 135038 | 6631 | 135038 | 6631 | 1.0 |
 | 2cce975ab0baa4f766e08d93 | 16 | 0 | 0.0 | 1577.0 | 3505.0 | 72495 | 2139 | 72495 | 2139 | 1.0 |
@@ -95,10 +96,10 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | fa1970040963f3b0e6b5ec20 | 16 | 0 | 0.0 | 1893.5 | 3434.8 | 74358 | 2324 | 74358 | 2324 | 1.0 |
 | fb594d8ab4e30a9407899a38 | 87 | 49 | 0.7701 | 51.0 | 4555.4 | — | — | 107994 | 4041 | 1.0 |
 | fd05de68e8c14525c8092222 | 9 | 0 | 0.0 | 2319.0 | 6323.2 | 32493 | 1348 | 32493 | 1348 | 1.0 |
-Input tokens per successfully graded task (strict): unavailable (n=62).
-Known input token subtotal across graded tasks: 6964640 (coverage: 51/62 complete attempt totals; not a full billing estimate).
-Output tokens per successfully graded task (strict): unavailable (n=62).
-Known output token subtotal across graded tasks: 261148 (coverage: 51/62 complete attempt totals; not a full billing estimate).
+Input tokens per successfully graded task (strict): unavailable (n=63).
+Known input token subtotal across graded tasks: 7032977 (coverage: 51/63 complete attempt totals; not a full billing estimate).
+Output tokens per successfully graded task (strict): unavailable (n=63).
+Known output token subtotal across graded tasks: 262838 (coverage: 51/63 complete attempt totals; not a full billing estimate).
 
 ## Instrumentation and outcome coverage
 
@@ -107,7 +108,7 @@ Known output token subtotal across graded tasks: 261148 (coverage: 51/62 complet
 | opencode | 32 | 28 | 31 | 30 | 30 | 0 |
 | mini | 28 | 26 | 28 | 28 | 28 | 0 |
 | cline | 8 | 7 | 5 | 8 | 8 | 0 |
-| goose | 3 | 2 | 1 | 2 | 2 | 0 |
+| goose | 3 | 3 | 1 | 3 | 3 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
 | copilot | 0 | 0 | 0 | 0 | 0 | 0 |
 | claude | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -131,7 +132,7 @@ Known output token subtotal across graded tasks: 261148 (coverage: 51/62 complet
 | 09e3f923690628434b07ab41 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232710200) |
 | 104edfe91bec5394ed0700b6 | opencode | lightning | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221934466) |
 | 111a4269f35c7a4f679ac2f6 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223240627) |
-| 13377398ceffd993fdff5f19 | goose | ultra | review.unsigned_observer_token_001 | 1 | running | — | — |
+| 13377398ceffd993fdff5f19 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242961076) |
 | 14ee97d4a9158fbd3befcb05 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231562551) |
 | 15c633df9f03eb6039a25ad9 | mini | lightning | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224051566) |
 | 2cce975ab0baa4f766e08d93 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231442224) |
