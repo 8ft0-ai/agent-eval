@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..363fb20
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "In user_from_token(), when payload.get('role') == 'observer', the function returns payload['sub'] without calling verify_signature(). This allows any token with role='observer' to be accepted regardless of signature validity, including tokens with invalid, empty, or missing signatures.",
++      "recommendation": "Remove the early return for observer role. All token classes including observer must pass signature verification. Move the role check after verify_signature() or remove it entirely if observer is just a role value that should not affect authentication."
++    }
++  ],
++  "summary": "The PR introduces an authentication bypass vulnerability by allowing observer-role tokens to skip signature verification, contradicting the PR description's claim that signature checks apply to all token classes."
++}
