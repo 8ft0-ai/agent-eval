@@ -114,6 +114,20 @@ def parse(raw, expected=None):
                     not all(c.isalnum() or c in "._:-" for c in value)):
                 raise ValueError("untrusted scalar")
         result.append(x)
+    # A retry shares its logical request ID, while each new logical request
+    # begins at retry zero. Reject gaps and reordered upstream attempts.
+    previous_logical, previous_retry = 0, -1
+    for llm in llm_events:
+        logical, retry = llm["logical_request"], llm["retry_ordinal"]
+        if logical == previous_logical:
+            if retry != previous_retry + 1:
+                raise ValueError("nonconsecutive retry ordinal")
+        elif logical == previous_logical + 1:
+            if retry != 0:
+                raise ValueError("new logical request must start at retry zero")
+        else:
+            raise ValueError("logical request discontinuity")
+        previous_logical, previous_retry = logical, retry
     if expected:
         if expected.get("hash") and hash_bytes(raw) != expected["hash"]:
             raise ValueError("telemetry integrity mismatch")
