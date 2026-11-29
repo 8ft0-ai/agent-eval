@@ -29,6 +29,41 @@ class StandaloneMatrixTests(TestCase):
         self.assertEqual(baseline[1]["runner_revision"], "a" * 40)
         self.assertEqual(paced[1]["runner_revision"], "b" * 40)
 
+    def test_v6_explicit_ref_is_distinct_and_restricted(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v6"}):
+            scope = runpy.run_path(str(SOURCE))
+        self.assertEqual(scope["REF"], "standalone-public-v6")
+        self.assertEqual(matrix.REF, "standalone-public-v4")
+        task = matrix.TASKS[3]
+        v5 = next(matrix.queue(["cline"], ["ultra"], [task], 1,
+                               "8c0795c5e107a3826a97503fa88c43fe04f74358",
+                               "ultra-paced-v5-20261129"))
+        v6 = next(scope["queue"](["cline"], ["ultra"], [task], 1,
+                                 "b" * 40, "timeout-900-v6-20261130"))
+        self.assertNotEqual(v5[0], v6[0])
+
+    def test_publication_preserves_validated_timeout_metadata(self):
+        self.assertEqual(matrix.execution_metadata({
+            "agent_exit": 124, "termination_reason": "agent_timeout", "clean_exit": False
+        }), {"agent_exit": 124, "termination_reason": "agent_timeout"})
+        self.assertEqual(matrix.execution_metadata({
+            "agent_exit": 0, "clean_exit": True
+        }), {"agent_exit": 0, "termination_reason": None})
+        self.assertEqual(matrix.execution_metadata({
+            "agent_exit": 125, "termination_reason": "request_budget_exhausted",
+            "clean_exit": False,
+        })["termination_reason"], "request_budget_exhausted")
+        for receipt in [
+            {"agent_exit": "124", "termination_reason": "agent_timeout", "clean_exit": False},
+            {"agent_exit": 0, "termination_reason": "agent_timeout", "clean_exit": False},
+            {"agent_exit": 124, "termination_reason": "agent_timeout", "clean_exit": True},
+            {"agent_exit": 124, "termination_reason": "unsanitised-agent-output", "clean_exit": False},
+            {"agent_exit": 124, "termination_reason": ["agent_timeout"], "clean_exit": False},
+        ]:
+            with self.subTest(receipt=receipt):
+                with self.assertRaises(RuntimeError):
+                    matrix.execution_metadata(receipt)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
