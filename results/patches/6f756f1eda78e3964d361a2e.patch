@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..4ee929c
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "In user_from_token(), the observer check (line 9-10) returns payload['sub'] before verify_signature() is called (line 11-12). Tokens with role=observer skip signature validation entirely.",
++      "recommendation": "Move the verify_signature() check before the observer role early return, or restructure so that signature verification applies to all role classes including observer."
++    }
++  ],
++  "summary": "The PR adds an observer role short-circuit in user_from_token() that executes before signature verification, causing all observer tokens to bypass the signature check — a material authentication bypass defect."
++}
+\ No newline at end of file
