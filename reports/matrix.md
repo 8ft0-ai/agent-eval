@@ -8,7 +8,7 @@ Unattempted and ungradeable cells have no numerical score.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 12/14/14 | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
-| mini | 9/10/10 | 7/7/7 | 0/0/0 | 0/0/0 | 0/0/0 |
+| mini | 9/10/10 | 7/7/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 39; historical/unavailable: 2.
+Instrumented: 39; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -76,7 +76,7 @@ Known output token subtotal across graded tasks: 166140 (coverage: 30/35 complet
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 24 | 20 | 23 | 22 | 22 | 0 |
-| mini | 17 | 16 | 17 | 17 | 17 | 0 |
+| mini | 18 | 16 | 17 | 17 | 17 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -107,6 +107,7 @@ Known output token subtotal across graded tasks: 166140 (coverage: 30/35 complet
 | 5b95bd883b0ee897de2d16c3 | mini | lightning | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223374248) |
 | 66c83e9453df608e436d6cac | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219608477) |
 | 6f756f1eda78e3964d361a2e | opencode | lightning | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221726960) |
+| 74e4e472fb8160141d07d6c4 | mini | lightning | refactor.backwards_compatible_api_001 | 1 | dispatch_intent | — | — |
 | 7a7a6eb61f641506ad515103 | opencode | lightning | refactor.backwards_compatible_api_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222296802) |
 | 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
 | 7bd0a7a16c8fc427c68bad61 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209636163) |

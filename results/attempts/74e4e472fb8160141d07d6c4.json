@@ -1,0 +1,12 @@
+{
+  "agent": "mini",
+  "attempt_id": "74e4e472fb8160141d07d6c4",
+  "configuration": "matched-2x2x8-v3-20261129",
+  "dispatch_baseline": 46223687896,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "8ec369e22e5b4473ee455eea2ed93a554d742c46",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
