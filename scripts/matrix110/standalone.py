@@ -15,6 +15,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from llm_telemetry import validate as validate_telemetry, aggregate as aggregate_telemetry, digest as telemetry_digest
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ("opencode", "mini", "cline", "goose", "pi", "copilot", "claude", "continue", "qwen", "codex", "aider")
@@ -26,9 +29,9 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v1"
+REF = "standalone-public-v2"
 PROTOCOL = "public_visible_v1"
-TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked"}
+TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
 
 def command(*args, cwd=None, json_result=False, timeout=60):
@@ -104,6 +107,19 @@ def render_reports():
             group = [r for r in records if r.get("agent") == agent and r.get("model") == model]
             values.append(f"{sum(r.get('status') == 'graded' for r in group)}/{sum(r.get('status') in TERMINAL for r in group)}/{len(group)}")
         lines.append("| " + agent + " | " + " | ".join(values) + " |")
+    instrumented = [r for r in records if isinstance(r.get("telemetry_metrics"), dict)]
+    lines.extend(["", "## LLM telemetry (instrumented attempts only)", "",
+                  f"Instrumented: {len(instrumented)}; historical/unavailable: {len(records) - len(instrumented)}.",
+                  "Missing usage is unavailable, never treated as zero.", "",
+                  "| ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Input tokens | Output tokens |",
+                  "|---|---:|---:|---:|---:|---:|---:|---:|"])
+    for r in instrumented:
+        m = r["telemetry_metrics"]
+        show = lambda v: "—" if v is None else str(v)
+        lines.append("| " + " | ".join((r["attempt_id"], show(m["requests"]),
+            show(m["retry_attempts"]), show(m["error_rate"]),
+            show(m["p50_latency_ms"]), show(m["p95_latency_ms"]),
+            show(m["reported_input_tokens"]), show(m["reported_output_tokens"]))) + " |")
     lines.extend(["", "## Attempts", "",
                   "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
                   "|---|---|---|---|---:|---|---:|---|"])
@@ -118,7 +134,8 @@ def render_reports():
     (report / "matrix.md").write_text("\n".join(lines) + "\n")
     fields = ("attempt_id", "agent", "model", "task", "repetition", "status",
               "run_id", "runner_revision", "requested_model", "reported_models",
-              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256")
+              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256",
+              "telemetry_sha256", "telemetry_schema_version", "telemetry_metrics")
     with (report / "attempts.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -138,6 +155,9 @@ def save(path, record, publish=False):
         patch = ROOT / "results/patches" / (record["attempt_id"] + ".patch")
         if patch.is_file():
             args.append(str(patch.relative_to(ROOT)))
+        telemetry = ROOT / "results/telemetry" / (record["attempt_id"] + ".jsonl")
+        if telemetry.is_file():
+            args.append(str(telemetry.relative_to(ROOT)))
         command(*args)
         changed = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
         if changed.returncode != 0:
@@ -230,6 +250,37 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "duration_seconds": receipt.get("agent_duration_seconds"),
         "failure_categories": receipt.get("failure_categories"),
     })
+    # The new cohort requires complete, content-free evidence for every upstream call.
+    if "telemetry.jsonl" not in candidate:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = "telemetry_missing"
+        save(path, record, publish)
+        return
+    try:
+        expected = {
+            "run_id": str(run_id), "source_revision": sha, "provider": "NVIDIA",
+            "requested_model": receipt["requested_model"],
+            "upstream_requests": receipt["upstream_requests"],
+            "telemetry_sha256": receipt["telemetry_sha256"],
+        }
+        if (receipt.get("telemetry_event_count") != expected["upstream_requests"]
+                or receipt.get("telemetry_schema_version") != "llm_request_v1"):
+            raise ValueError("telemetry_receipt_count_or_schema")
+        events = validate_telemetry(candidate["telemetry.jsonl"], expected)
+        metrics = aggregate_telemetry(events)
+        record["telemetry_metrics"] = metrics
+        record["telemetry_schema_version"] = receipt["telemetry_schema_version"]
+        record["telemetry_sha256"] = expected["telemetry_sha256"]
+        destination = ROOT / "results/telemetry" / (ident + ".jsonl")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists() and destination.read_bytes() != candidate["telemetry.jsonl"]:
+            raise ValueError("telemetry_immutable_conflict")
+        destination.write_bytes(candidate["telemetry.jsonl"])
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        record["status"] = "telemetry_invalid"
+        record["reason"] = type(exc).__name__ + "_validation"
+        save(path, record, publish)
+        return
     if "result.patch" in candidate:
         patch = candidate["result.patch"]
         if len(patch) > 256 * 1024:
@@ -308,7 +359,7 @@ def main():
             record["status"] = "provider_blocked"
             record["reason"] = "upstream_429_or_503_circuit_breaker"
             save(path, record, args.publish)
-        if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed"}:
+        if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed", "telemetry_invalid"}:
             blocked = True
             print("HOLD: route or environment requires review", flush=True)
             break
