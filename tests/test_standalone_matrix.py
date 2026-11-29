@@ -10,6 +10,10 @@ spec.loader.exec_module(matrix)
 
 
 class StandaloneMatrixTests(TestCase):
+    def test_controller_uses_immutable_v4_runner(self):
+        # The 32-cell v3 cohort remains pinned to its original commit.
+        self.assertEqual(matrix.REF, "standalone-public-v4")
+
     def test_full_matrix_and_repeats(self):
         cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1, 'f' * 40))
         self.assertEqual(len(cells), 440)
