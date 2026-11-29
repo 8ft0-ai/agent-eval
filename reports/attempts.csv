@@ -1,4 +1,4 @@
 attempt_id,agent,model,task,repetition,status,run_id,runner_revision,requested_model,reported_models,requests,clean_exit,duration_seconds,patch_sha256,grade_sha256,telemetry_sha256,telemetry_schema_version,telemetry_metrics
-7b0bd5f2f0dc035c77945949,opencode,ultra,feature.minimal_report_format_001,1,dispatch_intent,,73978049ccea58747b234b0c201adb81a0490ea1,,,,,,,,,,
+7b0bd5f2f0dc035c77945949,opencode,ultra,feature.minimal_report_format_001,1,running,46208751657,73978049ccea58747b234b0c201adb81a0490ea1,,,,,,,,,,
 ad6fe489f39f5ee804d06040,opencode,ultra,feature.minimal_report_format_001,1,setup_blocked,46197607929,460b7d92f387db356bfbce38942502a7e67b5317,,,,,,,,,,
 d856bb82ad4e4bb434d1a5ef,opencode,ultra,feature.minimal_report_format_001,1,graded,46198532213,460b7d92f387db356bfbce38942502a7e67b5317,nvidia/nemotron-3-ultra-550b-a55b,"[""nvidia/nemotron-3-ultra-550b-a55b""]",16,True,41.28,407a24d132ba8f9e7bcb7e2c638546b7ce4bcc8991f2c8d1a7813bae8c38ca83,30f7afede2f0bc2a605458bc2f0e839f4d8512c97de235866155495cc5eee1bc,,,
