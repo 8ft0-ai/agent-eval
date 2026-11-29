@@ -1,0 +1,87 @@
+name: NVIDIA Ultra one-shot route diagnostic
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/nvidia-ultra-one-shot.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: One non-scored request using existing NVIDIA Actions secret
+        shell: bash
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import http.client
+          import json
+          import os
+          import re
+          import sys
+          import time
+
+          model = "nvidia/nemotron-3-ultra-550b-a55b"
+          key = os.environ.get("NVIDIA_API_KEY", "")
+          if not key:
+              print("probe=setup_blocked_missing_secret")
+              sys.exit(2)
+
+          body = json.dumps({
+              "model": model,
+              "messages": [{"role": "user", "content": "Reply OK."}],
+              "max_tokens": 8,
+              "stream": False,
+          }, separators=(",", ":")).encode()
+          conn = http.client.HTTPSConnection("integrate.api.nvidia.com", timeout=45)
+          started = time.monotonic()
+          try:
+              conn.request("POST", "/v1/chat/completions", body=body, headers={
+                  "Authorization": "Bearer " + key,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              })
+              response = conn.getresponse()
+              status = response.status
+              # Never print provider response bodies or arbitrary header values.
+              payload = response.read(65537)
+              elapsed_ms = round((time.monotonic() - started) * 1000)
+              print("probe=single_non_scored_request")
+              print("http_status=" + str(status))
+              print("requested_model=" + model)
+              print("elapsed_ms=" + str(elapsed_ms))
+              for header in ("retry-after", "x-ratelimit-limit-requests",
+                             "x-ratelimit-remaining-requests",
+                             "x-ratelimit-reset-requests",
+                             "x-ratelimit-limit-tokens",
+                             "x-ratelimit-remaining-tokens"):
+                  value = response.getheader(header)
+                  if value is not None:
+                      safe = value.strip()
+                      print(header + "=" + (safe if re.fullmatch(r"[0-9]{1,12}", safe) else "present_unreported"))
+              served = ""
+              if status == 200 and len(payload) <= 65536:
+                  try:
+                      parsed = json.loads(payload)
+                      reported = parsed.get("model", "")
+                      if isinstance(reported, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,160}", reported):
+                          served = reported
+                  except (ValueError, TypeError, AttributeError):
+                      pass
+              print("served_model=" + (served or "unavailable"))
+              match = status == 200 and served == model
+              print("exact_identity_match=" + str(match).lower())
+              sys.exit(0 if match else 3)
+          except (OSError, TimeoutError) as exc:
+              # Keep errors categorical; never print request headers or credential.
+              print("probe=transport_failure")
+              print("error_type=" + type(exc).__name__)
+              sys.exit(4)
+          finally:
+              conn.close()
+          PY
