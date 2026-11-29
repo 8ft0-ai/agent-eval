@@ -197,6 +197,18 @@ def metrics(events):
     execution = next((x for x in agent_events if x["data"].get("phase") == "execution"), None)
     m["agent_wall_ms"] = execution["duration_ms"] if execution else None
     m["agent_clean_completion"] = execution["data"].get("outcome") == "ok" if execution else None
+    m["time_to_first_llm_ms"] = None
+    if execution and llm:
+        try:
+            began = datetime.fromisoformat(execution["started_at"].replace("Z", "+00:00"))
+            first = datetime.fromisoformat(next(x["started_at"] for x in events
+                      if x["event_type"] == "llm").replace("Z", "+00:00"))
+            elapsed = int((first - began).total_seconds() * 1000)
+            if 0 <= elapsed <= 3600000:
+                m["time_to_first_llm_ms"] = elapsed
+        except (ValueError, StopIteration):
+            pass
+    m["time_to_first_change_ms"] = None  # patch receipt proves result, not edit timestamp
     m["tool_categories"] = ({category: sum(t["data"]["category"] == category for t in tools)
                              for category in CATEGORIES if any(t["data"]["category"] == category for t in tools)}
                             if tools else None)
@@ -206,5 +218,11 @@ def metrics(events):
                                         grader["data"]["status"] == "graded" else None)
     m["output_tokens_per_graded_task"] = (m["reported_output_tokens"] if grader and
                                          grader["data"]["status"] == "graded" else None)
+    m["visible_passes_per_1000_reported_tokens"] = (
+        round(1000 * m["visible_passed"] / m["reported_total_tokens"], 3)
+        if m["visible_passed"] is not None and
+        m["reported_total_tokens"] is not None and
+        m["reported_total_tokens"] > 0 else None)
+    # Compare this ratio only within identical public protocol/task cohorts.
     # Deliberately do not subtract overlapping phases from wall-clock time.
     return m
