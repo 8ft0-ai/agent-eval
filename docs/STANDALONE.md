@@ -1,42 +1,70 @@
 # Fork and run Agent Eval
 
-This public repository includes the 11 agent adapters, eight frozen agent-visible
-tasks, five fixed NVIDIA inference profiles, and an independently runnable public
-visible-test grader. Neither agent-runner nor opencode-eval is required to run a cell.
+This public Apache-2.0 repository is independently forkable. It contains 11 pinned
+coding-agent adapters, eight agent-visible engineering tasks, fixed NVIDIA routes,
+a content-free telemetry contract, and a reproducible public visible-test grader.
+No other 8ft0-ai repository or host-specific service is required.
 
 ## One-cell GitHub Actions evaluation
 
-1. Fork this repository and enable GitHub Actions.
-2. Configure a repository Actions secret named NVIDIA_API_KEY with your own authorised free NVIDIA key.
-3. Select Actions > Standalone public evaluation > Run workflow.
-4. Choose the agent, model and task. Inspect the candidate and public-grade artifacts.
+1. Fork or clone the public repository into an isolated repository and enable GitHub Actions.
+2. Add an Actions repository secret named `NVIDIA_API_KEY` using **your own authorised
+   free NVIDIA inference key**. Do not commit it, print it, or enable paid fallback.
+3. Run **Actions → Standalone public evaluation → Run workflow** on the
+   instrumented `standalone-public-v3` branch; choose `opencode`, `ultra`,
+   and `feature.minimal_report_format_001`.
+4. Inspect the resulting `candidate-<run>-1` and `public-grade-<run>-1`
+   artifacts. Validate `run.json`, `telemetry.jsonl`, the source-only patch,
+   and the isolated public grade.
+5. Run **Actions → Master benchmark controller** with the *same* agent, model,
+   task, one repetition and `max_cells=1` to publish a versioned attempt
+   receipt, source-only patch and telemetry JSONL under `results/`.
+   The controller preserves immutable evidence and resumes without repeating
+   a completed candidate.
 
-The candidate runs with a read-only repository token, and the grading container
-has no network, capabilities or credentials. Do not configure paid fallback.
+The candidate runs with read-only repository permissions; the isolated grader
+has no network, Linux capabilities or credentials. Publishing uses the separate
+controller job. There is no private grader or proprietary service dependency.
+
+## Telemetry completeness
+
+`reported_*_tokens` are strict totals: unavailable if any provider attempt
+lacks usage. `known_*_tokens` are sums of the provider-reported observations,
+**not full billed totals**. `successful_response_token_coverage` counts only
+successful, completed HTTP responses. Tool execution metrics remain unavailable
+without a verified adapter execution hook. The event envelope is `agent_eval_v2`;
+historical candidate cohorts and their SHA-256 receipts are preserved.
+
+## Selective and resumable benchmark runs
+
+Run **Actions → Master benchmark controller** with comma-separated agents,
+models, tasks and a repetition count. The controller defaults to eight new cells
+per invocation (maximum 32), commits one JSON receipt per attempt, and produces
+`reports/matrix.md`, `reports/attempts.csv`, and `reports/telemetry.csv`.
+Repeat the same selection to resume missing attempts.
+
+Runner source revision is selected from the versioned
+`standalone-public-v3` branch. Historical v1/v2 attempts remain unchanged.
+For unattended continuation, set `auto_continue=true`; each job processes
+only a bounded batch. Missing credentials, persistent throttling and
+unverified served-model identities stop the chain.
 
 ## Regrade locally
 
 Install Python 3.13 and Docker, then run:
 
-    python3 scripts/grading/public_grade.py \
-      --task feature.minimal_report_format_001 \
-      --patch /path/to/result.patch
+```bash
+python3 scripts/grading/public_grade.py \
+  --task feature.minimal_report_format_001 \
+  --patch /path/to/result.patch
+```
 
 The patch is validated and applied inside a networkless, unprivileged Docker
 container; candidate code never executes in the host grader process.
 
-## Public protocol versus historical private grades
+## Scientific comparability
 
-public_visible_v1 measures passing tests from the published visible test suite.
-Its score is the percentage of visible tests passed; it does NOT implement the
-historical private 90-point rubric and cannot be pooled with those results.
-There are no hidden tests or reference solutions in this repository. A public
-model may overfit published tests, so use this as reproducible regression
-evidence, not as a blind leaderboard.
-
-Historical results and source revisions are retained separately.
-\n## Selective benchmark runs\n\nUse Actions > Master benchmark controller with comma-separated agents, models\nand task IDs and selected repetitions. The controller runs up to 8 missing\ncells by default (up to 32 selectable), commits one JSON receipt per attempt\nand generates reports/matrix.md and reports/attempts.csv. Repeat the same\nworkflow selection to continue the remaining cells. Source revisions are\nfrozen to the public standalone-public-v1 tag, not changing report commits.\n\nThe master workflow has GitHub actions and contents write permission, but\nnever executes untrusted candidate code. The independently dispatched candidate\nworkflow has only read access and cannot read results-publishing credentials.\n\nFor unattended completion, select auto_continue=true. Each master job processes
-a bounded batch and schedules another only while selected cells remain.
-Missing credentials, persistent provider throttling and unverified served-model
-identities stop the chain. Use a new configuration ID to distinguish a changed
-provider environment while preserving earlier failed receipts.
+`public_visible_v1` grades visible tests (0–100%), **not** historical hidden
+private tests (/90). Scores are not pooled across the two protocols. The
+published visible tests can be overfitted, so use this as a reproducible
+regression benchmark, not a blind leaderboard.
