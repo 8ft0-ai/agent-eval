@@ -32,7 +32,7 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v2"
+REF = "standalone-public-v3"
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
@@ -84,12 +84,33 @@ def reconcile(repository, baseline, sha):
     return eligible[0] if eligible else None
 
 
+def metrics_for_report(record):
+    """Derive newer summaries from verified historical JSONL without changing receipts."""
+    old = record.get("telemetry_metrics")
+    if not isinstance(old, dict) or "known_input_tokens" in old:
+        return old
+    path = ROOT / "results/telemetry" / (record["attempt_id"] + ".jsonl")
+    raw = path.read_bytes()
+    events = validate_telemetry(raw, {
+        "hash": record["telemetry_sha256"],
+        "events": record["telemetry_event_count"],
+        "llm_attempts": record["requests"],
+        "run_id": str(record["run_id"]),
+        "source_revision": record["runner_revision"],
+        "provider": "NVIDIA",
+        "requested_model": record["requested_model"],
+    })
+    # Only the derived report is updated; the original immutable receipt stays intact.
+    return {**old, **aggregate_telemetry(events)}
+
+
 def render_reports():
     folder = ROOT / "results/attempts"
     records = []
     for path in sorted(folder.glob("*.json")):
         item = json.loads(path.read_text())
         if item.get("protocol") == PROTOCOL:
+            item["telemetry_metrics"] = metrics_for_report(item)
             records.append(item)
     report = ROOT / "reports"
     report.mkdir(parents=True, exist_ok=True)
@@ -113,22 +134,33 @@ def render_reports():
     instrumented = [r for r in records if isinstance(r.get("telemetry_metrics"), dict)]
     lines.extend(["", "## LLM telemetry (instrumented attempts only)", "",
                   f"Instrumented: {len(instrumented)}; historical/unavailable: {len(records) - len(instrumented)}.",
-                  "Missing usage is unavailable, never treated as zero.", "",
-                  "| ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Input tokens | Output tokens |",
-                  "|---|---:|---:|---:|---:|---:|---:|---:|"])
+                  "Strict token totals remain unavailable if *any* upstream attempt lacks usage.", 
+                  "Known subtotals include only provider-reported usage; they are not full billed totals or estimates.", "",
+                  "| ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Strict input | Strict output | Known input | Known output | Successful response usage |",
+                  "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
     for r in instrumented:
         m = r["telemetry_metrics"]
         show = lambda v: "—" if v is None else str(v)
         lines.append("| " + " | ".join((r["attempt_id"], show(m["requests"]),
             show(m["retry_attempts"]), show(m["error_rate"]),
             show(m["p50_latency_ms"]), show(m["p95_latency_ms"]),
-            show(m["reported_input_tokens"]), show(m["reported_output_tokens"]))) + " |")
+            show(m["reported_input_tokens"]), show(m["reported_output_tokens"]),
+            show(m.get("known_input_tokens")), show(m.get("known_output_tokens")),
+            show(m.get("successful_response_token_coverage")))) + " |")
     successful = [r for r in instrumented if r.get("status") == "graded"]
     for label, key in (("Input", "reported_input_tokens"), ("Output", "reported_output_tokens")):
         values = [r["telemetry_metrics"][key] for r in successful]
         value = (str(round(sum(values) / len(values), 2))
                  if values and all(v is not None for v in values) else "unavailable")
-        lines.append(f"{label} tokens per successfully graded task: {value} (n={len(successful)}).")
+        lines.append(f"{label} tokens per successfully graded task (strict): {value} (n={len(successful)}).")
+        known_key = "known_input_tokens" if label == "Input" else "known_output_tokens"
+        subtotals = [r["telemetry_metrics"].get(known_key) for r in successful]
+        known = [v for v in subtotals if v is not None]
+        complete = sum(r["telemetry_metrics"][key] is not None for r in successful)
+        lines.append(f"Known {label.lower()} token subtotal across graded tasks: "
+                     f"{sum(known) if known else 'unavailable'} "
+                     f"(coverage: {complete}/{len(successful)} complete attempt totals; "
+                     f"not a full billing estimate).")
     lines.extend(["", "## Instrumentation and outcome coverage", "",
                   "| Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |",
                   "|---|---:|---:|---:|---:|---:|---:|"])
@@ -158,7 +190,11 @@ def render_reports():
     telemetry_columns = (
         "requests", "logical_requests", "retry_attempts", "error_rate",
         "p50_latency_ms", "p95_latency_ms", "reported_input_tokens",
-        "reported_output_tokens", "token_reporting_coverage", "agent_wall_ms",
+        "reported_output_tokens", "reported_total_tokens",
+        "known_input_tokens", "known_output_tokens", "known_total_tokens",
+        "successful_input_tokens", "successful_output_tokens", "successful_total_tokens",
+        "successful_responses", "successful_response_token_coverage",
+        "token_reporting_coverage", "agent_wall_ms",
         "llm_duration_sum_ms", "tool_duration_sum_ms", "validation_duration_sum_ms",
         "grader_duration_ms", "observed_tool_calls", "failed_tool_calls",
         "p50_tool_latency_ms", "p95_tool_latency_ms", "changed_files",
