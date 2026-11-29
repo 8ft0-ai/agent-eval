@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "2cce975ab0baa4f766e08d93",
+  "configuration": "full-440-v4-20261129",
+  "dispatch_baseline": 46231289783,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "a931a56c7d80d39f70f989f2f048dc0e7f226bb7",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
