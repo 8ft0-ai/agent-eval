@@ -7,7 +7,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 9/11/11 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
+| opencode | 9/11/12 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 2/2/2 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 15; historical/unavailable: 2.
+Instrumented: 15; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -51,7 +51,7 @@ Known output token subtotal across graded tasks: 56780 (coverage: 11/14 complete
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
-| opencode | 13 | 11 | 12 | 11 | 11 | 0 |
+| opencode | 14 | 11 | 12 | 11 | 11 | 0 |
 | mini | 4 | 4 | 4 | 4 | 4 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -67,6 +67,7 @@ Known output token subtotal across graded tasks: 56780 (coverage: 11/14 complete
 
 | ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
 |---|---|---|---|---:|---|---:|---|
+| 0127e2d352d0e0073877271d | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | dispatch_intent | — | — |
 | 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
 | 09c11380e0ff7b78b07dd7fc | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218226544) |
 | 2daf93a536108eba00ce4228 | opencode | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210362254) |

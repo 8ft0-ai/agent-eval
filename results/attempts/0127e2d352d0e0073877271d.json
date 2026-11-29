@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "0127e2d352d0e0073877271d",
+  "configuration": "matched-2x2x8-v3-20261129",
+  "dispatch_baseline": 46218695735,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "8ec369e22e5b4473ee455eea2ed93a554d742c46",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
