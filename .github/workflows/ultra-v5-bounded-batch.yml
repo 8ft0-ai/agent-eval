@@ -1,0 +1,59 @@
+name: Ultra v5 bounded missing-only batch
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ultra-v5-bounded-batch.yml
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  controller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Freeze new immutable v5 runner ref
+        run: |
+          set -euo pipefail
+          tag=standalone-public-v5
+          current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+          if [[ -n "$current" ]]; then
+            if [[ "$current" != "$GITHUB_SHA" ]]; then
+              echo "HOLD: v5 runner tag already frozen at a different commit"
+              exit 1
+            fi
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+          actual="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+          test "$actual" = "$GITHUB_SHA"
+          echo "frozen_v5_runner_sha=$actual"
+      - name: Configure trusted receipt publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Run at most eight missing-only v5 Ultra cells
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v5
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents cline,goose,opencode,mini \
+            --models ultra \
+            --tasks feature.minimal_report_format_001,security.auth_boundary_repair_001 \
+            --repeats 1 \
+            --configuration ultra-paced-v5-20261129 \
+            --max-cells 8 \
+            --publish
