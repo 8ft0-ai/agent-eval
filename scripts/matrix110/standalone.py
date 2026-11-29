@@ -373,7 +373,10 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists() and destination.read_bytes() != combined:
             raise ValueError("immutable_telemetry_conflict")
-        destination.write_bytes(combined)
+        # Atomic on disk; on resume the immutable bytes must match exactly.
+        temp_telemetry = destination.with_suffix(".jsonl.tmp")
+        temp_telemetry.write_bytes(combined)
+        os.replace(temp_telemetry, destination)
         record["telemetry_metrics"] = aggregate_telemetry(validated)
         record["telemetry_sha256"] = telemetry_digest(combined)
         record["telemetry_event_count"] = len(final_events)
