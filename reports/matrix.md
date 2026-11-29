@@ -10,7 +10,7 @@ Unattempted and ungradeable cells have no numerical score.
 | opencode | 20/22/22 | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 16/18/18 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
-| goose | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| goose | 2/2/3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | claude | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 68; historical/unavailable: 2.
+Instrumented: 68; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -107,7 +107,7 @@ Known output token subtotal across graded tasks: 261148 (coverage: 51/62 complet
 | opencode | 32 | 28 | 31 | 30 | 30 | 0 |
 | mini | 28 | 26 | 28 | 28 | 28 | 0 |
 | cline | 8 | 7 | 5 | 8 | 8 | 0 |
-| goose | 2 | 2 | 1 | 2 | 2 | 0 |
+| goose | 3 | 2 | 1 | 2 | 2 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
 | copilot | 0 | 0 | 0 | 0 | 0 | 0 |
 | claude | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -131,6 +131,7 @@ Known output token subtotal across graded tasks: 261148 (coverage: 51/62 complet
 | 09e3f923690628434b07ab41 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232710200) |
 | 104edfe91bec5394ed0700b6 | opencode | lightning | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221934466) |
 | 111a4269f35c7a4f679ac2f6 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223240627) |
+| 13377398ceffd993fdff5f19 | goose | ultra | review.unsigned_observer_token_001 | 1 | dispatch_intent | — | — |
 | 14ee97d4a9158fbd3befcb05 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231562551) |
 | 15c633df9f03eb6039a25ad9 | mini | lightning | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224051566) |
 | 2cce975ab0baa4f766e08d93 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231442224) |
