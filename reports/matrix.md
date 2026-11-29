@@ -7,7 +7,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 2/3/3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| opencode | 2/3/4 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 1; historical/unavailable: 2.
+Instrumented: 1; historical/unavailable: 3.
 Missing usage is unavailable, never treated as zero.
 
 | ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Input tokens | Output tokens |
@@ -34,7 +34,7 @@ Output tokens per successfully graded task: 2072.0 (n=1).
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
-| opencode | 3 | 2 | 2 | 1 | 1 | 0 |
+| opencode | 4 | 2 | 2 | 1 | 1 | 0 |
 | mini | 0 | 0 | 0 | 0 | 0 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -51,5 +51,6 @@ Output tokens per successfully graded task: 2072.0 (n=1).
 | ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
 |---|---|---|---|---:|---|---:|---|
 | 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
+| 9091fc246f76c7d934afb0c2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | dispatch_intent | — | — |
 | ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
 | d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |
