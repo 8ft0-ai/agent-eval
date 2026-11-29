@@ -33,7 +33,11 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-REF = "standalone-public-v4"
+# Default stays v4 for historical replays. The bounded v5 workflow opts in
+# explicitly, and the allowlist prevents accidental arbitrary runner routing.
+REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
+if REF not in {"standalone-public-v4", "standalone-public-v5"}:
+    raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
 
