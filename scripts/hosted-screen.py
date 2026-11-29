@@ -268,6 +268,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     self.server.retry_wait_seconds.append(round(delay, 2))
                     event["error"] = "http"
                     event["backoff_ms"] = int(delay * 1000)
+                    event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
                     time.sleep(delay)
                     continue
                 content_type = response.getheader("Content-Type", "")
@@ -318,7 +319,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             finally:
-                event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+                if event["backoff_ms"] is None:
+                    event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
                 if sequence != len(self.server.telemetry_events) + 1:
                     raise RuntimeError("nonsequential_telemetry")
                 self.server.telemetry_events.append(event)
