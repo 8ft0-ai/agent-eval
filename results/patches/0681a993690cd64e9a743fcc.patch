@@ -1,0 +1,13 @@
+diff --git a/src/relay/registry.py b/src/relay/registry.py
+index bcdf5f8..c870e59 100644
+--- a/src/relay/registry.py
++++ b/src/relay/registry.py
+@@ -15,7 +15,7 @@ class PendingRegistry:
+         if any(existing.request_id == request.request_id
+                for existing in self._pending.values()):
+             raise ValueError("duplicate request_id")
+-        self._pending[request.session_id] = request
++        self._pending[request.request_id] = request
+ 
+     def complete(self, response: Response) -> tuple[str, str]:
+         """Return the originating session and result; consume only this call."""

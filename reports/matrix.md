@@ -7,7 +7,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 4/5/5 | 0/0/1 | 0/0/0 | 0/0/0 | 0/0/0 |
+| opencode | 4/5/5 | 1/1/1 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,24 +21,25 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 5; historical/unavailable: 3.
+Instrumented: 6; historical/unavailable: 2.
 Missing usage is unavailable, never treated as zero.
 
 | ID | Provider attempts | Retries | Error rate | p50 ms | p95 ms | Input tokens | Output tokens |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| 0681a993690cd64e9a743fcc | 21 | 0 | 0.0 | 732.0 | 11254.0 | 172799 | 8503 |
 | 7b0bd5f2f0dc035c77945949 | 16 | 0 | 0.0 | 1369.0 | 5293.8 | 71643 | 2072 |
 | 7bd0a7a16c8fc427c68bad61 | 16 | 0 | 0.0 | 2215.0 | 6658.2 | 72087 | 2220 |
 | 9091fc246f76c7d934afb0c2 | 19 | 0 | 0.0 | 2273.0 | 7654.3 | 115223 | 3320 |
 | ac1bec68e33353563ab4a177 | 25 | 1 | 0.04 | 1543.0 | 5854.6 | — | — |
 | f709cd26fd01c150e6806db7 | 25 | 0 | 0.0 | 1801.0 | 6945.6 | 179110 | 3914 |
-Input tokens per successfully graded task: unavailable (n=5).
-Output tokens per successfully graded task: unavailable (n=5).
+Input tokens per successfully graded task: unavailable (n=6).
+Output tokens per successfully graded task: unavailable (n=6).
 
 ## Instrumentation and outcome coverage
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
-| opencode | 6 | 4 | 4 | 3 | 3 | 0 |
+| opencode | 6 | 5 | 5 | 4 | 4 | 0 |
 | mini | 2 | 2 | 2 | 2 | 2 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -54,7 +55,7 @@ Output tokens per successfully graded task: unavailable (n=5).
 
 | ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
 |---|---|---|---|---:|---|---:|---|
-| 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | running | — | — |
+| 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
 | 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
 | 7bd0a7a16c8fc427c68bad61 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209636163) |
 | 9091fc246f76c7d934afb0c2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209433393) |
