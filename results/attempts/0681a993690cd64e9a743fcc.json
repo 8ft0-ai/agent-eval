@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "0681a993690cd64e9a743fcc",
+  "configuration": "matched-2x2x2-20261129",
+  "dispatch_baseline": 46209990140,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "73978049ccea58747b234b0c201adb81a0490ea1",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
