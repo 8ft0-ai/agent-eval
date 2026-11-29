@@ -1,0 +1,12 @@
+{
+  "agent": "goose",
+  "attempt_id": "8ed7354dd4c933af9fd99c42",
+  "configuration": "ultra-paced-v5-20261129",
+  "dispatch_baseline": 46306859633,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "8c0795c5e107a3826a97503fa88c43fe04f74358",
+  "status": "dispatch_intent",
+  "task": "recovery.stale_handover_001"
+}
