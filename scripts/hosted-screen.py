@@ -540,6 +540,33 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
     return env, output
 
 
+SOURCE_ONLY_NOTICE = (
+    "\n\nBenchmark eligibility rule: edit only files within src/. "
+    "You may inspect and execute tests, documentation and state, but must not "
+    "modify tests, documentation, configuration, state or generated files. "
+    "Remove incidental files outside src/ before finishing; otherwise the "
+    "candidate is ungradeable."
+)
+
+
+def source_scope_report(changed):
+    """Preserve bounded, content-free evidence for rejected off-scope changes."""
+    outside = [path for path in changed if not path.startswith(b"src/")]
+    paths = []
+    for raw in outside[:30]:
+        if (len(raw) <= 160 and re.fullmatch(rb"[A-Za-z0-9_./-]+", raw)
+                and not any(marker in raw.lower() for marker in
+                            (b"nvapi-", b"sk-or-", b"github_pat_", b"secret", b"apikey"))):
+            paths.append(raw.decode("ascii"))
+        else:
+            paths.append("<redacted>")
+    return {
+        "non_source_change_count": len(outside),
+        "non_source_paths": paths,
+        "non_source_paths_omitted": max(0, len(outside) - len(paths)),
+    }
+
+
 def run_score(root, cli, agent, provider, key, evidence, record):
     started = time.monotonic()
     work = root / "task"
@@ -567,7 +594,7 @@ def run_score(root, cli, agent, provider, key, evidence, record):
 
     git("add", "-f", ".")
     git("-c", "user.name=pilot", "-c", "user.email=pilot@localhost", "commit", "-qm", "fixture")
-    prompt = (task / "instruction.md").read_text()
+    prompt = (task / "instruction.md").read_text() + SOURCE_ONLY_NOTICE
     run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task)
 
     # Keep Python compilation artefacts out of candidate patches. The agent has no Git index.
@@ -582,9 +609,9 @@ def run_score(root, cli, agent, provider, key, evidence, record):
     changed = git("diff", "--cached", "--name-only", "-z", "HEAD").split(b"\0")[:-1]
     record["candidate"] = bool(changed)
     record["registry_only"] = changed == [b"src/relay/registry.py"]
-    outside_source = sum(not path.startswith(b"src/") for path in changed)
-    if outside_source:
-        record["non_source_change_count"] = outside_source
+    scope = source_scope_report(changed)
+    if scope["non_source_change_count"]:
+        record.update(scope)
         record["patch_withheld"] = "non_source_changes"
         return False
     patch = git("diff", "--cached", "--no-ext-diff", "--text", "HEAD")
