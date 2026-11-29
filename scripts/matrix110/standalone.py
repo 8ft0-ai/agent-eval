@@ -338,6 +338,21 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "duration_seconds": receipt.get("agent_duration_seconds"),
         "failure_categories": receipt.get("failure_categories"),
     })
+    # Preserve only bounded, content-free scope diagnostics. Older pinned runners
+    # do not emit these fields; their historical classification remains unchanged.
+    if receipt.get("patch_withheld") == "non_source_changes" and "non_source_paths" in receipt:
+        count = receipt.get("non_source_change_count")
+        paths = receipt.get("non_source_paths")
+        omitted = receipt.get("non_source_paths_omitted")
+        if (type(count) is not int or count < 1
+                or not isinstance(paths, list) or len(paths) > 30
+                or any(not isinstance(p, str) or len(p) > 160 for p in paths)
+                or type(omitted) is not int or omitted < 0
+                or count != len(paths) + omitted):
+            raise RuntimeError("Invalid source-boundary diagnostic receipt")
+        record.update(non_source_change_count=count,
+                      non_source_paths=paths,
+                      non_source_paths_omitted=omitted)
     # Candidate telemetry is untrusted until the allowlist, provenance, count and
     # immutable SHA-256 receipt are independently verified.
     if "telemetry.jsonl" not in candidate:
