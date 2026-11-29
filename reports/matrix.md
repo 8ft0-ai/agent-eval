@@ -16,6 +16,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `matched-2x2x8-v3-20261129` | 28 | 32 | 32 |
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `telemetry-v3-smoke` | 1 | 1 | 1 |
 | `a931a56c7d80d39f70f989f2f048dc0e7f226bb7` | `full-440-v4-20261129` | 25 | 28 | 28 |
+| `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 0 | 0 | 1 |
 
 ## Agent × model: pooled inventory only (8 first-pass tasks)
 
@@ -23,7 +24,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 |---|---:|---:|---:|---:|---:|
 | opencode | 24/26/26 | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 20/22/22 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
-| cline | 11/12/12 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| cline | 11/12/13 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -35,7 +36,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 86; historical/unavailable: 2.
+Instrumented: 86; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -138,7 +139,7 @@ Known output token subtotal across graded tasks: 306081 (coverage: 55/79 complet
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 36 | 32 | 35 | 34 | 34 | 0 |
 | mini | 32 | 30 | 32 | 32 | 32 | 0 |
-| cline | 12 | 11 | 8 | 12 | 12 | 0 |
+| cline | 13 | 11 | 8 | 12 | 12 | 0 |
 | goose | 8 | 7 | 5 | 8 | 8 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
 | copilot | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -150,93 +151,94 @@ Known output token subtotal across graded tasks: 306081 (coverage: 55/79 complet
 
 ## Attempts
 
-| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |
-|---|---|---|---|---:|---|---:|---|
-| 00a34bb61e9169fa2be64d45 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232511356) |
-| 0127e2d352d0e0073877271d | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218823235) |
-| 02d28a558ff82f86350faea2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231289783) |
-| 0528db74537ddc6164f63952 | mini | ultra | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220870128) |
-| 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
-| 071dfbaf5af6c3a8cc9a050b | opencode | ultra | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232324354) |
-| 07ae422845436aa93e68bcd7 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308573131) |
-| 095bab0a97c4c7d673c46109 | cline | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239164090) |
-| 09c11380e0ff7b78b07dd7fc | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218226544) |
-| 09e3f923690628434b07ab41 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232710200) |
-| 0f7aea0730dad852da6773df | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255014393) |
-| 104edfe91bec5394ed0700b6 | opencode | lightning | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221934466) |
-| 111a4269f35c7a4f679ac2f6 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223240627) |
-| 13377398ceffd993fdff5f19 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242961076) |
-| 143d1f6c2c369297251ab73b | goose | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254830359) |
-| 14ee97d4a9158fbd3befcb05 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231562551) |
-| 15c633df9f03eb6039a25ad9 | mini | lightning | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224051566) |
-| 16a47fa5a92ae1bff6bf7948 | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46305378545) |
-| 2873be51709084505dfb2a11 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46309249322) |
-| 2cce975ab0baa4f766e08d93 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231442224) |
-| 2d7eccb2d996f307caedd758 | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223062955) |
-| 2daf93a536108eba00ce4228 | opencode | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210362254) |
-| 307c82e753599058e43dc029 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210715246) |
-| 31f19713014c189296da2b0c | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221258847) |
-| 325b04a8b462235455ba6728 | mini | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223687896) |
-| 3714ce0567fa7b4a11f8aefc | cline | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46253820401) |
-| 39d54de8edf30bdf567dbd75 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46213703510) |
-| 411be5caa118be61cc308a4e | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238473766) |
-| 41af56771e7cdefa0d2501a3 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46256353379) |
-| 42a406f0fdfa39d745e3cb59 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46306859633) |
-| 46a3ffef40566a638c43545f | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255594620) |
-| 49c7530a3350d8178685ee92 | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233510879) |
-| 4b038138e73bb4199b8f747d | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233303343) |
-| 4d10ced04421eff3bb6cbfc4 | cline | ultra | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239330135) |
-| 4e0f67e4da4c6bddd16f69fa | cline | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238662019) |
-| 500c897e7c438a40dbad1cbe | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218695735) |
-| 526c34a6e7f9dfd8ef855ca0 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231716639) |
-| 54c650d0ff84eab9608b9a50 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233766571) |
-| 57604906ec541cdc4b0a1971 | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255248945) |
-| 5b95bd883b0ee897de2d16c3 | mini | lightning | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223374248) |
-| 5c8d32794c5e40b851b4e10c | cline | ultra | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239021519) |
-| 66c83e9453df608e436d6cac | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219608477) |
-| 676807020d97d02980217010 | cline | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238848371) |
-| 6f756f1eda78e3964d361a2e | opencode | lightning | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221726960) |
-| 74e4e472fb8160141d07d6c4 | mini | lightning | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223835508) |
-| 784181b247b045c90e460ee7 | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232045405) |
-| 7a7a6eb61f641506ad515103 | opencode | lightning | refactor.backwards_compatible_api_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222296802) |
-| 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
-| 7bd0a7a16c8fc427c68bad61 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209636163) |
-| 7cd933dd9428ef56c6a4108a | cline | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46253333147) |
-| 8b960a8132c232af5c6d32e6 | opencode | lightning | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222738867) |
-| 8ed7354dd4c933af9fd99c42 | goose | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46307251322) |
-| 90302992dd1725561871eb45 | opencode | lightning | feature.minimal_report_format_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221436571) |
-| 9091fc246f76c7d934afb0c2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209433393) |
-| 93f0a4348a1061dc6f46bf95 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232888096) |
-| 958fa871194585d09a5d2f82 | cline | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238289364) |
-| 97d64fc55927a8521e8477d4 | mini | lightning | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223521349) |
-| 996df4dbbb7374df35b8af67 | goose | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239500870) |
-| 9cb53ef30a3e529c0bf6e73c | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232174108) |
-| 9f5e2c4c5867e878af184db5 | cline | ultra | root_cause.relay_request_correlation_001 | 1 | provider_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46234462162) |
-| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | provider_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46243172686) |
-| a2ae82b47bc29ccf83c18bd0 | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231881962) |
-| a3d79e1e03c419b3ec6910dd | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222046197) |
-| a478045b69a87160212b81d8 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219968202) |
-| a88d1552133d4b2ade3348bb | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220189446) |
-| ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
-| ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
-| adf4370ed0c3205d093bdec0 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219418140) |
-| b090c47d07e60ea0f0618d76 | mini | ultra | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233956750) |
-| b196417e0a00913a3fba460b | goose | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242762802) |
-| be8ee99b9a1a53c46c7f3e69 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219746675) |
-| c75007ab96d6366040afcfb4 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233071596) |
-| cc2b8d5785ec681cdfb268a9 | goose | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254115913) |
-| d5ceb1fdad1684a6770434a8 | cline | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46305820951) |
-| d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |
-| ddddffc0ea62d1c7f336675e | opencode | ultra | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219072859) |
-| de7ce99a64f0f5056b048973 | mini | ultra | recovery.stale_handover_001 | 1 | graded | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46310051680) |
-| e20f630a71557172d17185c9 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308240163) |
-| e657aae8c0e99175c8f27ac5 | opencode | lightning | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222546024) |
-| eeab2ead572d7720665f75e7 | mini | lightning | performance.incremental_regression_001 | 1 | graded | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224242983) |
-| ef4573074b817c2faebbade3 | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218973386) |
-| efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
-| f6321f7d590f0b089f0faf2c | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219232971) |
-| f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
-| f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
-| fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
-| fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220436354) |
-| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
+| ID | Agent | Model | Task | Repeat | Status | Exit | Termination | Visible grade | Workflow |
+|---|---|---|---|---:|---|---|---|---:|---|
+| 00a34bb61e9169fa2be64d45 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232511356) |
+| 0127e2d352d0e0073877271d | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218823235) |
+| 02d28a558ff82f86350faea2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231289783) |
+| 0528db74537ddc6164f63952 | mini | ultra | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220870128) |
+| 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
+| 071dfbaf5af6c3a8cc9a050b | opencode | ultra | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232324354) |
+| 07ae422845436aa93e68bcd7 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308573131) |
+| 095bab0a97c4c7d673c46109 | cline | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239164090) |
+| 09c11380e0ff7b78b07dd7fc | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218226544) |
+| 09e3f923690628434b07ab41 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232710200) |
+| 0f7aea0730dad852da6773df | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255014393) |
+| 104edfe91bec5394ed0700b6 | opencode | lightning | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221934466) |
+| 111a4269f35c7a4f679ac2f6 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223240627) |
+| 13377398ceffd993fdff5f19 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | unclean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242961076) |
+| 143d1f6c2c369297251ab73b | goose | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254830359) |
+| 14ee97d4a9158fbd3befcb05 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231562551) |
+| 15c633df9f03eb6039a25ad9 | mini | lightning | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224051566) |
+| 16a47fa5a92ae1bff6bf7948 | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46305378545) |
+| 2873be51709084505dfb2a11 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46309249322) |
+| 2cce975ab0baa4f766e08d93 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231442224) |
+| 2d7eccb2d996f307caedd758 | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223062955) |
+| 2daf93a536108eba00ce4228 | opencode | lightning | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210362254) |
+| 307c82e753599058e43dc029 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210715246) |
+| 31f19713014c189296da2b0c | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221258847) |
+| 325b04a8b462235455ba6728 | mini | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223687896) |
+| 34a96d398644101c1c307321 | cline | ultra | recovery.stale_handover_001 | 1 | dispatch_intent | — | — | — | — |
+| 3714ce0567fa7b4a11f8aefc | cline | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46253820401) |
+| 39d54de8edf30bdf567dbd75 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46213703510) |
+| 411be5caa118be61cc308a4e | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238473766) |
+| 41af56771e7cdefa0d2501a3 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46256353379) |
+| 42a406f0fdfa39d745e3cb59 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46306859633) |
+| 46a3ffef40566a638c43545f | mini | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255594620) |
+| 49c7530a3350d8178685ee92 | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233510879) |
+| 4b038138e73bb4199b8f747d | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233303343) |
+| 4d10ced04421eff3bb6cbfc4 | cline | ultra | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239330135) |
+| 4e0f67e4da4c6bddd16f69fa | cline | ultra | recovery.stale_handover_001 | 1 | graded | unclean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238662019) |
+| 500c897e7c438a40dbad1cbe | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218695735) |
+| 526c34a6e7f9dfd8ef855ca0 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231716639) |
+| 54c650d0ff84eab9608b9a50 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233766571) |
+| 57604906ec541cdc4b0a1971 | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46255248945) |
+| 5b95bd883b0ee897de2d16c3 | mini | lightning | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223374248) |
+| 5c8d32794c5e40b851b4e10c | cline | ultra | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239021519) |
+| 66c83e9453df608e436d6cac | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219608477) |
+| 676807020d97d02980217010 | cline | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238848371) |
+| 6f756f1eda78e3964d361a2e | opencode | lightning | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221726960) |
+| 74e4e472fb8160141d07d6c4 | mini | lightning | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223835508) |
+| 784181b247b045c90e460ee7 | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232045405) |
+| 7a7a6eb61f641506ad515103 | opencode | lightning | refactor.backwards_compatible_api_001 | 1 | ungradeable | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222296802) |
+| 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
+| 7bd0a7a16c8fc427c68bad61 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209636163) |
+| 7cd933dd9428ef56c6a4108a | cline | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46253333147) |
+| 8b960a8132c232af5c6d32e6 | opencode | lightning | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222738867) |
+| 8ed7354dd4c933af9fd99c42 | goose | ultra | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46307251322) |
+| 90302992dd1725561871eb45 | opencode | lightning | feature.minimal_report_format_001 | 1 | ungradeable | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221436571) |
+| 9091fc246f76c7d934afb0c2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209433393) |
+| 93f0a4348a1061dc6f46bf95 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232888096) |
+| 958fa871194585d09a5d2f82 | cline | ultra | feature.minimal_report_format_001 | 1 | graded | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238289364) |
+| 97d64fc55927a8521e8477d4 | mini | lightning | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223521349) |
+| 996df4dbbb7374df35b8af67 | goose | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239500870) |
+| 9cb53ef30a3e529c0bf6e73c | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232174108) |
+| 9f5e2c4c5867e878af184db5 | cline | ultra | root_cause.relay_request_correlation_001 | 1 | provider_blocked | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46234462162) |
+| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | provider_blocked | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46243172686) |
+| a2ae82b47bc29ccf83c18bd0 | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231881962) |
+| a3d79e1e03c419b3ec6910dd | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222046197) |
+| a478045b69a87160212b81d8 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219968202) |
+| a88d1552133d4b2ade3348bb | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220189446) |
+| ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
+| ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
+| adf4370ed0c3205d093bdec0 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219418140) |
+| b090c47d07e60ea0f0618d76 | mini | ultra | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233956750) |
+| b196417e0a00913a3fba460b | goose | ultra | feature.minimal_report_format_001 | 1 | graded | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242762802) |
+| be8ee99b9a1a53c46c7f3e69 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219746675) |
+| c75007ab96d6366040afcfb4 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233071596) |
+| cc2b8d5785ec681cdfb268a9 | goose | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254115913) |
+| d5ceb1fdad1684a6770434a8 | cline | ultra | recovery.stale_handover_001 | 1 | graded | unclean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46305820951) |
+| d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |
+| ddddffc0ea62d1c7f336675e | opencode | ultra | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219072859) |
+| de7ce99a64f0f5056b048973 | mini | ultra | recovery.stale_handover_001 | 1 | graded | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46310051680) |
+| e20f630a71557172d17185c9 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308240163) |
+| e657aae8c0e99175c8f27ac5 | opencode | lightning | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222546024) |
+| eeab2ead572d7720665f75e7 | mini | lightning | performance.incremental_regression_001 | 1 | graded | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46224242983) |
+| ef4573074b817c2faebbade3 | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218973386) |
+| efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
+| f6321f7d590f0b089f0faf2c | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219232971) |
+| f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
+| f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
+| fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
+| fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220436354) |
+| fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
