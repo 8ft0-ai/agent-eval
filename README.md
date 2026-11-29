@@ -1,5 +1,7 @@
 # Agent Eval
 
+Licensed under [Apache-2.0](LICENSE).
+
 Standalone, public benchmark for AI coding agents and language models on frozen
 engineering tasks. Fork this repository and run evaluations without access to
 any other 8ft0-ai repository.
@@ -12,7 +14,7 @@ any other 8ft0-ai repository.
 3. Run Actions > Standalone public evaluation for one cell, or
    Actions > Master benchmark controller for a sequential resumable slice.
 4. Inspect results/attempts and generated reports/matrix.md and
-   reports/attempts.csv. Source-only patches can be regraded with Docker.
+   reports/attempts.csv and reports/telemetry.csv. Source-only patches can be regraded with Docker.
 
 [Standalone instructions](docs/STANDALONE.md)
 
@@ -45,3 +47,7 @@ has write permission only for dispatch and results; it never executes candidate 
 
 Governing [issue #5](https://github.com/8ft0-ai/agent-eval/issues/5) and
 [archived original specification](docs/legacy-issue110.md).
+
+The current instrumented runner cohort is `standalone-public-v3`. Strict per-attempt
+provider token totals remain unavailable when usage is missing; reports additionally
+expose provider-reported known subtotals and successful-response coverage.
