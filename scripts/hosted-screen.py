@@ -15,13 +15,14 @@ import shutil
 import socketserver
 import subprocess
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tempfile
 import threading
 from llm_telemetry import SCHEMA, MAX_BYTES, completion_fields, canonical, digest
 from attempt_telemetry import event as telemetry_event, stamp as telemetry_stamp, encode as telemetry_encode, llm_to_event, parse as parse_telemetry
 import time
 from http.server import BaseHTTPRequestHandler
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TASK_ID = "root_cause.relay_request_correlation_001"
