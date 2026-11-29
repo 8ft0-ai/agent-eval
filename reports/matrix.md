@@ -8,7 +8,7 @@ Unattempted and ungradeable cells have no numerical score.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 12/14/14 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
-| mini | 7/8/8 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
+| mini | 7/8/9 | 2/2/2 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 24; historical/unavailable: 2.
+Instrumented: 24; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -61,7 +61,7 @@ Known output token subtotal across graded tasks: 82337 (coverage: 19/22 complete
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 16 | 14 | 15 | 14 | 14 | 0 |
-| mini | 10 | 9 | 10 | 10 | 10 | 0 |
+| mini | 11 | 9 | 10 | 10 | 10 | 0 |
 | cline | 0 | 0 | 0 | 0 | 0 | 0 |
 | goose | 0 | 0 | 0 | 0 | 0 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -101,4 +101,5 @@ Known output token subtotal across graded tasks: 82337 (coverage: 19/22 complete
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
 | f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
 | fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
+| fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — |
 | fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
