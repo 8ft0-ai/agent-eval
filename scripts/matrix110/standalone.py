@@ -33,10 +33,10 @@ TASKS = (
     "security.auth_boundary_repair_001", "performance.incremental_regression_001",
 )
 WORKFLOW = "standalone-eval.yml"
-# Default stays v4 for historical replays. The bounded v5 workflow opts in
-# explicitly, and the allowlist prevents accidental arbitrary runner routing.
+# Default stays v4 for historical replays; new runners opt in explicitly.
+# Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -107,6 +107,20 @@ def metrics_for_report(record):
     })
     # Only the derived report is updated; the original immutable receipt stays intact.
     return {**old, **aggregate_telemetry(events)}
+
+
+def execution_metadata(receipt):
+    """Accept only bounded, content-free agent-exit and termination evidence."""
+    code = receipt.get("agent_exit")
+    reason = receipt.get("termination_reason")
+    if code is not None and (type(code) is not int or not -128 <= code <= 255):
+        raise RuntimeError("Invalid runner exit code")
+    allowed = {"agent_timeout": 124, "request_budget_exhausted": 125}
+    if reason is not None and (type(reason) is not str or reason not in allowed):
+        raise RuntimeError("Invalid runner termination reason")
+    if reason is not None and (code != allowed[reason] or receipt.get("clean_exit") is not False):
+        raise RuntimeError("Inconsistent runner termination metadata")
+    return {"agent_exit": code, "termination_reason": reason}
 
 
 def render_reports():
@@ -193,20 +207,25 @@ def render_reports():
                      f"{count(lambda r: r.get('clean_exit') is True)} | {covered('llm')} | "
                      f"{covered('agent')} | {covered('tool')} |")
     lines.extend(["", "## Attempts", "",
-                  "| ID | Agent | Model | Task | Repeat | Status | Visible grade | Workflow |",
-                  "|---|---|---|---|---:|---|---:|---|"])
+                  "| ID | Agent | Model | Task | Repeat | Status | Exit | Termination | Visible grade | Workflow |",
+                  "|---|---|---|---|---:|---|---|---|---:|---|"])
     for r in records:
         grade = r.get("grade") or {}
         score = f"{grade['visible_passed']}/{grade['visible_total']}" if r.get("status") in {"graded", "model_identity_unverified"} and grade.get("visible_total") else "—"
         run = r.get("run_id")
         workflow = f"[run](https://github.com/{r.get('repository', '')}/actions/runs/{run})" if run and r.get('repository') else "—"
+        exit_state = ("clean" if r.get("clean_exit") is True else
+                      "unclean" if r.get("clean_exit") is False else "—")
+        termination = r.get("termination_reason") or "—"
         lines.append("| " + " | ".join((
             r["attempt_id"], r["agent"], r["model"], r["task"],
-            str(r["repetition"]), r["status"], score, workflow)) + " |")
+            str(r["repetition"]), r["status"], exit_state, termination,
+            score, workflow)) + " |")
     (report / "matrix.md").write_text("\n".join(lines) + "\n")
     fields = ("attempt_id", "agent", "model", "task", "repetition", "status",
               "run_id", "runner_revision", "requested_model", "reported_models",
-              "requests", "clean_exit", "duration_seconds", "patch_sha256", "grade_sha256",
+              "requests", "clean_exit", "agent_exit", "termination_reason",
+               "duration_seconds", "patch_sha256", "grade_sha256",
               "telemetry_sha256", "telemetry_schema_version", "telemetry_metrics")
     telemetry_columns = (
         "requests", "logical_requests", "retry_attempts", "error_rate",
@@ -358,6 +377,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "clean_exit": receipt.get("clean_exit"),
         "duration_seconds": receipt.get("agent_duration_seconds"),
         "failure_categories": receipt.get("failure_categories"),
+        **execution_metadata(receipt),
     })
     # Preserve only bounded, content-free scope diagnostics. Older pinned runners
     # do not emit these fields; their historical classification remains unchanged.

@@ -81,6 +81,8 @@ PHASE = os.environ.get("SCREEN_PHASE", "probe")
 # last-resort circuit breakers for runaway execution, not task budgets.
 SCORED_CIRCUIT_BREAKER_REQUESTS = 128
 SCORED_CIRCUIT_BREAKER_STEPS = 128
+# Includes the provider's mandatory 429 cooldowns; keep short diagnostic probes unchanged.
+SCORED_CIRCUIT_BREAKER_SECONDS = 900
 EXECUTION_POLICY = "circuit_breakers_v1"
 # Keep the narrow historical diagnostics separate from the new scored cohort.
 REQUEST_LIMIT = (SCORED_CIRCUIT_BREAKER_REQUESTS if PHASE == "score" else
@@ -523,7 +525,7 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
             exit_code, output, termination = run_with_budget(
-                args, env, relay.budget_exhausted, 600 if task else 90)
+                args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90)
             record["agent_exit"] = exit_code
             record["agent_duration_seconds"] = round(time.monotonic() - start, 2)
             record["_agent_finished_at"] = telemetry_stamp()
