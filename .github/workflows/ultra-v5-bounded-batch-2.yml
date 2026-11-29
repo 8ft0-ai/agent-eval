@@ -1,0 +1,49 @@
+name: Ultra v5 second bounded missing-only batch
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ultra-v5-bounded-batch-2.yml
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  controller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Verify previously frozen v5 runner ref
+        run: |
+          set -euo pipefail
+          expected=8c0795c5e107a3826a97503fa88c43fe04f74358
+          actual="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v5' | awk '{print $1}')"
+          test "$actual" = "$expected" || { echo 'HOLD: unexpected or missing v5 runner tag'; exit 1; }
+          echo "frozen_v5_runner_sha=$actual"
+      - name: Configure trusted receipt publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Run at most eight further missing-only v5 Ultra cells
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v5
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents cline,goose,opencode,mini \
+            --models ultra \
+            --tasks review.unsigned_observer_token_001,recovery.stale_handover_001 \
+            --repeats 1 \
+            --configuration ultra-paced-v5-20261129 \
+            --max-cells 8 \
+            --publish
