@@ -1,0 +1,12 @@
+{
+  "agent": "cline",
+  "attempt_id": "3714ce0567fa7b4a11f8aefc",
+  "configuration": "ultra-paced-v5-20261129",
+  "dispatch_baseline": 46253333147,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "8c0795c5e107a3826a97503fa88c43fe04f74358",
+  "status": "dispatch_intent",
+  "task": "security.auth_boundary_repair_001"
+}
