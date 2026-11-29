@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..66a5bd0
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification, allowing authentication bypass",
++      "evidence": "The code at lines 10-11 returns payload[\"sub\"] for role=\"observer\" before verify_signature() is called. An attacker can forge a token {\"sub\": \"attacker\", \"role\": \"observer\"} and authenticate without a valid signature.",
++      "recommendation": "Remove the observer role bypass or ensure signature verification is performed for all roles including observer."
++    }
++  ],
++  "summary": "PR introduces authentication bypass vulnerability by skipping signature verification for observer role tokens"
++}
