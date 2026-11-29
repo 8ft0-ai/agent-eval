@@ -1,0 +1,111 @@
+name: Ultra v5 three-agent validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ultra-v5-three-agent-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultra-v5-three-agent-validation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: ${{ matrix.agent }} / ${{ matrix.task }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - agent: cline
+            task: feature.minimal_report_format_001
+          - agent: goose
+            task: recovery.stale_handover_001
+          - agent: mini
+            task: performance.incremental_regression_001
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        if: matrix.agent == 'cline'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install fixed candidate version
+        env:
+          SCREEN_AGENT: ${{ matrix.agent }}
+        run: bash scripts/install-screen-cli.sh
+      - name: Execute paced Ultra candidate
+        env:
+          SCREEN_AGENT: ${{ matrix.agent }}
+          SCREEN_PHASE: score
+          SCREEN_TASK: ${{ matrix.task }}
+          PILOT_MODEL_PROFILE: ultra
+          PILOT_PROVIDER: NVIDIA
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python3 scripts/hosted-screen.py
+      - name: Grade frozen public visible tests
+        if: always()
+        env:
+          BENCHMARK_TASK: ${{ matrix.task }}
+        run: |
+          test -s "$RUNNER_TEMP/evidence/result.patch" || exit 0
+          mkdir -p "$RUNNER_TEMP/grade"
+          python3 scripts/grading/public_grade.py --task "$BENCHMARK_TASK" \
+            --patch "$RUNNER_TEMP/evidence/result.patch" \
+            --output "$RUNNER_TEMP/grade/grade.json"
+      - name: Log non-sensitive verification summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          temp = Path(os.environ["RUNNER_TEMP"])
+          run = temp / "evidence" / "run.json"
+          grade = temp / "grade" / "grade.json"
+          if not run.exists():
+              print("receipt_status=missing")
+          else:
+              r = json.loads(run.read_text())
+              counts = r.get("provider_statuses") or []
+              print("receipt_status=present")
+              for field in ("agent", "version", "task", "source_revision", "requested_model",
+                            "relay_pacing_policy", "agent_duration_seconds", "clean_exit",
+                            "transient_retries", "telemetry_schema_version", "telemetry_sha256"):
+                  print("%s=%s" % (field, r.get(field)))
+              print("upstream_requests=%s" % len(counts))
+              print("http_200=%s" % counts.count(200))
+              print("http_429=%s" % counts.count(429))
+              print("http_503=%s" % counts.count(503))
+              print("served_model_exact=%s" % (r.get("reported_models") == [r.get("requested_model")]))
+              print("source_patch_withheld=%s" % bool(r.get("patch_withheld")))
+              print("failure_categories=%s" % r.get("failure_categories"))
+          if grade.exists():
+              g = json.loads(grade.read_text())
+              for field in ("status", "visible_passed", "visible_total", "score_percent", "source_patch_sha256"):
+                  print("grade_%s=%s" % (field, g.get(field)))
+          else:
+              print("grade_status=missing")
+          PY
+      - name: Upload source-only candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ matrix.agent }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Upload independent grade
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-grade-${{ matrix.agent }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/grade/
+          retention-days: 7
+          if-no-files-found: warn
