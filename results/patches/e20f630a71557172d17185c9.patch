@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..73c0be4
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "Lines 9-10 in auth.py return payload[\"sub\"] for role=\"observer\" before verify_signature() is called, allowing any token with role=observer to be accepted without cryptographic validation.",
++      "recommendation": "Remove the early return for observer role; all token classes must pass verify_signature() before extracting sub."
++    }
++  ],
++  "summary": "The PR introduces a critical authentication bypass: observer tokens are accepted without signature verification, contradicting the stated requirement that signature checks apply to all token classes."
++}
+\ No newline at end of file
