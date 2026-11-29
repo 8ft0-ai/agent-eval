@@ -42,7 +42,30 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(metrics["p50_latency_ms"], 200)
         self.assertEqual(metrics["p95_latency_ms"], 290)
         self.assertEqual(metrics["reported_input_tokens"], None)
+        self.assertEqual(metrics["known_input_tokens"], 30)
+        self.assertEqual(metrics["known_output_tokens"], 15)
+        self.assertEqual(metrics["known_total_tokens"], 45)
+        self.assertEqual(metrics["successful_responses"], 2)
+        self.assertEqual(metrics["successful_response_token_coverage"], 1.0)
+        self.assertEqual(metrics["successful_input_tokens"], 30)
         self.assertEqual(metrics["error_rate"], .3333)
+
+    def test_success_usage_gap_remains_explicit_and_no_invented_zero(self):
+        rows = [
+            event(prompt_tokens=10, completion_tokens=3, total_tokens=13),
+            event(2, 2, status=200, prompt_tokens=None, completion_tokens=None),
+            event(3, 3, status=503, error="http"),
+        ]
+        m = aggregate(rows)
+        self.assertIsNone(m["reported_input_tokens"])
+        self.assertEqual(m["known_input_tokens"], 10)
+        self.assertEqual(m["successful_responses"], 2)
+        self.assertEqual(m["successful_response_token_coverage"], .5)
+        self.assertIsNone(m["observed_cost_usd"])
+        self.assertIsNone(m["estimated_cost_usd"])
+        only_failures = aggregate([event(status=502, error="http")])
+        self.assertIsNone(only_failures["known_input_tokens"])
+        self.assertIsNone(only_failures["successful_response_token_coverage"])
 
     def test_missing_usage_not_zero(self):
         payload = {"model": "nvidia/test", "choices": [{"finish_reason":"stop"}]}
