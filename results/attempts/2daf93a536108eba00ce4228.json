@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "2daf93a536108eba00ce4228",
+  "configuration": "matched-2x2x2-20261129",
+  "dispatch_baseline": 46210194976,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "73978049ccea58747b234b0c201adb81a0490ea1",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
