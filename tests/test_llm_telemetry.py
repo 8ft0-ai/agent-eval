@@ -113,8 +113,12 @@ class TelemetryTests(unittest.TestCase):
             validate(data, receipt(data, 1))
         with self.assertRaises(ValueError):
             validate(b"x" * (MAX_BYTES + 1), receipt(b"", 0))
+        # New Ultra-specific cooldowns remain valid, while excessive waits are rejected.
+        paced = canonical(event(status=429, error="http", backoff_ms=60000))
+        self.assertEqual(len(validate(paced, receipt(paced, 1))), 1)
         with self.assertRaises(ValueError):
-            validate(canonical(event(backoff_ms=9000)), receipt(canonical(event(backoff_ms=9000)), 1))
+            validate(canonical(event(backoff_ms=120001)),
+                     receipt(canonical(event(backoff_ms=120001)), 1))
 
 if __name__ == "__main__":
     unittest.main()

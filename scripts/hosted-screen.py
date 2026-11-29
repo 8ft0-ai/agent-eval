@@ -112,16 +112,25 @@ SAFE_MODEL = re.compile(r"[a-zA-Z0-9._:/-]{1,160}")
 TRANSIENT_STATUSES = {429, 503}
 MAX_TRANSIENT_RETRIES = 2
 MAX_RETRY_WAIT_SECONDS = 8
+# The immutable v4 runner is unchanged; this is for the next runner revision.
+ULTRA_PACED = PHASE == "score" and PROFILE == "ultra"
+ULTRA_REQUEST_SPACING_SECONDS = 5.0
+ULTRA_429_RETRY_SECONDS = (30.0, 60.0)
+ULTRA_MAX_RETRY_WAIT_SECONDS = 120
 
 
-def transient_retry_delay(status, retry_after, attempt_index):
+def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False):
     """Bounded server-directed backoff; None means do not retry."""
     if status not in TRANSIENT_STATUSES or attempt_index >= MAX_TRANSIENT_RETRIES:
         return None
+    ultra_429 = ultra_paced and status == 429
+    minimum = (ULTRA_429_RETRY_SECONDS[attempt_index] if ultra_429
+               else float(2 ** attempt_index))
+    ceiling = ULTRA_MAX_RETRY_WAIT_SECONDS if ultra_429 else MAX_RETRY_WAIT_SECONDS
     if retry_after is None:
-        return float(2 ** attempt_index)
+        return minimum
     if retry_after.isdecimal():
-        seconds = int(retry_after[:10]) if len(retry_after) <= 10 else MAX_RETRY_WAIT_SECONDS + 1
+        seconds = int(retry_after[:10]) if len(retry_after) <= 10 else ceiling + 1
     else:
         try:
             when = parsedate_to_datetime(retry_after)
@@ -130,7 +139,9 @@ def transient_retry_delay(status, retry_after, attempt_index):
             seconds = max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
         except (TypeError, ValueError, OverflowError):
             return None
-    return float(seconds) if seconds <= MAX_RETRY_WAIT_SECONDS else None
+    # Never shorten a provider-directed delay beyond the bounded ceiling.
+    return ((max(minimum, float(seconds)) if ultra_429 else float(seconds))
+            if seconds <= ceiling else None)
 
 
 def run_with_budget(args, env, budget_event, timeout):
@@ -182,6 +193,9 @@ class ProviderRelay(socketserver.UnixStreamServer):
         self.transport_error_types = []
         self.telemetry_events = []
         self.logical_requests = 0
+        self.ultra_paced = ULTRA_PACED and provider == "NVIDIA"
+        self.request_spacing = ULTRA_REQUEST_SPACING_SECONDS if self.ultra_paced else 0.0
+        self.next_upstream_at = 0.0
         self.run_id = os.environ.get("GITHUB_RUN_ID", "")
         self.source_revision = os.environ.get("GITHUB_SHA", "")
         self.provider = provider
@@ -238,6 +252,11 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.server.budget_exhausted.set()
                 self.send_error(429)
                 return
+            if self.server.request_spacing:
+                remaining = self.server.next_upstream_at - time.monotonic()
+                if remaining > 0:
+                    time.sleep(remaining)
+                self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(self.server.host, timeout=35)
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
@@ -263,7 +282,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 event["status"] = response.status
                 self.server.statuses[sequence - 1] = response.status
                 retry_after = response.getheader("Retry-After")
-                delay = transient_retry_delay(response.status, retry_after, attempt)
+                delay = transient_retry_delay(
+                    response.status, retry_after, attempt, self.server.ultra_paced)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
                     response.read(2 * 1024 * 1024)
                     self.server.transient_retries += 1
@@ -517,6 +537,7 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         record["local_budget_rejections"] = relay.local_budget_rejections
         record["transient_retries"] = relay.transient_retries
         record["retry_wait_seconds"] = relay.retry_wait_seconds
+        record["relay_pacing_policy"] = "ultra_paced_v1" if relay.ultra_paced else "legacy"
         record["transport_failure_types"] = relay.transport_error_types[:16]
         record["reported_models"] = sorted(relay.models)
         record["usage_by_request"] = relay.usage or None

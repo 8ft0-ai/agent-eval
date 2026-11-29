@@ -43,6 +43,7 @@ class RelayTests(TestCase):
             budget_exhausted=threading.Event(), transient_retries=0,
             retry_wait_seconds=[], transport_error_types=[],
             logical_requests=0, telemetry_events=[], run_id="synthetic",
+            ultra_paced=False, request_spacing=0.0, next_upstream_at=0.0,
             source_revision="a"*40, provider="NVIDIA",
             observe=mock.Mock(),
         )
@@ -122,6 +123,83 @@ class RelayTests(TestCase):
         self.assertTrue(handler.server.budget_exhausted.is_set())
         self.assertEqual(handler.server.local_budget_rejections, 1)
         handler.send_error.assert_called_once_with(429)
+
+    def test_ultra_cooldown_is_bounded_and_recorded(self):
+        handler, connection, _queue = self.handler([
+            FakeResponse(429), FakeResponse(429, "45"), FakeResponse(200)])
+        handler.server.ultra_paced = True
+        handler.server.request_spacing = 5.0
+        clock = [100.0]
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        with mock.patch.object(module.http.client, "HTTPSConnection", connection):
+            with mock.patch.object(module.time, "monotonic", side_effect=lambda: clock[0]):
+                with mock.patch.object(module.time, "sleep", side_effect=advance) as sleep:
+                    handler.do_POST()
+        self.assertEqual(handler.server.statuses, [429, 429, 200])
+        self.assertEqual(handler.server.transient_retries, 2)
+        self.assertEqual(handler.server.retry_wait_seconds, [30.0, 60.0])
+        self.assertEqual([e["backoff_ms"] for e in handler.server.telemetry_events],
+                         [30000, 60000, None])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [30.0, 60.0])
+        handler.send_response.assert_called_once_with(200)
+
+    def test_ultra_paces_separate_logical_requests(self):
+        handler, connection, _queue = self.handler([FakeResponse(200), FakeResponse(200)])
+        handler.server.ultra_paced = True
+        handler.server.request_spacing = 5.0
+        clock = [100.0]
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        with mock.patch.object(module.http.client, "HTTPSConnection", connection):
+            with mock.patch.object(module.time, "monotonic", side_effect=lambda: clock[0]):
+                with mock.patch.object(module.time, "sleep", side_effect=advance) as sleep:
+                    handler.do_POST()
+                    body = json.dumps({"model": handler.server.model}).encode()
+                    handler.headers = {"Content-Length": str(len(body))}
+                    handler.rfile = io.BytesIO(body)
+                    handler.do_POST()
+        self.assertEqual(handler.server.statuses, [200, 200])
+        self.assertEqual([e["logical_request"] for e in handler.server.telemetry_events], [1, 2])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [5.0])
+
+    def test_ultra_provider_retry_after_exceeding_ceiling_fails_closed(self):
+        handler, connection, queue = self.handler([
+            FakeResponse(429, "121"), FakeResponse(200)])
+        handler.server.ultra_paced = True
+        handler.server.request_spacing = 5.0
+        with mock.patch.object(module.http.client, "HTTPSConnection", connection):
+            with mock.patch.object(module.time, "sleep") as sleep:
+                handler.do_POST()
+        self.assertEqual(handler.server.statuses, [429])
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(handler.server.transient_retries, 0)
+        sleep.assert_not_called()
+        handler.send_response.assert_called_once_with(429)
+
+    def test_ultra_policy_is_score_only_and_other_profiles_unmodified(self):
+        with mock.patch.dict(os.environ, {
+            "SCREEN_PHASE": "score", "PILOT_MODEL_PROFILE": "ultra",
+        }):
+            scope = runpy.run_path(str(SCRIPT))
+        self.assertTrue(scope["ULTRA_PACED"])
+        self.assertEqual(scope["transient_retry_delay"](429, "0", 0, True), 30.0)
+        self.assertEqual(scope["transient_retry_delay"](429, "0", 1, True), 60.0)
+        self.assertEqual(scope["transient_retry_delay"](429, "90", 0, True), 90.0)
+        self.assertIsNone(scope["transient_retry_delay"](429, "121", 0, True))
+        self.assertEqual(scope["transient_retry_delay"](503, None, 0, True), 1.0)
+        with mock.patch.dict(os.environ, {
+            "SCREEN_PHASE": "score", "PILOT_MODEL_PROFILE": "lightning",
+        }):
+            self.assertFalse(runpy.run_path(str(SCRIPT))["ULTRA_PACED"])
+        with mock.patch.dict(os.environ, {
+            "SCREEN_PHASE": "diagnostic", "PILOT_MODEL_PROFILE": "ultra",
+        }):
+            self.assertFalse(runpy.run_path(str(SCRIPT))["ULTRA_PACED"])
 
     def test_scored_limits_are_circuit_breakers_not_sixteen_step_budgets(self):
         with mock.patch.dict(os.environ, {
