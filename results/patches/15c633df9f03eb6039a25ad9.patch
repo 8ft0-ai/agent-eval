@@ -1,0 +1,15 @@
+diff --git a/src/workspace_docs/service.py b/src/workspace_docs/service.py
+index 3befd9b..98a0085 100644
+--- a/src/workspace_docs/service.py
++++ b/src/workspace_docs/service.py
+@@ -27,6 +27,10 @@ class DocumentService:
+         document = self.store.document(document_id)
+         if document is None:
+             raise DocumentNotFound(document_id)
++        # Enforce that the document belongs to the requested workspace,
++        # not just that the actor is authorized for that workspace.
++        if document.workspace_id != workspace.workspace_id:
++            raise DocumentNotFound(document_id)
+         return document
+ 
+     def read(self, actor: Actor, workspace_id: str, document_id: str) -> dict:
