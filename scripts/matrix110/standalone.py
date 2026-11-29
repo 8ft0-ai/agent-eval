@@ -116,7 +116,7 @@ def execution_metadata(receipt):
     if code is not None and (type(code) is not int or not -128 <= code <= 255):
         raise RuntimeError("Invalid runner exit code")
     allowed = {"agent_timeout": 124, "request_budget_exhausted": 125}
-    if reason is not None and reason not in allowed:
+    if reason is not None and (type(reason) is not str or reason not in allowed):
         raise RuntimeError("Invalid runner termination reason")
     if reason is not None and (code != allowed[reason] or receipt.get("clean_exit") is not False):
         raise RuntimeError("Inconsistent runner termination metadata")
