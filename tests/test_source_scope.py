@@ -1,5 +1,7 @@
 """Offline regressions for benchmark source-only eligibility diagnostics."""
 import runpy
+import tempfile
+from unittest import mock
 from pathlib import Path
 from unittest import TestCase
 
@@ -40,3 +42,26 @@ class SourceBoundaryTests(TestCase):
         result = module["source_scope_report"]([b"src/ledger/api.py"])
         self.assertEqual(result["non_source_change_count"], 0)
         self.assertEqual(result["non_source_paths"], [])
+
+    def test_git_workspace_rejects_outside_file_without_exporting_patch(self):
+        with tempfile.TemporaryDirectory(prefix="scope-test-") as tmp:
+            root = Path(tmp)
+            evidence = root / "evidence"
+            evidence.mkdir()
+            record = {"task": "feature.minimal_report_format_001"}
+
+            def fake_agent(_root, work, _settings, _cli, _agent, _provider,
+                           _key, candidate, prompt, _task):
+                self.assertIn("edit only files within src/", prompt)
+                (work / "tests" / "incidental.txt").write_text("generated file\n")
+                candidate["clean_exit"] = True
+
+            runner = module["run_score"]
+            with mock.patch.dict(runner.__globals__, {"run_agent": fake_agent}):
+                accepted = runner(root, root / "cli", "mini", "NVIDIA",
+                                  "synthetic", evidence, record)
+            self.assertFalse(accepted)
+            self.assertEqual(record["patch_withheld"], "non_source_changes")
+            self.assertEqual(record["non_source_change_count"], 1)
+            self.assertEqual(record["non_source_paths"], ["tests/incidental.txt"])
+            self.assertFalse((evidence / "result.patch").exists())
