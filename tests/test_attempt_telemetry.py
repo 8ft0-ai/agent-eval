@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from attempt_telemetry import event, encode, parse, metrics, patch_stats, hash_bytes, stamp, SCHEMA
+from attempt_telemetry import event, encode, parse, metrics, patch_stats, hash_bytes, stamp, SCHEMA, llm_to_event
 
 STAMP = "2026-11-29T01:00:00.000Z"
 def fake(kind, source, duration, data):
@@ -27,6 +27,28 @@ class MixedEvents(unittest.TestCase):
         self.assertEqual(m["p95_tool_latency_ms"], 116)
         self.assertEqual(m["tool_duration_sum_ms"], 160)
         self.assertEqual(m["validation_duration_sum_ms"], 60)
+
+    def test_one_llm_provider_attempt_with_lifecycle(self):
+        llm = {
+            "schema_version":"llm_request_v1","run_id":"42",
+            "source_revision":"a"*40,"provider":"NVIDIA",
+            "requested_model":"nvidia/test","served_model":"nvidia/test",
+            "logical_request":1,"sequence":1,"retry_ordinal":0,
+            "started_at":STAMP,"latency_ms":250,"status":200,
+            "error":None,"backoff_ms":None,"prompt_tokens":100,
+            "completion_tokens":25,"total_tokens":125,
+            "cached_tokens":None,"reasoning_tokens":None,
+            "finish_reason":"stop","tool_calls":None,
+        }
+        raw = encode([fake("agent","runner_clock",1000,{"phase":"execution","outcome":"ok"}),
+                      llm_to_event(llm)])
+        verified = parse(raw, {"events":2,"llm_attempts":1,"hash":hash_bytes(raw),
+                 "run_id":"42","source_revision":"a"*40,
+                 "requested_model":"nvidia/test","provider":"NVIDIA"})
+        result = metrics(verified)
+        self.assertEqual(result["reported_input_tokens"],100)
+        self.assertEqual(result["p50_latency_ms"],250)
+        self.assertEqual(result["token_reporting_coverage"],1)
 
     def test_uninstrumented_tool_is_missing_not_zero(self):
         stream = encode([fake("agent", "runner_clock", 100, {"phase":"execution","outcome":"ok"})])
