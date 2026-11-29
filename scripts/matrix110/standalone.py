@@ -163,7 +163,10 @@ def render_reports():
         "grader_duration_ms", "observed_tool_calls", "failed_tool_calls",
         "p50_tool_latency_ms", "p95_tool_latency_ms", "changed_files",
         "lines_added", "lines_deleted", "patch_bytes", "agent_clean_completion",
-        "visible_passed", "visible_total", "tool_instrumentation", "coverage")
+        "visible_passed", "visible_total", "visible_failed", "visible_errors",
+        "test_outcome_coverage", "time_to_first_llm_ms", "time_to_first_change_ms",
+        "visible_passes_per_1000_reported_tokens", "tool_categories",
+        "tool_instrumentation", "coverage")
     with (report / "telemetry.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=("attempt_id", "agent", "model", "task", "status") + telemetry_columns)
         writer.writeheader()
