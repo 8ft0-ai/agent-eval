@@ -691,7 +691,8 @@ def main():
                          {"phase": "execution", "outcome": "ok" if record.get("clean_exit") else "failed",
                           "exit_code": record.get("agent_exit"), "interventions": 0}))
             events.extend(llm_to_event(item) for item in original)
-            events.append(telemetry_event("agent", "runner_clock", telemetry_stamp(), 0,
+            events.append(telemetry_event("agent", "runner_clock",
+                         record.get("_agent_finished_at") or telemetry_stamp(), 0,
                          {"phase": "completion" if record.get("clean_exit") else "termination",
                           "outcome": "ok" if record.get("clean_exit") else "failed",
                           "termination": record.get("termination_reason") or None}))
@@ -699,6 +700,9 @@ def main():
                 events.append(telemetry_event("validation", "runner_clock", record["_public_checks_started_at"],
                          min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
                          {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
+            # Within the runner clock, sequence events by observed phase start;
+            # stable ties retain upstream request order.
+            events.sort(key=lambda item: item["started_at"])
             combined = telemetry_encode(events)
             parse_telemetry(combined, {"events": len(events), "llm_attempts": len(original),
                            "run_id": record["run_id"], "source_revision": record["source_revision"],
