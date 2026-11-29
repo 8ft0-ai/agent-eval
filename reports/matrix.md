@@ -10,7 +10,7 @@ Unattempted and ungradeable cells have no numerical score.
 | opencode | 20/22/22 | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | mini | 16/18/18 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
-| goose | 3/3/4 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| goose | 3/4/4 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | claude | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -21,7 +21,7 @@ Unattempted and ungradeable cells have no numerical score.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 69; historical/unavailable: 3.
+Instrumented: 70; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -75,6 +75,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 996df4dbbb7374df35b8af67 | 19 | 0 | 0.0 | 1785.0 | 8484.7 | 153063 | 4370 | 153063 | 4370 | 1.0 |
 | 9cb53ef30a3e529c0bf6e73c | 16 | 0 | 0.0 | 2165.0 | 6486.2 | 84088 | 2447 | 84088 | 2447 | 1.0 |
 | 9f5e2c4c5867e878af184db5 | 25 | 11 | 0.6 | 47.0 | 5630.2 | — | — | 64719 | 1121 | 1.0 |
+| a1464b8c80ad805b03a8348d | 47 | 26 | 0.7447 | 44.0 | 3518.0 | — | — | 76121 | 2174 | 1.0 |
 | a2ae82b47bc29ccf83c18bd0 | 18 | 0 | 0.0 | 1862.5 | 8802.2 | 92426 | 3497 | 92426 | 3497 | 1.0 |
 | a3d79e1e03c419b3ec6910dd | 17 | 0 | 0.0 | 1800.0 | 34369.6 | 106060 | 8900 | 106060 | 8900 | 1.0 |
 | a478045b69a87160212b81d8 | 26 | 0 | 0.0 | 1477.5 | 4952.5 | 122581 | 3351 | 122581 | 3351 | 1.0 |
@@ -108,7 +109,7 @@ Known output token subtotal across graded tasks: 262838 (coverage: 51/63 complet
 | opencode | 32 | 28 | 31 | 30 | 30 | 0 |
 | mini | 28 | 26 | 28 | 28 | 28 | 0 |
 | cline | 8 | 7 | 5 | 8 | 8 | 0 |
-| goose | 4 | 3 | 1 | 3 | 3 | 0 |
+| goose | 4 | 3 | 1 | 4 | 4 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
 | copilot | 0 | 0 | 0 | 0 | 0 | 0 |
 | claude | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -169,7 +170,7 @@ Known output token subtotal across graded tasks: 262838 (coverage: 51/63 complet
 | 996df4dbbb7374df35b8af67 | goose | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239500870) |
 | 9cb53ef30a3e529c0bf6e73c | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232174108) |
 | 9f5e2c4c5867e878af184db5 | cline | ultra | root_cause.relay_request_correlation_001 | 1 | provider_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46234462162) |
-| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | running | — | — |
+| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46243172686) |
 | a2ae82b47bc29ccf83c18bd0 | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231881962) |
 | a3d79e1e03c419b3ec6910dd | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222046197) |
 | a478045b69a87160212b81d8 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219968202) |
