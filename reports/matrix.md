@@ -169,7 +169,7 @@ Known output token subtotal across graded tasks: 262838 (coverage: 51/63 complet
 | 996df4dbbb7374df35b8af67 | goose | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239500870) |
 | 9cb53ef30a3e529c0bf6e73c | opencode | ultra | security.auth_boundary_repair_001 | 1 | graded | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232174108) |
 | 9f5e2c4c5867e878af184db5 | cline | ultra | root_cause.relay_request_correlation_001 | 1 | provider_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46234462162) |
-| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | dispatch_intent | — | — |
+| a1464b8c80ad805b03a8348d | goose | ultra | recovery.stale_handover_001 | 1 | running | — | — |
 | a2ae82b47bc29ccf83c18bd0 | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231881962) |
 | a3d79e1e03c419b3ec6910dd | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222046197) |
 | a478045b69a87160212b81d8 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219968202) |
