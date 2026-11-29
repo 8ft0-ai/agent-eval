@@ -123,7 +123,24 @@ def aggregate(events):
         values = [e[key] for e in events]
         return sum(v for v in values if v is not None) if all(v is not None for v in values) else None
     failures = sum(e["error"] is not None or e["status"] is None or e["status"] >= 400 for e in events)
+    successful = [e for e in events if e["status"] == 200 and e["error"] is None]
+    def known(key, selected):
+        values = [e[key] for e in selected if e[key] is not None]
+        return sum(values) if values else None
+    complete_successes = sum(
+        e["prompt_tokens"] is not None and e["completion_tokens"] is not None
+        for e in successful)
     return {"requests": len(events),
+            "successful_responses": len(successful),
+            "successful_response_token_coverage": (
+                round(complete_successes / len(successful), 4) if successful else None),
+            # Partial observations are useful without claiming full billed usage.
+            "known_input_tokens": known("prompt_tokens", events),
+            "known_output_tokens": known("completion_tokens", events),
+            "known_total_tokens": known("total_tokens", events),
+            "successful_input_tokens": known("prompt_tokens", successful),
+            "successful_output_tokens": known("completion_tokens", successful),
+            "successful_total_tokens": known("total_tokens", successful),
             "logical_requests": len({e["logical_request"] for e in events}),
             "retry_attempts": sum(e["retry_ordinal"] > 0 for e in events),
             "error_rate": round(failures / len(events), 4) if events else None,

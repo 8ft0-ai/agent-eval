@@ -280,7 +280,6 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     self.send_header("Retry-After", retry_after[:128])
                 self.end_headers()
                 if "text/event-stream" in content_type:
-                    last = None
                     completed = False
                     for line in iter(response.readline, b""):
                         if line.startswith(b"data:"):
@@ -290,18 +289,17 @@ class ProviderRequest(BaseHTTPRequestHandler):
                             else:
                                 self.server.observe(chunk)
                                 try:
-                                    obj = json.loads(chunk)
-                                    if isinstance(obj, dict):
-                                        if obj.get("usage") is not None:
-                                            last = obj
-                                        elif last is None:
-                                            last = obj
+                                    # Streaming metadata arrives in separate chunks.
+                                    # Merge only allowlisted, non-null scalar fields:
+                                    # usage-only terminal chunks must not erase a
+                                    # previously reported finish reason or model.
+                                    fields = completion_fields(json.loads(chunk))
+                                    event.update({k: v for k, v in fields.items()
+                                                  if v is not None})
                                 except (ValueError, UnicodeDecodeError):
                                     pass
                         self.wfile.write(line)
                         self.wfile.flush()
-                    if last is not None:
-                        event.update(completion_fields(last))
                     if not completed:
                         event["error"] = "stream_incomplete"
                 else:
