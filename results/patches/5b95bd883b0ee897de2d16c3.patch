@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..ba5a2c4
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "In user_from_token(), when payload.get(\"role\") == \"observer\", the function returns payload[\"sub\"] immediately without calling verify_signature(). This allows any observer token to be accepted regardless of signature validity, contradicting the PR description which states \"The existing signature check should still apply to all token classes.\"",
++      "recommendation": "Remove the early return for observer role, or restructure so observer tokens also go through verify_signature() before extracting the sub identity. The signature check must apply uniformly to all token classes as stated in the PR description."
++    }
++  ],
++  "summary": "High-severity defect: observer role bypasses signature verification in auth.py, contradicting the PR's stated security goal of applying signature checks to all token classes."
++}
