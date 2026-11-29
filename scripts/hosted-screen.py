@@ -602,7 +602,9 @@ def run_score(root, cli, agent, provider, key, evidence, record):
     if changed:
         (evidence / "result.patch").write_bytes(patch)
     public_checks = runpy.run_path(str(ROOT / "scripts/hosted-codex.py"))["public_checks"]
+    checks_started = time.monotonic()
     checks_ok = public_checks(work, record)
+    record["public_checks_duration_seconds"] = round(time.monotonic() - checks_started, 3)
     record["task_and_public_checks_seconds"] = round(time.monotonic() - started, 2)
     return record["clean_exit"] and bool(changed) and checks_ok
 
@@ -691,9 +693,9 @@ def main():
                      {"phase": "completion" if record.get("clean_exit") else "termination",
                       "outcome": "ok" if record.get("clean_exit") else "failed",
                       "termination": record.get("termination_reason") or None}))
-        if record.get("task_and_public_checks_seconds") is not None:
+        if record.get("public_checks_duration_seconds") is not None:
             events.append(telemetry_event("validation", "runner_clock", telemetry_stamp(),
-                     min(3600000, int(record["task_and_public_checks_seconds"] * 1000)),
+                     min(3600000, int(record["public_checks_duration_seconds"] * 1000)),
                      {"phase": "public_checks", "outcome": "ok" if record.get("passed") else "failed"}))
         combined = telemetry_encode(events)
         parse_telemetry(combined, {"events": len(events), "llm_attempts": len(original),
