@@ -223,6 +223,18 @@ class RelayTests(TestCase):
             _mini_env, _ = scope["configure"]("mini", "model", settings, "test", settings)
             self.assertEqual(json.loads((settings / "mini.yaml").read_text())["agent"]["step_limit"], 128)
 
+    def test_scored_wallclock_is_900_seconds_and_probe_remains_90(self):
+        with mock.patch.dict(os.environ, {
+            "SCREEN_PHASE": "score", "PILOT_MODEL_PROFILE": "ultra",
+        }):
+            scope = runpy.run_path(str(SCRIPT))
+        self.assertEqual(scope["SCORED_CIRCUIT_BREAKER_SECONDS"], 900)
+        self.assertEqual(scope["REQUEST_LIMIT"], 128)
+        self.assertEqual(scope["AGENT_STEP_LIMIT"], 128)
+        source = SCRIPT.read_text()
+        self.assertIn("SCORED_CIRCUIT_BREAKER_SECONDS if task else 90", source)
+        self.assertNotIn("600 if task else 90", source)
+
     def test_historical_diagnostics_remain_outside_new_cohort(self):
         with mock.patch.dict(os.environ, {
             "SCREEN_PHASE": "diagnostic", "PILOT_MODEL_PROFILE": "ultra",
