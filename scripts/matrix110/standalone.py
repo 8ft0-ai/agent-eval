@@ -309,6 +309,11 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         if not any(x["event_type"] == "agent" and x["data"].get("phase") == "execution"
                    for x in source_events):
             raise ValueError("missing_execution_lifecycle")
+        observed_llm = [x["data"] for x in source_events if x["event_type"] == "llm"]
+        if ([e["status"] for e in observed_llm] != receipt.get("provider_statuses")
+                or sorted(set(e["served_model"] for e in observed_llm if e["served_model"]))
+                    != receipt.get("reported_models")):
+            raise ValueError("llm_status_or_model_receipt_mismatch")
         if receipt.get("tool_instrumentation") != "unavailable" and not any(
                 x["event_type"] == "tool" for x in source_events):
             raise ValueError("tool_coverage_inconsistent")
