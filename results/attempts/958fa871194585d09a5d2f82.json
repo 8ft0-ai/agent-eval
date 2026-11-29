@@ -1,0 +1,12 @@
+{
+  "agent": "cline",
+  "attempt_id": "958fa871194585d09a5d2f82",
+  "configuration": "full-440-v4-20261129",
+  "dispatch_baseline": 46234462162,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "a931a56c7d80d39f70f989f2f048dc0e7f226bb7",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
