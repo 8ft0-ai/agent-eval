@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "7b0bd5f2f0dc035c77945949",
+  "configuration": "telemetry-v2-smoke",
+  "dispatch_baseline": 46198532213,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "73978049ccea58747b234b0c201adb81a0490ea1",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
