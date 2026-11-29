@@ -81,7 +81,7 @@ Known output token subtotal across graded tasks: 59639 (coverage: 12/15 complete
 | ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
 | ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
 | d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |
-| ef4573074b817c2faebbade3 | opencode | ultra | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — |
+| ef4573074b817c2faebbade3 | opencode | ultra | security.auth_boundary_repair_001 | 1 | running | — | — |
 | efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
 | f709cd26fd01c150e6806db7 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209775703) |
