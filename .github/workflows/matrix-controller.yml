@@ -70,6 +70,15 @@ jobs:
           CONFIGURATION: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'full-440-v4-20261129' || github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
           AUTO_CONTINUE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && !contains(github.event.head_commit.message, '[one-batch-only]') && 'true' || github.event_name == 'push' && 'false' || inputs.auto_continue }}
         run: |
+          set -euo pipefail
+          # Explicit, fail-closed pin for every full-440-v6 controller continuation.
+          # All other historical configurations retain the v4 default runner.
+          if [[ "$CONFIGURATION" == "full-440-v6-20261130" ]]; then
+            expected=d62bf8161aa269e217dc57595218c1ba8afd0e28
+            current="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v6' | awk '{print $1}')"
+            test "$current" = "$expected" || { echo "HOLD: frozen v6 runner tag missing or moved"; exit 1; }
+            export AGENT_EVAL_RUNNER_REF=standalone-public-v6
+          fi
           flags=()
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
           python3 scripts/matrix110/standalone.py \

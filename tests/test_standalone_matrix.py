@@ -107,6 +107,25 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn("do not pool results", source)
         self.assertIn("pooled inventory only", source)
 
+    def test_v6_full_matrix_launch_has_frozen_route_gate_and_serial_resume(self):
+        root = SOURCE.parents[2] / ".github/workflows"
+        launcher = (root / "full-440-v6-resume.yml").read_text()
+        controller = (root / "matrix-controller.yml").read_text()
+        self.assertIn("group: standalone-master", launcher)
+        self.assertIn("AGENT_EVAL_RUNNER_REF: standalone-public-v6", launcher)
+        self.assertIn("full-440-v6-20261130", launcher)
+        self.assertIn("--models bolt,super,minimax,lightning,ultra", launcher)
+        self.assertIn("--max-cells 5", launcher)
+        self.assertIn("Fail closed unless all five routes", launcher)
+        self.assertIn("grade.get(\"visible_passed\") == grade[\"visible_total\"]", launcher)
+        self.assertIn("-f max_cells=8", launcher)
+        self.assertIn("-f auto_continue=true", launcher)
+        self.assertIn("full-440-v6-20261130", controller)
+        self.assertIn("AGENT_EVAL_RUNNER_REF=standalone-public-v6", controller)
+        self.assertIn("HOLD: frozen v6 runner tag missing or moved", controller)
+        self.assertIn("d62bf8161aa269e217dc57595218c1ba8afd0e28", controller)
+        self.assertNotIn("AGENT_EVAL_RUNNER_REF=standalone-public-v5", controller)
+
     def test_full_matrix_and_repeats(self):
         cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1, 'f' * 40))
         self.assertEqual(len(cells), 440)
