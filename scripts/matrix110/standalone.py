@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -140,7 +140,7 @@ def identity_qualification(ref, model, receipt):
         return "model_identity_unverified"
     if served == [requested]:
         return "provider_response_exact"
-    if (ref == "standalone-public-v7"
+    if (ref in {"standalone-public-v7", "standalone-public-v8"}
             and receipt.get("model_identity_policy") == IDENTITY_POLICY
             and model == "super"
             and requested == SUPER_REQUESTED
@@ -544,6 +544,21 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     save(path, record, publish)
 
 
+def provider_hold_reason(record):
+    """Distinguish a failed bridge transport from unrecovered provider 429s."""
+    if record.get("status") == "graded":
+        return None
+    categories = record.get("failure_categories") or []
+    statuses = record.get("provider_statuses") or []
+    if "upstream_transport" in categories:
+        return ("upstream_transport_after_provider_retries"
+                if any(s in (429, 503) for s in statuses)
+                else "upstream_transport_failure")
+    if sum(s in (429, 503) for s in statuses) >= 3:
+        return "upstream_429_or_503_circuit_breaker"
+    return None
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--agents", default="opencode")
@@ -591,10 +606,10 @@ def main():
         evaluate(repository, ident, record, sha, path, args.publish)
         print(f"{ident}: {record['status']}", flush=True)
         done += 1
-        statuses = record.get("provider_statuses") or []
-        if record["status"] != "graded" and sum(x in (429, 503) for x in statuses) >= 3:
+        hold_reason = provider_hold_reason(record)
+        if hold_reason is not None:
             record["status"] = "provider_blocked"
-            record["reason"] = "upstream_429_or_503_circuit_breaker"
+            record["reason"] = hold_reason
             save(path, record, args.publish)
         if record["status"] in {"setup_blocked", "provider_blocked", "model_identity_unverified", "execution_failed", "telemetry_invalid"}:
             blocked = True
