@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -123,6 +123,32 @@ def execution_metadata(receipt):
     return {"agent_exit": code, "termination_reason": reason}
 
 
+# Narrowly scoped observed API route alias; NOT independent checkpoint identity.
+# Never strip prefixes, compare suffixes or modify raw requested/served identifiers.
+SUPER_REQUESTED = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+SUPER_SERVED_ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
+IDENTITY_POLICY = "provider_route_alias_v1"
+
+
+def identity_qualification(ref, model, receipt):
+    """Classify model route evidence without asserting unverified checkpoints."""
+    requested = receipt.get("requested_model")
+    served = receipt.get("reported_models")
+    if not isinstance(requested, str) or not requested or not isinstance(served, list):
+        return "model_identity_unverified"
+    if any(type(item) is not str or not item or len(item) > 128 for item in served):
+        return "model_identity_unverified"
+    if served == [requested]:
+        return "provider_response_exact"
+    if (ref == "standalone-public-v7"
+            and receipt.get("model_identity_policy") == IDENTITY_POLICY
+            and model == "super"
+            and requested == SUPER_REQUESTED
+            and served == [SUPER_SERVED_ALIAS]):
+        return "provider_route_alias_checkpoint_unverified"
+    return "model_identity_unverified"
+
+
 def render_reports():
     folder = ROOT / "results/attempts"
     records = []
@@ -207,8 +233,8 @@ def render_reports():
                      f"{count(lambda r: r.get('clean_exit') is True)} | {covered('llm')} | "
                      f"{covered('agent')} | {covered('tool')} |")
     lines.extend(["", "## Attempts", "",
-                  "| ID | Agent | Model | Task | Repeat | Status | Exit | Termination | Visible grade | Workflow |",
-                  "|---|---|---|---|---:|---|---|---|---:|---|"])
+                  "| ID | Agent | Model | Task | Repeat | Status | Identity evidence | Exit | Termination | Visible grade | Workflow |",
+                  "|---|---|---|---|---:|---|---|---|---|---:|---|"])
     for r in records:
         grade = r.get("grade") or {}
         score = f"{grade['visible_passed']}/{grade['visible_total']}" if r.get("status") in {"graded", "model_identity_unverified"} and grade.get("visible_total") else "—"
@@ -219,11 +245,12 @@ def render_reports():
         termination = r.get("termination_reason") or "—"
         lines.append("| " + " | ".join((
             r["attempt_id"], r["agent"], r["model"], r["task"],
-            str(r["repetition"]), r["status"], exit_state, termination,
-            score, workflow)) + " |")
+            str(r["repetition"]), r["status"], r.get("model_identity_qualification") or "—",
+            exit_state, termination, score, workflow)) + " |")
     (report / "matrix.md").write_text("\n".join(lines) + "\n")
     fields = ("attempt_id", "agent", "model", "task", "repetition", "status",
               "run_id", "runner_revision", "requested_model", "reported_models",
+              "model_identity_qualification", "model_identity_policy",
               "requests", "clean_exit", "agent_exit", "termination_reason",
                "duration_seconds", "patch_sha256", "grade_sha256",
               "telemetry_sha256", "telemetry_schema_version", "telemetry_metrics")
@@ -372,6 +399,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "version": receipt.get("version"),
         "requested_model": receipt.get("requested_model"),
         "reported_models": receipt.get("reported_models"),
+        "model_identity_policy": receipt.get("model_identity_policy"),
         "requests": receipt.get("upstream_requests"),
         "provider_statuses": receipt.get("provider_statuses"),
         "clean_exit": receipt.get("clean_exit"),
@@ -507,7 +535,11 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         record["reason"] = type(exc).__name__ + "_finalisation"
         save(path, record, publish)
         return
-    if (record["status"] == "graded" or record.get("reported_models")) and record.get("reported_models") != [record.get("requested_model")]:
+    qualification = identity_qualification(REF, record["model"], receipt)
+    # Historical v4/v5/v6 execution stays strict regardless of new policy.
+    # A v7 alias is solely a provider route qualification, not a checkpoint claim.
+    record["model_identity_qualification"] = qualification
+    if qualification == "model_identity_unverified":
         record["status"] = "model_identity_unverified"
     save(path, record, publish)
 
