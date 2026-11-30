@@ -9,9 +9,16 @@ sys.path.insert(0, "/cli")
 import nvidia_build_bridge
 
 
+# A valid Ultra request can take two 120s provider-directed cooldowns plus
+# three 35s upstream HTTP windows. Bound this hop above 345s, but well below
+# the scored agent's 900s process circuit breaker. No additional retries.
+RELAY_RESPONSE_TIMEOUT_SECONDS = 420
+
+
 def chat(_endpoint, body):
     # This namespace can reach only the trial's existing loopback relay.
-    connection = http.client.HTTPConnection("127.0.0.1", 8017, timeout=50)
+    connection = http.client.HTTPConnection("127.0.0.1", 8017,
+                                            timeout=RELAY_RESPONSE_TIMEOUT_SECONDS)
     try:
         connection.request("POST", "/v1/chat/completions", body,
                            {"Content-Type": "application/json"})
