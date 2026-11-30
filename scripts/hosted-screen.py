@@ -119,6 +119,16 @@ ULTRA_PACED = PHASE == "score" and PROFILE == "ultra"
 ULTRA_REQUEST_SPACING_SECONDS = 5.0
 ULTRA_429_RETRY_SECONDS = (30.0, 60.0)
 ULTRA_MAX_RETRY_WAIT_SECONDS = 120
+# Socket inactivity timeouts, not whole-agent deadlines. Only scored NVIDIA
+# Ultra gets the extended response-read window; diagnostics and other routes
+# retain the historical 35s setting.
+UPSTREAM_SOCKET_TIMEOUT_SECONDS = 35
+ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
+
+
+def upstream_socket_timeout(ultra_paced):
+    return (ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
+            if ultra_paced else UPSTREAM_SOCKET_TIMEOUT_SECONDS)
 
 
 def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False):
@@ -259,7 +269,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 if remaining > 0:
                     time.sleep(remaining)
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
-            connection = http.client.HTTPSConnection(self.server.host, timeout=35)
+            connection = http.client.HTTPSConnection(
+                self.server.host, timeout=upstream_socket_timeout(self.server.ultra_paced))
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()
