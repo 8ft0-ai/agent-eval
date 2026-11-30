@@ -1,0 +1,12 @@
+{
+  "agent": "codex",
+  "attempt_id": "b9c5af913389b9ce65d76b12",
+  "configuration": "v9-upstream-recovery-20261201",
+  "dispatch_baseline": 46520869540,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
