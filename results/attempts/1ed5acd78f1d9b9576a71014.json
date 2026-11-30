@@ -19,7 +19,7 @@
     200,
     null
   ],
-  "reason": "no_public_grade",
+  "reason": "upstream_transport_failure",
   "repetition": 1,
   "reported_models": [
     "nvidia/nemotron-3-ultra-550b-a55b"
@@ -29,7 +29,7 @@
   "requests": 3,
   "run_id": 46520869540,
   "runner_revision": "d862ada762deefe2c534d5a92e0ce549a315b4ec",
-  "status": "ungradeable",
+  "status": "provider_blocked",
   "task": "root_cause.relay_request_correlation_001",
   "telemetry_event_count": 7,
   "telemetry_metrics": {
