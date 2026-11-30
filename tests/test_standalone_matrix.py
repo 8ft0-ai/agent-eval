@@ -85,6 +85,51 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn('"unclean" if r.get("clean_exit") is False', source)
         self.assertIn('"agent_exit", "termination_reason",', source)
 
+    def test_exact_super_alias_qualifies_route_only_on_frozen_v7(self):
+        requested = matrix.SUPER_REQUESTED
+        served = matrix.SUPER_SERVED_ALIAS
+        receipt = {
+            "requested_model": requested,
+            "reported_models": [served],
+            "model_identity_policy": "provider_route_alias_v1",
+        }
+        qualified = "provider_route_alias_checkpoint_unverified"
+        self.assertEqual(matrix.identity_qualification("standalone-public-v7", "super", receipt), qualified)
+        self.assertNotIn("verified_checkpoint", qualified)
+        # No historical runner may silently reclassify a frozen v6 identity failure.
+        for ref in ["standalone-public-v4", "standalone-public-v5", "standalone-public-v6"]:
+            self.assertEqual(matrix.identity_qualification(ref, "super", receipt), "model_identity_unverified")
+        for profile in ["ultra", "lightning", "bolt", "minimax"]:
+            self.assertEqual(matrix.identity_qualification("standalone-public-v7", profile, receipt), "model_identity_unverified")
+        for key, bad in [
+            ("requested_model", "nvidia/nemotron-3.5-super-120b-a12b"),
+            ("reported_models", ["private/nvidia/nemotron-3.5-super-120b-a12b", requested]),
+            ("reported_models", ["nvidia/nemotron-3.5-super-120b-a12b"]),
+            ("reported_models", ["private/nvidia/nemotron-3.5-super-120b-a12b-v2"]),
+            ("reported_models", []),
+            ("reported_models", served),
+            ("reported_models", [123]),
+            ("model_identity_policy", "unverified"),
+        ]:
+            with self.subTest(key=key, bad=bad):
+                changed = dict(receipt, **{key: bad})
+                self.assertEqual(matrix.identity_qualification("standalone-public-v7", "super", changed),
+                                 "model_identity_unverified")
+        clean = dict(receipt, reported_models=[requested])
+        self.assertEqual(matrix.identity_qualification("standalone-public-v7", "super", clean),
+                         "provider_response_exact")
+
+    def test_v7_ref_and_auditable_reports_are_separate(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v7"}):
+            v7 = runpy.run_path(str(SOURCE))
+        self.assertEqual(v7["REF"], "standalone-public-v7")
+        source = SOURCE.read_text()
+        self.assertIn('"model_identity_qualification", "model_identity_policy"', source)
+        self.assertIn("Identity evidence | Exit", source)
+        self.assertIn('record["model_identity_qualification"] = qualification', source)
+        self.assertIn('if qualification == "model_identity_unverified":', source)
+        self.assertIn("checkpoint_unverified", source)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
