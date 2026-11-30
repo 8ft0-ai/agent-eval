@@ -130,6 +130,44 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn('if qualification == "model_identity_unverified":', source)
         self.assertIn("checkpoint_unverified", source)
 
+    def test_v8_is_distinct_but_preserves_exact_super_route_policy(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v8"}):
+            v8 = runpy.run_path(str(SOURCE))
+        self.assertEqual(v8["REF"], "standalone-public-v8")
+        receipt = {
+            "requested_model": matrix.SUPER_REQUESTED,
+            "reported_models": [matrix.SUPER_SERVED_ALIAS],
+            "model_identity_policy": "provider_route_alias_v1",
+        }
+        self.assertEqual(v8["identity_qualification"]("standalone-public-v8", "super", receipt),
+                         "provider_route_alias_checkpoint_unverified")
+        self.assertEqual(v8["identity_qualification"]("standalone-public-v8", "ultra", receipt),
+                         "model_identity_unverified")
+        old = next(matrix.queue(["codex"], ["ultra"], [matrix.TASKS[0]], 1,
+                                "34553b200c0172cf5e35de844558d296967a635a",
+                                "full-440-v7-route-qualified-20261130"))
+        new = next(v8["queue"](["codex"], ["ultra"], [matrix.TASKS[0]], 1,
+                               "b" * 40, "v8-bridge-recovery-20261201"))
+        self.assertNotEqual(old[0], new[0])
+
+    def test_failed_transport_after_successful_http_status_holds_with_specific_reason(self):
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "ungradeable", "provider_statuses": [429, 429, 200],
+            "failure_categories": ["upstream_transient", "upstream_transport"],
+        }), "upstream_transport_after_provider_retries")
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "ungradeable", "provider_statuses": [429, 429, 429],
+            "failure_categories": ["upstream_transient"],
+        }), "upstream_429_or_503_circuit_breaker")
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "graded", "provider_statuses": [429, 429, 429],
+            "failure_categories": ["upstream_transient"],
+        }), None)
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "ungradeable", "provider_statuses": [200],
+            "failure_categories": ["agent_nonzero_exit"],
+        }), None)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
