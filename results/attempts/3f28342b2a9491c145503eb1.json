@@ -1,0 +1,12 @@
+{
+  "agent": "copilot",
+  "attempt_id": "3f28342b2a9491c145503eb1",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46416621403,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "security.auth_boundary_repair_001"
+}
