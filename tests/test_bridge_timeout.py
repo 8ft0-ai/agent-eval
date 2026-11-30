@@ -26,15 +26,37 @@ class BridgeTimeoutTests(TestCase):
     def test_bridge_deadline_covers_two_maximum_ultra_cooldowns(self):
         bridge = self.bridge()
         relay = runpy.run_path(str(RUNNER))
-        # Two server-directed 120s delays, three independent 35s upstream
-        # HTTP timeouts, and scheduling margin must fit before bridge expiry.
+        # Two server-directed 120s delays and three separate 90s upstream
+        # inactivity windows; 600s bridge retains 90s bounded margin.
         maximum = (relay["MAX_TRANSIENT_RETRIES"] * relay["ULTRA_MAX_RETRY_WAIT_SECONDS"]
-                   + (relay["MAX_TRANSIENT_RETRIES"] + 1) * 35)
-        self.assertGreater(bridge["RELAY_RESPONSE_TIMEOUT_SECONDS"], maximum + 10)
-        self.assertLess(bridge["RELAY_RESPONSE_TIMEOUT_SECONDS"],
+                   + (relay["MAX_TRANSIENT_RETRIES"] + 1)
+                   * relay["ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS"])
+        self.assertEqual(maximum, 510)
+        self.assertEqual(bridge["ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS"], 600)
+        self.assertGreater(bridge["ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS"], maximum + 60)
+        self.assertLess(bridge["ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS"],
                         relay["SCORED_CIRCUIT_BREAKER_SECONDS"])
+        self.assertEqual(bridge["RELAY_RESPONSE_TIMEOUT_SECONDS"], 420)
         self.assertEqual(relay["transient_retry_delay"](429, None, 0, True), 30)
         self.assertEqual(relay["transient_retry_delay"](429, None, 1, True), 60)
+
+    def test_bridge_chooses_600s_only_for_fixed_ultra_model(self):
+        bridge = self.bridge()
+        for model, expected in [
+            (bridge["ULTRA_MODEL"], 600),
+            ("nvidia/nemotron-3.5-lightning-30b-a3b", 420),
+            ("minimaxai/minimax-m3.1-flash", 420),
+        ]:
+            with self.subTest(model=model):
+                connection = mock.Mock()
+                connection.getresponse.return_value = SimpleNamespace(
+                    status=200, read=lambda _limit: b'{"ok":true}')
+                with mock.patch.dict("os.environ", {"BENCHMARK_MODEL": model}):
+                    with mock.patch.object(http.client, "HTTPConnection",
+                                           return_value=connection) as constructor:
+                        self.assertEqual(bridge["chat"]("unused", b"request"), b'{"ok":true}')
+                constructor.assert_called_once_with("127.0.0.1", 8017, timeout=expected)
+                connection.close.assert_called_once()
 
     def test_bridge_uses_timeout_for_successful_relay_response(self):
         bridge = self.bridge()
@@ -69,6 +91,8 @@ class BridgeTimeoutTests(TestCase):
         response_statuses = [429, 429, 200]
         requests = []
         sleeps = []
+        upstream_socket_timeouts = []
+        synthetic_delayed_headers = []
 
         class FakeUpstreamResponse:
             def __init__(self, status):
@@ -85,12 +109,21 @@ class BridgeTimeoutTests(TestCase):
         class FakeUpstreamConnection:
             def __init__(self, host, timeout):
                 self.host, self.timeout = host, timeout
+                upstream_socket_timeouts.append(timeout)
 
             def request(self, method, endpoint, body, headers):
                 requests.append((method, endpoint, json.loads(body), headers))
 
             def getresponse(self):
-                return FakeUpstreamResponse(response_statuses.pop(0))
+                status = response_statuses.pop(0)
+                if status == 200:
+                    # Synthetic 40s response-header inactivity would have
+                    # timed out under v8's 35s deadline, but fits v9's 90s.
+                    synthetic_stall_seconds = 40
+                    if self.timeout <= synthetic_stall_seconds:
+                        raise TimeoutError("simulated_delayed_response_headers")
+                    synthetic_delayed_headers.append(synthetic_stall_seconds)
+                return FakeUpstreamResponse(status)
 
             def close(self):
                 pass
@@ -145,6 +178,8 @@ class BridgeTimeoutTests(TestCase):
         self.assertEqual(forwarded, payload)
         self.assertEqual(response_statuses, [])
         self.assertEqual(len(requests), 3)
+        self.assertEqual(upstream_socket_timeouts, [90, 90, 90])
+        self.assertEqual(synthetic_delayed_headers, [40])
         self.assertTrue(all(item[2]["model"] == model for item in requests))
         self.assertEqual(sleeps, [30.0, 60.0])
         self.assertEqual(server.statuses, [429, 429, 200])
