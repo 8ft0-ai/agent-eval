@@ -683,6 +683,8 @@ def main():
         "request_limit": REQUEST_LIMIT,
         "agent_step_limit": AGENT_STEP_LIMIT if agent in {"opencode", "goose", "mini"} else None,
         "execution_policy": EXECUTION_POLICY if PHASE == "score" else "legacy_diagnostic",
+        # Explicit qualification contract; actual upstream model IDs stay raw in telemetry.
+        "model_identity_policy": "provider_route_alias_v1" if PHASE == "score" else "legacy_strict",
     }
     if agent in {"claude", "codex"}:
         record["adapter"] = ("SkillEvaluator Messages-to-Chat-Completions + fixed relay" if agent == "claude"
