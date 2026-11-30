@@ -1,0 +1,12 @@
+{
+  "agent": "codex",
+  "attempt_id": "1ed5acd78f1d9b9576a71014",
+  "configuration": "v8-bridge-recovery-20261201",
+  "dispatch_baseline": 46440839917,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "d862ada762deefe2c534d5a92e0ce549a315b4ec",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
