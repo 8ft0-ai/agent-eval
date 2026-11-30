@@ -373,7 +373,7 @@ Known output token subtotal across graded tasks: 570485 (coverage: 114/159 compl
 | a88d1552133d4b2ade3348bb | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220189446) |
 | a9f72c8a77eed810ba80b624 | codex | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46532560351) |
 | ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
-| acc250a0bdbd541f5c6d861f | codex | ultra | refactor.backwards_compatible_api_001 | 1 | dispatch_intent | — | — | — | — | — |
+| acc250a0bdbd541f5c6d861f | codex | ultra | refactor.backwards_compatible_api_001 | 1 | running | — | — | — | — | — |
 | ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | — | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
 | adf4370ed0c3205d093bdec0 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219418140) |
 | ae615e251c3b234588f87d81 | claude | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46422478348) |
