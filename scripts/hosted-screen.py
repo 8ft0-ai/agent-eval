@@ -718,7 +718,9 @@ def main():
         categories = []
         if any(s in TRANSIENT_STATUSES for s in statuses):
             categories.append("upstream_transient")
-        if any(s is None for s in statuses):
+        if any(s is None for s in statuses) or record.get("transport_failure_types"):
+            # A 200 response can still fail while its body is forwarded to the
+            # bridge; do not misclassify that transport failure as recovered.
             categories.append("upstream_transport")
         if record.get("termination_reason") == "request_budget_exhausted":
             categories.append("local_budget_exhausted")
