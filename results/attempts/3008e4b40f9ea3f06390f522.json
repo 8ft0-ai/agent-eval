@@ -1,0 +1,12 @@
+{
+  "agent": "cline",
+  "attempt_id": "3008e4b40f9ea3f06390f522",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46370576343,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "recovery.stale_handover_001"
+}
