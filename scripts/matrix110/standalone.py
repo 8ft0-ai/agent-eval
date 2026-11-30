@@ -76,6 +76,64 @@ def queue(agents, models, tasks, repeats, sha, configuration="default"):
         yield ident, config
 
 
+
+# Freeze the original 77 first-pass combinations. Their historical outcomes
+# remain immutable; v9 evaluates only the remaining 363 distinct grid slots.
+V7_COMPLETED_MANIFEST = ROOT / "scripts/matrix110/v7_completed_77.json"
+V7_COMPLETED_REVISION = "34553b200c0172cf5e35de844558d296967a635a"
+V7_COMPLETED_CONFIGURATION = "full-440-v7-route-qualified-20261130"
+V9_REMAINING_CONFIGURATION = "full-440-v9-remaining-20261201"
+
+
+def combination_key(record):
+    return (record["model"], record["agent"], record["task"], record["repetition"])
+
+
+def verified_v7_completed_keys():
+    """Fail closed unless all 77 immutable v7 receipts match the frozen manifest."""
+    manifest = json.loads(V7_COMPLETED_MANIFEST.read_text())
+    if (manifest.get("schema_version") != "v7_completed_77_v1"
+            or manifest.get("runner_revision") != V7_COMPLETED_REVISION
+            or manifest.get("configuration") != V7_COMPLETED_CONFIGURATION
+            or manifest.get("protocol") != PROTOCOL):
+        raise RuntimeError("Frozen v7 completion manifest identity mismatch")
+    items = manifest.get("completed")
+    if not isinstance(items, list) or len(items) != 77:
+        raise RuntimeError("Frozen v7 completion count mismatch")
+    keys = set()
+    statuses = {}
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {
+                "attempt_id", "model", "agent", "task", "repetition", "status"}:
+            raise RuntimeError("Invalid v7 completion manifest entry")
+        if (item["model"] not in MODELS or item["agent"] not in AGENTS
+                or item["task"] not in TASKS or type(item["repetition"]) is not int
+                or item["repetition"] != 1 or item["status"] not in TERMINAL):
+            raise RuntimeError("Invalid v7 completed combination")
+        key = combination_key(item)
+        if key in keys:
+            raise RuntimeError("Duplicate v7 completed combination")
+        keys.add(key)
+        ident, expected = next(queue(
+            [item["agent"]], [item["model"]], [item["task"]], 1,
+            V7_COMPLETED_REVISION, V7_COMPLETED_CONFIGURATION))
+        if ident != item["attempt_id"]:
+            raise RuntimeError("v7 manifest attempt ID mismatch")
+        receipt = ROOT / "results/attempts" / (ident + ".json")
+        if not receipt.is_file():
+            raise RuntimeError("Frozen v7 receipt missing")
+        current = json.loads(receipt.read_text())
+        if (current.get("attempt_id") != ident
+                or current.get("status") != item["status"]
+                or any(current.get(k) != v for k, v in expected.items())):
+            raise RuntimeError("Frozen v7 receipt changed")
+        statuses[item["status"]] = statuses.get(item["status"], 0) + 1
+    if statuses != {"graded": 73, "ungradeable": 3, "provider_blocked": 1}:
+        raise RuntimeError("Frozen v7 outcomes changed")
+    if {key[0] for key in keys} != set(MODELS):
+        raise RuntimeError("Historical route census incomplete")
+    return keys
+
 def runs(repository):
     return gh("run", "list", "-R", repository, "--workflow", WORKFLOW, "--limit", "100",
               "--json", "databaseId,event,headSha,status,conclusion", json_result=True)
@@ -572,6 +630,8 @@ def main():
     p.add_argument("--publish", action="store_true", help="Git commit/push each receipt to current main")
     p.add_argument("--configuration", default="default", help="Version of agent/model/environment configuration")
     p.add_argument("--auto-continue", action="store_true", help="Dispatch the next bounded master run automatically")
+    p.add_argument("--exclude-v7-completed", action="store_true",
+                   help="For pinned v9 continuation only, exclude exactly 77 verified v7 first-pass cells")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -585,11 +645,27 @@ def main():
     agents = selected(args.agents, AGENTS, "agents")
     models = selected(args.models, MODELS, "models")
     tasks = selected(args.tasks, TASKS, "tasks")
+    excluded = set()
+    if args.exclude_v7_completed:
+        # Restrict this opt-in to the complete first-pass v9 grid; never
+        # accept a partial selector or a mutable/historical runner.
+        if (REF != "standalone-public-v9"
+                or args.configuration != V9_REMAINING_CONFIGURATION
+                or args.repeats != 1
+                or set(agents) != set(AGENTS)
+                or set(models) != set(MODELS)
+                or set(tasks) != set(TASKS)):
+            p.error("v7 exclusion requires the complete pinned v9 first-pass grid")
+        excluded = verified_v7_completed_keys()
+        print(f"Frozen v7 exclusions verified: {len(excluded)}; eligible v9 first-pass cells: "
+              f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}", flush=True)
     repository = "dry-run/local" if args.dry_run else repo()
     sha = "0" * 40 if args.dry_run else revision(repository)
     done = 0
     blocked = False
     for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
+        if combination_key(config) in excluded:
+            continue
         path = ROOT / "results/attempts" / f"{ident}.json"
         if path.exists():
             record = json.loads(path.read_text())
@@ -621,6 +697,8 @@ def main():
     if args.auto_continue and done > 0 and not blocked:
         remaining = 0
         for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
+            if combination_key(config) in excluded:
+                continue
             path = ROOT / "results/attempts" / (ident + ".json")
             if not path.exists() or json.loads(path.read_text()).get("status") not in TERMINAL:
                 remaining += 1

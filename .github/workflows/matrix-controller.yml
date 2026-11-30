@@ -83,8 +83,22 @@ jobs:
             current="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v7' | awk '{print $1}')"
             test "$current" = "$expected" || { echo "HOLD: frozen v7 runner tag missing or moved"; exit 1; }
             export AGENT_EVAL_RUNNER_REF=standalone-public-v7
+          elif [[ "$CONFIGURATION" == "full-440-v9-remaining-20261201" ]]; then
+            # Never fall back to v4 or mix earlier completed v7 cells into v9.
+            for entry in \
+              standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+              standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+              standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b; do
+              tag="${entry%%:*}"; expected="${entry#*:}"
+              current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+              test "$current" = "$expected" || { echo "HOLD: $tag tag missing or moved"; exit 1; }
+            done
+            export AGENT_EVAL_RUNNER_REF=standalone-public-v9
           fi
           flags=()
+          if [[ "$CONFIGURATION" == "full-440-v9-remaining-20261201" ]]; then
+            flags+=(--exclude-v7-completed)
+          fi
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
           python3 scripts/matrix110/standalone.py \
             --agents "$SELECTED_AGENTS" --models "$SELECTED_MODELS" \

@@ -1,0 +1,624 @@
+{
+  "schema_version": "v7_completed_77_v1",
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "protocol": "public_visible_v1",
+  "completed": [
+    {
+      "attempt_id": "108e82edd8b6ff9789478580",
+      "agent": "opencode",
+      "model": "bolt",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "beddfd7a61084f60d5d7360e",
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8635e05b65261fd17dd905b2",
+      "agent": "opencode",
+      "model": "minimax",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "096d3599453fc2dbee135ee4",
+      "agent": "opencode",
+      "model": "super",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "32ca6b2f97541a34a0c00c20",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "93be37d3c83257ba87ffbf0d",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "46e658e639a9053d5d5b69ea",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "c55e5d747f9ad5c90a423fa0",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "ungradeable"
+    },
+    {
+      "attempt_id": "ae615e251c3b234588f87d81",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8e583299cc2aeacb73ef07a2",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "541a0e6189a49fc8068fdb1a",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "71591133ee3259fa53373c64",
+      "agent": "claude",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "78e5839dc4346307c5743df7",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "24e3ce1daf4aec80fe260107",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "39621a5ec5985e6e7e51c937",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "3008e4b40f9ea3f06390f522",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "19c2d436b732b9d8fb618119",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "df114ebeabbadfeb2a8a905a",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "130b848ac4e116a641589e8d",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "d362e61d05682393cfe865e7",
+      "agent": "cline",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "48aecac108aa4fe8b11962f0",
+      "agent": "codex",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "provider_blocked"
+    },
+    {
+      "attempt_id": "90f96f0069776783939e12f9",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "c43aa8d2409d8f0a6f5dd7fa",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "982ccdbb310c0c15e908207a",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "6022963a88081f47f7ae53cc",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8c9dc47629bfada86c51ff65",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "179dc71940ad0a9ed7bc52e9",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "24fd23f4eda5ea40bbc5f8d1",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "e058debc1649fa927c76c292",
+      "agent": "continue",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "3a671bbc7520c411d7f28b5e",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "7cd7ff1bf10bab26252e7ade",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "e4c2113297a7d2e4741f5554",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8a8589196c4ce31c396e7cac",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "a6e3804fa5ec7b06e3c922f0",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "200d95ffef6cd80c8b546696",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "4e03a1870d61c78e46242def",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "3f28342b2a9491c145503eb1",
+      "agent": "copilot",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "17c8b4d127f470d95fce48ef",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "09f03e8babb53faa8119b9c3",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "73405d4298ba0d1568510ae7",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "a506690489901d69b71731da",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "ungradeable"
+    },
+    {
+      "attempt_id": "147c4b72e62f699c3775aca6",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "74adc5d21f48fb5934532ae3",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "d7704fb39d29b37585c5fd7b",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8cdb228c82f23f3040844542",
+      "agent": "goose",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "f210dcab0e73a6dd723df321",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "62d069de175c175cd6329927",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "66363637d69cd9365ff37f87",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "0f9cef3c4d96dd8420751d51",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "4f96d9a19463d085dcdfc199",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "ccea403b4c1e62683bd2036f",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "0c315e632033eaca307232d2",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "7736b1052701122862bed4ae",
+      "agent": "mini",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "0b642aa43b5d401893ac524d",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "41deb23e808ea6bbf6c8b04e",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "e9bc256a813ae49f4e34ceb1",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "40a7653f5644a664ff9626e3",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "b2e418d186d7d0385988bf91",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "2a0b9454c30765b302672ab0",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "bc2ebc717d1795d8b6a11e28",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "0c83e61836ad4d9ceb530a79",
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "c9332ad05e0ef757e620d516",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "5d386de8d1c86cb72731b777",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "41798e8d8503fd5505922a93",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "f4598fdfd4969c6dea49839f",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "ungradeable"
+    },
+    {
+      "attempt_id": "85010d456bfd2f9e9d06d804",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "8947fcb19bea9228bf6acd17",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "83fbf221d4625df5ee244674",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "36cba66089cf9e49f7fae5f5",
+      "agent": "pi",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "303573d6a336b8f81c3f618a",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "diagnostics.ci_failure_investigation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "970d5ff9b18921a820156c8b",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "feature.minimal_report_format_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "ce8c9406982fd812bab38f15",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "performance.incremental_regression_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "cf9e914f0a3175372f21ad0d",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "recovery.stale_handover_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "b4618b0f7d03413a2d1826c5",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "refactor.backwards_compatible_api_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "ff5cf41ad34a9748b8acd04c",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "review.unsigned_observer_token_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "6c8bbfaf21302b6d05af10fd",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "root_cause.relay_request_correlation_001",
+      "repetition": 1,
+      "status": "graded"
+    },
+    {
+      "attempt_id": "4eb1d7b8573df2627c0c385f",
+      "agent": "qwen",
+      "model": "ultra",
+      "task": "security.auth_boundary_repair_001",
+      "repetition": 1,
+      "status": "graded"
+    }
+  ]
+}
