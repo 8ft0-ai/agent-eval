@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "attempt_id": "32ca6b2f97541a34a0c00c20",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46420960174,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "diagnostics.ci_failure_investigation_001"
+}
