@@ -546,14 +546,16 @@ def evaluate(repository, ident, record, sha, path, publish=False):
 
 def provider_hold_reason(record):
     """Distinguish a failed bridge transport from unrecovered provider 429s."""
-    if record.get("status") == "graded":
-        return None
     categories = record.get("failure_categories") or []
     statuses = record.get("provider_statuses") or []
+    # A later grade may be valid evidence, but cannot override an upstream
+    # transport failure from the same attempt. Keep the original grade receipt.
     if "upstream_transport" in categories:
         return ("upstream_transport_after_provider_retries"
                 if any(s in (429, 503) for s in statuses)
                 else "upstream_transport_failure")
+    if record.get("status") == "graded":
+        return None
     if sum(s in (429, 503) for s in statuses) >= 3:
         return "upstream_429_or_503_circuit_breaker"
     return None
