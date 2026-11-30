@@ -250,6 +250,27 @@ class StandaloneMatrixTests(TestCase):
         self.assertNotIn("NVIDIA_API_KEY", workflow)
         self.assertNotIn("matrix110/standalone.py", workflow)
 
+    def test_v9_one_shot_recovery_is_pinned_and_refuses_replay(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/v9-codex-ultra-one-cell.yml").read_text()
+        self.assertIn("paths:", workflow)
+        self.assertIn(".github/workflows/v9-codex-ultra-one-cell.yml", workflow)
+        self.assertIn("if: github.run_attempt == 1", workflow)
+        self.assertIn("group: standalone-master", workflow)
+        self.assertIn("standalone-public-v7", workflow)
+        self.assertIn("standalone-public-v8", workflow)
+        self.assertIn("standalone-public-v9", workflow)
+        self.assertIn("fcfe616f129650984fff1a6abaee3569476a039b", workflow)
+        self.assertIn("HOLD: v9 result already exists; never repeat automatically", workflow)
+        self.assertIn("--agents codex", workflow)
+        self.assertIn("--models ultra", workflow)
+        self.assertIn("--tasks root_cause.relay_request_correlation_001", workflow)
+        self.assertIn("--repeats 1", workflow)
+        self.assertIn("--max-cells 1", workflow)
+        self.assertIn("--configuration v9-upstream-recovery-20261201", workflow)
+        self.assertNotIn("--auto-continue", workflow)
+        self.assertIn("HOLD: recovery did not produce a grade", workflow)
+        self.assertIn("HOLD: v9 provenance mismatch", workflow)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
