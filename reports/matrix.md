@@ -282,7 +282,7 @@ Known output token subtotal across graded tasks: 465786 (coverage: 93/124 comple
 | 7a7a6eb61f641506ad515103 | opencode | lightning | refactor.backwards_compatible_api_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222296802) |
 | 7b0bd5f2f0dc035c77945949 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46208751657) |
 | 7bd0a7a16c8fc427c68bad61 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209636163) |
-| 7cd7ff1bf10bab26252e7ade | copilot | ultra | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 7cd7ff1bf10bab26252e7ade | copilot | ultra | feature.minimal_report_format_001 | 1 | running | — | — | — | — | — |
 | 7cd933dd9428ef56c6a4108a | cline | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46253333147) |
 | 80d7007e68ff08042b4958db | opencode | super | feature.minimal_report_format_001 | 1 | model_identity_unverified | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46350452992) |
 | 83fbf221d4625df5ee244674 | pi | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46410336204) |
