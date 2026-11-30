@@ -1,0 +1,12 @@
+{
+  "agent": "codex",
+  "attempt_id": "acc250a0bdbd541f5c6d861f",
+  "configuration": "full-440-v9-remaining-20261201",
+  "dispatch_baseline": 46535807867,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
