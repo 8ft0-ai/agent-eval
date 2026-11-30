@@ -168,6 +168,16 @@ class StandaloneMatrixTests(TestCase):
             "failure_categories": ["agent_nonzero_exit"],
         }), None)
 
+    def test_v8_freeze_is_non_inference_and_preserves_v7_tag(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/freeze-v8-bridge-runner.yml").read_text()
+        self.assertIn("group: standalone-master", workflow)
+        self.assertIn("refs/tags/$tag", workflow)
+        self.assertIn("HOLD: v7 tag moved", workflow)
+        self.assertIn("34553b200c0172cf5e35de844558d296967a635a", workflow)
+        self.assertIn("standalone-public-v8", workflow)
+        self.assertIn('test "$current" = "$GITHUB_SHA"', workflow)
+        self.assertNotIn("gh workflow run", workflow)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
