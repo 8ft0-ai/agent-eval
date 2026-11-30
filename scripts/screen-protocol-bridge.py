@@ -9,16 +9,25 @@ sys.path.insert(0, "/cli")
 import nvidia_build_bridge
 
 
-# A valid Ultra request can take two 120s provider-directed cooldowns plus
-# three 35s upstream HTTP windows. Bound this hop above 345s, but well below
-# the scored agent's 900s process circuit breaker. No additional retries.
+# Default bridge limit remains unchanged. For scored Ultra, the relay can
+# legitimately spend 2*120s on server-directed 429 cooldowns plus 3*90s on
+# upstream socket windows (510s); allow 90s margin under the 900s agent cap.
+# BENCHMARK_MODEL is the fixed internal route supplied by the benchmark runner.
 RELAY_RESPONSE_TIMEOUT_SECONDS = 420
+ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS = 600
+ULTRA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+
+
+def bridge_response_timeout(model):
+    return (ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS
+            if model == ULTRA_MODEL else RELAY_RESPONSE_TIMEOUT_SECONDS)
 
 
 def chat(_endpoint, body):
     # This namespace can reach only the trial's existing loopback relay.
-    connection = http.client.HTTPConnection("127.0.0.1", 8017,
-                                            timeout=RELAY_RESPONSE_TIMEOUT_SECONDS)
+    connection = http.client.HTTPConnection(
+        "127.0.0.1", 8017,
+        timeout=bridge_response_timeout(os.environ.get("BENCHMARK_MODEL")))
     try:
         connection.request("POST", "/v1/chat/completions", body,
                            {"Content-Type": "application/json"})

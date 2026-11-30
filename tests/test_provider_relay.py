@@ -124,6 +124,87 @@ class RelayTests(TestCase):
         self.assertEqual(handler.server.local_budget_rejections, 1)
         handler.send_error.assert_called_once_with(429)
 
+    def test_v9_upstream_socket_policy_scoped_to_scored_ultra_only(self):
+        self.assertEqual(module.UPSTREAM_SOCKET_TIMEOUT_SECONDS, 35)
+        self.assertEqual(module.ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS, 90)
+        for phase, profile, expected in (
+            ("score", "ultra", 90),
+            ("score", "lightning", 35),
+            ("score", "super", 35),
+            ("diagnostic", "ultra", 35),
+            ("probe", "ultra", 35),
+        ):
+            with self.subTest(phase=phase, profile=profile):
+                with mock.patch.dict(os.environ, {
+                    "SCREEN_PHASE": phase, "PILOT_MODEL_PROFILE": profile
+                }):
+                    policy = runpy.run_path(str(SCRIPT))
+                self.assertEqual(policy["upstream_socket_timeout"](policy["ULTRA_PACED"]),
+                                 expected)
+                self.assertEqual(policy["SCORED_CIRCUIT_BREAKER_SECONDS"], 900)
+                self.assertEqual(policy["SCORED_CIRCUIT_BREAKER_REQUESTS"], 128)
+
+    def test_synthetic_40s_header_inactivity_succeeds_only_in_scored_ultra(self):
+        seen = []
+        class SlowHeaders:
+            def __init__(self, _host, timeout):
+                seen.append(timeout)
+                self.timeout = timeout
+            def request(self, *_args, **_kwargs):
+                pass
+            def getresponse(self):
+                # No real waiting: mimic the socket's read-deadline behaviour
+                # for 40s with no response headers.
+                if self.timeout <= 40:
+                    raise TimeoutError("simulated_40s_header_inactivity")
+                return FakeResponse(200)
+            def close(self):
+                pass
+
+        for paced, expected_status, error in (
+            (False, None, "timeout"), (True, 200, None)
+        ):
+            handler, _, _ = self.handler([])
+            handler.server.ultra_paced = paced
+            with mock.patch.object(module.http.client, "HTTPSConnection", SlowHeaders):
+                handler.do_POST()
+            self.assertEqual(handler.server.statuses, [expected_status])
+            self.assertEqual(handler.server.telemetry_events[0]["error"], error)
+            self.assertEqual(handler.server.transient_retries, 0)
+            self.assertEqual(handler.server.retry_wait_seconds, [])
+            self.assertFalse(handler.server.budget_exhausted.is_set())
+            if paced:
+                self.assertEqual(handler.server.transport_error_types, [])
+                handler.send_response.assert_called_once_with(200)
+            else:
+                self.assertEqual(handler.server.transport_error_types, ["TimeoutError"])
+                handler.send_response.assert_not_called()
+        self.assertEqual(seen, [35, 90])
+
+    def test_v9_real_90s_upstream_timeout_fails_closed_without_retry(self):
+        handler, _, _ = self.handler([])
+        handler.server.ultra_paced = True
+        timeouts = []
+        class TimedOut:
+            def __init__(self, _host, timeout):
+                timeouts.append(timeout)
+            def request(self, *_args, **_kwargs):
+                pass
+            def getresponse(self):
+                raise TimeoutError("synthetic_90s_upstream_read_timeout")
+            def close(self):
+                pass
+        with mock.patch.object(module.http.client, "HTTPSConnection", TimedOut):
+            handler.do_POST()
+        self.assertEqual(timeouts, [90])
+        self.assertEqual(handler.server.statuses, [None])
+        self.assertEqual(handler.server.transport_error_types, ["TimeoutError"])
+        self.assertEqual(handler.server.telemetry_events[0]["error"], "timeout")
+        self.assertEqual(handler.server.transient_retries, 0)
+        handler.send_response.assert_not_called()
+        self.assertTrue(handler.close_connection)
+        self.assertFalse(handler.server.budget_exhausted.is_set())
+
     def test_ultra_cooldown_is_bounded_and_recorded(self):
         handler, connection, _queue = self.handler([
             FakeResponse(429), FakeResponse(429, "45"), FakeResponse(200)])

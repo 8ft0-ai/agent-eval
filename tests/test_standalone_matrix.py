@@ -211,6 +211,45 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn('assert record.get("status") == "graded"', workflow)
         self.assertIn("HOLD: recovery did not produce a grade", workflow)
 
+    def test_v9_runner_identity_is_distinct_and_super_alias_remains_narrow(self):
+        with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "standalone-public-v9"}):
+            v9 = runpy.run_path(str(SOURCE))
+        self.assertEqual(v9["REF"], "standalone-public-v9")
+        task = matrix.TASKS[0]
+        old_id, _ = next(matrix.queue(
+            ["codex"], ["ultra"], [task], 1,
+            "d862ada762deefe2c534d5a92e0ce549a315b4ec",
+            "v8-bridge-recovery-20261201"))
+        new_id, _ = next(v9["queue"](
+            ["codex"], ["ultra"], [task], 1,
+            "f" * 40, "v9-upstream-recovery-20261201"))
+        self.assertNotEqual(old_id, new_id)
+        receipt = {
+            "requested_model": matrix.SUPER_REQUESTED,
+            "reported_models": [matrix.SUPER_SERVED_ALIAS],
+            "model_identity_policy": "provider_route_alias_v1",
+        }
+        self.assertEqual(v9["identity_qualification"](
+            "standalone-public-v9", "super", receipt),
+            "provider_route_alias_checkpoint_unverified")
+        self.assertEqual(v9["identity_qualification"](
+            "standalone-public-v9", "ultra", receipt),
+            "model_identity_unverified")
+
+    def test_v9_freeze_checks_v7_v8_tags_and_dispatches_no_inference(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/freeze-v9-upstream-runner.yml").read_text()
+        self.assertIn("group: standalone-master", workflow)
+        self.assertIn("standalone-public-v7", workflow)
+        self.assertIn("34553b200c0172cf5e35de844558d296967a635a", workflow)
+        self.assertIn("standalone-public-v8", workflow)
+        self.assertIn("d862ada762deefe2c534d5a92e0ce549a315b4ec", workflow)
+        self.assertIn("tag=standalone-public-v9", workflow)
+        self.assertIn('test "$current" = "$GITHUB_SHA"', workflow)
+        self.assertIn("HOLD: v9 tag frozen at different commit", workflow)
+        self.assertNotIn("gh workflow run", workflow)
+        self.assertNotIn("NVIDIA_API_KEY", workflow)
+        self.assertNotIn("matrix110/standalone.py", workflow)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
