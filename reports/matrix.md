@@ -389,4 +389,4 @@ Known output token subtotal across graded tasks: 536119 (coverage: 106/148 compl
 | fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
 | fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220436354) |
 | fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
-| ff5cf41ad34a9748b8acd04c | qwen | ultra | review.unsigned_observer_token_001 | 1 | dispatch_intent | — | — | — | — | — |
+| ff5cf41ad34a9748b8acd04c | qwen | ultra | review.unsigned_observer_token_001 | 1 | running | — | — | — | — | — |
