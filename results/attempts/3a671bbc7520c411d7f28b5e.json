@@ -1,0 +1,12 @@
+{
+  "agent": "copilot",
+  "attempt_id": "3a671bbc7520c411d7f28b5e",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46415739499,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "diagnostics.ci_failure_investigation_001"
+}
