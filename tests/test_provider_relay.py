@@ -235,6 +235,20 @@ class RelayTests(TestCase):
         self.assertIn("SCORED_CIRCUIT_BREAKER_SECONDS if task else 90", source)
         self.assertNotIn("600 if task else 90", source)
 
+    def test_v7_scored_receipts_declare_route_qualification_without_mutating_model(self):
+        source = SCRIPT.read_text()
+        self.assertIn('"model_identity_policy": "provider_route_alias_v1" if PHASE == "score"', source)
+        self.assertIn('SCORED_CIRCUIT_BREAKER_SECONDS = 900', source)
+        self.assertIn('SCORED_CIRCUIT_BREAKER_REQUESTS = 128', source)
+        self.assertIn('SCORED_CIRCUIT_BREAKER_STEPS = 128', source)
+        with mock.patch.dict(os.environ, {
+            "SCREEN_PHASE": "score", "PILOT_MODEL_PROFILE": "super"
+        }):
+            scope = runpy.run_path(str(SCRIPT))
+        self.assertEqual(scope["MODEL_PROFILES"]["super"]["NVIDIA"][2],
+                         "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(scope["SCORED_CIRCUIT_BREAKER_SECONDS"], 900)
+
     def test_historical_diagnostics_remain_outside_new_cohort(self):
         with mock.patch.dict(os.environ, {
             "SCREEN_PHASE": "diagnostic", "PILOT_MODEL_PROFILE": "ultra",
