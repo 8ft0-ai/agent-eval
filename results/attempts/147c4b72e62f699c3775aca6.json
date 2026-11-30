@@ -1,0 +1,12 @@
+{
+  "agent": "goose",
+  "attempt_id": "147c4b72e62f699c3775aca6",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46374378978,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
