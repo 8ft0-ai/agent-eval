@@ -52,6 +52,113 @@ class BridgeTimeoutTests(TestCase):
             {"Content-Type": "application/json"})
         connection.close.assert_called_once()
 
+    def test_429_429_200_survives_real_local_relay_and_reaches_bridge(self):
+        # Exercise real HTTP loopback forwarding into ProviderRequest. Only
+        # the HTTPS upstream is fake; no external networking or credentials.
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        relay = runpy.run_path(str(RUNNER), run_name="unit_test")
+        model = "nvidia/nemotron-3-ultra-550b-a55b"
+        payload = json.dumps({
+            "id": "synthetic", "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
+                         "finish_reason": "stop"}],
+        }).encode()
+        response_statuses = [429, 429, 200]
+        requests = []
+        sleeps = []
+
+        class FakeUpstreamResponse:
+            def __init__(self, status):
+                self.status = status
+
+            def getheader(self, key, default=None):
+                if key == "Content-Type":
+                    return "application/json"
+                return default
+
+            def read(self, _limit):
+                return payload
+
+        class FakeUpstreamConnection:
+            def __init__(self, host, timeout):
+                self.host, self.timeout = host, timeout
+
+            def request(self, method, endpoint, body, headers):
+                requests.append((method, endpoint, json.loads(body), headers))
+
+            def getresponse(self):
+                return FakeUpstreamResponse(response_statuses.pop(0))
+
+            def close(self):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), relay["ProviderRequest"])
+        server.host = "integrate.api.nvidia.com"
+        server.endpoint = "/v1/chat/completions"
+        server.key = "synthetic-test-only"
+        server.model = model
+        server.statuses = []
+        server.models = set()
+        server.usage = []
+        server.request_limit = 128
+        server.local_budget_rejections = 0
+        server.budget_exhausted = threading.Event()
+        server.transient_retries = 0
+        server.retry_wait_seconds = []
+        server.transport_error_types = []
+        server.logical_requests = 0
+        server.telemetry_events = []
+        server.run_id = "synthetic"
+        server.source_revision = "a" * 40
+        server.provider = "NVIDIA"
+        server.ultra_paced = True
+        server.request_spacing = 0.0
+        server.next_upstream_at = 0.0
+        server.observe = lambda body: relay["ProviderRelay"].observe(server, body)
+
+        real_http_connection = http.client.HTTPConnection
+
+        def connect_relocated(host, port, timeout):
+            self.assertEqual((host, port), ("127.0.0.1", 8017))
+            return real_http_connection(host, server.server_address[1],
+                                        timeout=timeout)
+
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with mock.patch.object(http.client, "HTTPSConnection", FakeUpstreamConnection):
+                with mock.patch.object(http.client, "HTTPConnection",
+                                       side_effect=connect_relocated):
+                    with mock.patch.object(relay["time"], "sleep",
+                                           side_effect=sleeps.append):
+                        forwarded = self.bridge()["chat"]("unused", json.dumps({
+                            "model": model, "messages": [{"role": "user", "content": "ping"}]
+                        }).encode())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+        self.assertEqual(forwarded, payload)
+        self.assertEqual(response_statuses, [])
+        self.assertEqual(len(requests), 3)
+        self.assertTrue(all(item[2]["model"] == model for item in requests))
+        self.assertEqual(sleeps, [30.0, 60.0])
+        self.assertEqual(server.statuses, [429, 429, 200])
+        self.assertEqual(server.logical_requests, 1)
+        self.assertEqual(server.transient_retries, 2)
+        self.assertEqual(server.retry_wait_seconds, [30.0, 60.0])
+        self.assertEqual([event["status"] for event in server.telemetry_events],
+                         [429, 429, 200])
+        self.assertEqual([event["error"] for event in server.telemetry_events],
+                         ["http", "http", None])
+        self.assertEqual(server.transport_error_types, [])
+        self.assertEqual(server.models, {model})
+        self.assertFalse(server.budget_exhausted.is_set())
+
     def test_genuine_unrecovered_provider_error_remains_failure(self):
         bridge = self.bridge()
         connection = mock.Mock()
