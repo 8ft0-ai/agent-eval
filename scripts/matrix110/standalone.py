@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -140,7 +140,7 @@ def identity_qualification(ref, model, receipt):
         return "model_identity_unverified"
     if served == [requested]:
         return "provider_response_exact"
-    if (ref in {"standalone-public-v7", "standalone-public-v8"}
+    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9"}
             and receipt.get("model_identity_policy") == IDENTITY_POLICY
             and model == "super"
             and requested == SUPER_REQUESTED
