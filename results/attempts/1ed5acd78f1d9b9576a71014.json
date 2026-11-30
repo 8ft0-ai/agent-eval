@@ -6,7 +6,8 @@
   "model": "ultra",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 46520869540,
   "runner_revision": "d862ada762deefe2c534d5a92e0ce549a315b4ec",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "root_cause.relay_request_correlation_001"
 }
