@@ -1,0 +1,68 @@
+name: Resume remaining 363 benchmark cells on frozen v9
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/resume-v9-remaining.yml
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+jobs:
+  start-serial-continuation:
+    # This merge-triggered bootstrap must not dispatch again on a rerun.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Verify historical tags and frozen 77-cell exclusion before inference
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          set -euo pipefail
+          tag_sha() { git ls-remote --tags --refs origin "refs/tags/$1" | awk '{print $1}'; }
+          for entry in \
+            standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+            standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+            standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b; do
+            tag="${entry%%:*}"; expected="${entry#*:}"
+            test "$(tag_sha "$tag")" = "$expected" || { echo "HOLD: $tag tag moved"; exit 1; }
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+          excluded = m.verified_v7_completed_keys()
+          assert len(excluded) == 77
+          assert 11 * 5 * 8 - len(excluded) == 363
+          assert not any(
+              json.loads(path.read_text()).get("configuration") == m.V9_REMAINING_CONFIGURATION
+              for path in Path("results/attempts").glob("*.json")
+          ), "HOLD: v9 continuation already started; do not duplicate"
+          print("PASS: exactly 363 remaining cells, historic 77 unchanged")
+          PY
+      - name: Configure trusted result publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Start first bounded batch and serial fail-stop continuation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            --models ultra,lightning,bolt,super,minimax \
+            --tasks root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            --repeats 1 \
+            --configuration full-440-v9-remaining-20261201 \
+            --exclude-v7-completed \
+            --max-cells 8 \
+            --publish --auto-continue
