@@ -1,0 +1,49 @@
+diff --git a/src/briefing/cli.py b/src/briefing/cli.py
+index 888771b..8eebdd3 100644
+--- a/src/briefing/cli.py
++++ b/src/briefing/cli.py
+@@ -3,14 +3,17 @@
+ import argparse
+ 
+ from .data import get_snapshot
+-from .formatting import render_text
++from .formatting import render_text, format_json
+ 
+ 
+ def run(argv=None):
+     parser = argparse.ArgumentParser()
+-    parser.add_argument("--format", choices=("text",), default="text")
++    parser.add_argument("--format", choices=("text", "json"), default="text")
+     args = parser.parse_args(argv)
+-    return render_text(get_snapshot())
++    if args.format == "text":
++        return render_text(get_snapshot())
++    elif args.format == "json":
++        return format_json(get_snapshot())
+ 
+ 
+ def main():
+diff --git a/src/briefing/formatting.py b/src/briefing/formatting.py
+index 40677e0..8c993b7 100644
+--- a/src/briefing/formatting.py
++++ b/src/briefing/formatting.py
+@@ -1,4 +1,18 @@
+-"""Human-oriented local formatting."""
++import json
++from operator import itemgetter
++
++def format_json(rows):
++    sorted_rows = sorted(rows, key=itemgetter("service"))
++    
++    services_array = []
++    for row in sorted_rows:
++        services_array.append({
++            "service": row["service"],
++            "status": row["status"],
++            "latency_ms": row["latency_ms"]
++        })
++        
++    return json.dumps({"schema_version": 1, "services": services_array})
+ 
+ 
+ def render_text(rows):
