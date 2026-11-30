@@ -1,7 +1,11 @@
 """Offline, network-free coverage and recovery tests for the public controller."""
 import importlib.util
+import json
 import os
 import runpy
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from unittest import TestCase, mock
 
@@ -270,6 +274,92 @@ class StandaloneMatrixTests(TestCase):
         self.assertNotIn("--auto-continue", workflow)
         self.assertIn("HOLD: recovery did not produce a grade", workflow)
         self.assertIn("HOLD: v9 provenance mismatch", workflow)
+
+    def test_v7_completion_manifest_reconciles_77_historical_receipts(self):
+        excluded = matrix.verified_v7_completed_keys()
+        self.assertEqual(len(excluded), 77)
+        self.assertIn(("ultra", "codex", matrix.TASKS[0], 1), excluded)
+        self.assertEqual({key[0] for key in excluded}, set(matrix.MODELS))
+        manifest = json.loads(matrix.V7_COMPLETED_MANIFEST.read_text())
+        self.assertEqual(manifest["runner_revision"], matrix.V7_COMPLETED_REVISION)
+        self.assertEqual(manifest["configuration"], matrix.V7_COMPLETED_CONFIGURATION)
+        self.assertEqual(
+            {status: sum(x["status"] == status for x in manifest["completed"])
+             for status in ("graded", "ungradeable", "provider_blocked")},
+            {"graded": 73, "ungradeable": 3, "provider_blocked": 1})
+
+    def test_v9_remaining_selection_contains_exactly_363_unique_slots(self):
+        excluded = matrix.verified_v7_completed_keys()
+        all_cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1,
+                                      "fcfe616f129650984fff1a6abaee3569476a039b",
+                                      matrix.V9_REMAINING_CONFIGURATION))
+        self.assertEqual(len(all_cells), 440)
+        remaining = [(ident, config) for ident, config in all_cells
+                     if matrix.combination_key(config) not in excluded]
+        self.assertEqual(len(remaining), 363)
+        self.assertEqual(len({ident for ident, _ in remaining}), 363)
+        self.assertEqual(len({matrix.combination_key(c) for _, c in remaining}), 363)
+        self.assertTrue(all(c["runner_revision"] == "fcfe616f129650984fff1a6abaee3569476a039b"
+                            for _, c in remaining))
+        self.assertNotIn(("ultra", "codex", matrix.TASKS[0], 1),
+                         {matrix.combination_key(c) for _, c in remaining})
+
+    def test_v7_completion_manifest_tampering_fails_closed(self):
+        manifest = json.loads(matrix.V7_COMPLETED_MANIFEST.read_text())
+        with tempfile.TemporaryDirectory() as root:
+            location = Path(root) / "v7.json"
+            manifest["completed"][0]["status"] = "provider_blocked"
+            location.write_text(json.dumps(manifest))
+            with mock.patch.object(matrix, "V7_COMPLETED_MANIFEST", location):
+                with self.assertRaisesRegex(RuntimeError, "Frozen v7 receipt changed"):
+                    matrix.verified_v7_completed_keys()
+            manifest["completed"].pop()
+            location.write_text(json.dumps(manifest))
+            with mock.patch.object(matrix, "V7_COMPLETED_MANIFEST", location):
+                with self.assertRaisesRegex(RuntimeError, "completion count mismatch"):
+                    matrix.verified_v7_completed_keys()
+
+    def test_resume_cli_requires_complete_v9_selection_before_dispatch(self):
+        env = {**os.environ, "AGENT_EVAL_RUNNER_REF": "standalone-public-v9"}
+        base = [sys.executable, str(SOURCE), "--dry-run",
+                "--configuration", matrix.V9_REMAINING_CONFIGURATION,
+                "--exclude-v7-completed", "--max-cells", "1",
+                "--agents", ",".join(matrix.AGENTS),
+                "--models", ",".join(matrix.MODELS),
+                "--tasks", ",".join(matrix.TASKS), "--repeats", "1"]
+        complete = subprocess.run(base, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(complete.returncode, 0, complete.stderr)
+        self.assertIn("Frozen v7 exclusions verified: 77", complete.stdout)
+        self.assertIn("eligible v9 first-pass cells: 363", complete.stdout)
+        invalid = base.copy()
+        invalid[invalid.index("--models") + 1] = "ultra"
+        refused = subprocess.run(invalid, env=env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("v7 exclusion requires the complete pinned v9 first-pass grid", refused.stderr)
+        env["AGENT_EVAL_RUNNER_REF"] = "standalone-public-v7"
+        wrong_runner = subprocess.run(base, env=env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(wrong_runner.returncode, 0)
+
+    def test_v9_continuation_launcher_and_dispatch_remain_serial_and_pinned(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/resume-v9-remaining.yml").read_text()
+        controller = (SOURCE.parents[2] / ".github/workflows/matrix-controller.yml").read_text()
+        for contents in (workflow, controller):
+            self.assertIn("full-440-v9-remaining-20261201", contents)
+            self.assertIn("34553b200c0172cf5e35de844558d296967a635a", contents)
+            self.assertIn("d862ada762deefe2c534d5a92e0ce549a315b4ec", contents)
+            self.assertIn("fcfe616f129650984fff1a6abaee3569476a039b", contents)
+            self.assertIn("standalone-public-v9", contents)
+            self.assertIn("--exclude-v7-completed", contents)
+            self.assertIn("group: standalone-master", contents)
+            self.assertIn("cancel-in-progress: false", contents)
+        self.assertIn("if: github.run_attempt == 1", workflow)
+        self.assertIn("--max-cells 8", workflow)
+        self.assertIn("--publish --auto-continue", workflow)
+        self.assertIn("HOLD: v9 continuation already started; do not duplicate", workflow)
+        self.assertIn("AGENT_EVAL_RUNNER_REF=standalone-public-v9", controller)
+        self.assertIn("flags+=(--exclude-v7-completed)", controller)
+        self.assertIn("if [ \"$AUTO_CONTINUE\" = \"true\" ]; then flags+=(--auto-continue); fi", controller)
+        self.assertIn("if combination_key(config) in excluded:", SOURCE.read_text())
 
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
