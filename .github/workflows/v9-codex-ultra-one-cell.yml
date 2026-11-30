@@ -1,0 +1,109 @@
+name: One bounded v9 Codex Ultra recovery
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/v9-codex-ultra-one-cell.yml
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  one-cell-recovery:
+    # Never re-dispatch on a GitHub Actions rerun of this one-shot workflow.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Verify immutable runners before any inference
+        run: |
+          set -euo pipefail
+          tag_sha() { git ls-remote --tags --refs origin "refs/tags/$1" | awk '{print $1}'; }
+          test "$(tag_sha standalone-public-v7)" = "34553b200c0172cf5e35de844558d296967a635a" || { echo "HOLD: v7 historical tag changed"; exit 1; }
+          test "$(tag_sha standalone-public-v8)" = "d862ada762deefe2c534d5a92e0ce549a315b4ec" || { echo "HOLD: v8 historical tag changed"; exit 1; }
+          test "$(tag_sha standalone-public-v9)" = "fcfe616f129650984fff1a6abaee3569476a039b" || { echo "HOLD: v9 recovery tag missing or moved"; exit 1; }
+          echo "v9 runner pinned; no v7 evidence altered"
+      - name: Configure trusted result publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Refuse duplicate durable candidate
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+          attempt_id, _ = next(m.queue(
+              ["codex"], ["ultra"], ["root_cause.relay_request_correlation_001"],
+              1, "fcfe616f129650984fff1a6abaee3569476a039b",
+              "v9-upstream-recovery-20261201"
+          ))
+          assert not (Path("results/attempts") / (attempt_id + ".json")).exists(), (
+              "HOLD: v9 result already exists; never repeat automatically"
+          )
+          print("v9 bounded attempt:", attempt_id)
+          PY
+      - name: Exactly one Codex Ultra recovery candidate; never auto-continue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents codex \
+            --models ultra \
+            --tasks root_cause.relay_request_correlation_001 \
+            --repeats 1 \
+            --configuration v9-upstream-recovery-20261201 \
+            --max-cells 1 \
+            --publish
+      - name: Verify durable single-cell outcome and evidence
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+
+          runner_sha = "fcfe616f129650984fff1a6abaee3569476a039b"
+          config_name = "v9-upstream-recovery-20261201"
+          ident, config = next(m.queue(
+              ["codex"], ["ultra"], ["root_cause.relay_request_correlation_001"],
+              1, runner_sha, config_name,
+          ))
+          path = Path("results/attempts") / f"{ident}.json"
+          assert path.is_file(), "HOLD: missing v9 recovery receipt"
+          record = json.loads(path.read_text())
+          assert record.get("attempt_id") == ident, "HOLD: attempt identity mismatch"
+          assert all(record.get(k) == v for k, v in config.items()), "HOLD: v9 provenance mismatch"
+          assert record.get("requested_model") == "nvidia/nemotron-3-ultra-550b-a55b", "HOLD: wrong route"
+          assert record.get("reported_models") == ["nvidia/nemotron-3-ultra-550b-a55b"], "HOLD: served model unverified"
+          assert record.get("model_identity_qualification") == "provider_response_exact", "HOLD: route identity unverified"
+          assert record.get("telemetry_schema_version") == "agent_eval_v2", "HOLD: telemetry not verified"
+          assert re.fullmatch(r"[0-9a-f]{64}", record.get("telemetry_sha256") or ""), "HOLD: missing telemetry digest"
+          print("v9 single-cell result:", ident, record.get("status"),
+                "agent_exit:", record.get("agent_exit"),
+                "transport:", record.get("failure_categories"),
+                "provider_attempts:", record.get("requests"))
+          assert record.get("status") == "graded", "HOLD: recovery did not produce a grade"
+          assert record.get("clean_exit") is True and record.get("agent_exit") == 0, "HOLD: unclean agent execution"
+          assert record.get("termination_reason") is None, "HOLD: execution terminated"
+          grade = record.get("grade") or {}
+          assert grade.get("status") == "graded" and grade.get("protocol") == "public_visible_v1", "HOLD: invalid grade"
+          assert re.fullmatch(r"[0-9a-f]{64}", record.get("grade_sha256") or ""), "HOLD: missing grade digest"
+          assert re.fullmatch(r"[0-9a-f]{64}", record.get("patch_sha256") or ""), "HOLD: missing patch digest"
+          assert grade.get("source_patch_sha256") == record["patch_sha256"], "HOLD: mismatched grade patch"
+          print("PASS: recovered v9 candidate with durable grade and validated provenance")
+          PY
