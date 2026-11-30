@@ -171,6 +171,30 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn("d62bf8161aa269e217dc57595218c1ba8afd0e28", controller)
         self.assertNotIn("AGENT_EVAL_RUNNER_REF=standalone-public-v5", controller)
 
+    def test_v7_qualified_route_preflight_is_serial_exact_and_no_retries(self):
+        root = SOURCE.parents[2] / ".github/workflows"
+        launcher = (root / "full-440-v7-route-resume.yml").read_text()
+        controller = (root / "matrix-controller.yml").read_text()
+        self.assertIn("standalone-public-v7", launcher)
+        self.assertIn("34553b200c0172cf5e35de844558d296967a635a", launcher)
+        self.assertIn("group: standalone-master", launcher)
+        self.assertIn("--models bolt,super,minimax,lightning,ultra", launcher)
+        self.assertIn("--max-cells 5", launcher)
+        self.assertIn("full-440-v7-route-qualified-20261130", launcher)
+        self.assertIn('"provider_route_alias_checkpoint_unverified"', launcher)
+        self.assertIn('"model_identity_qualification") == qualification', launcher)
+        self.assertIn('record.get("reported_models") == [served]', launcher)
+        self.assertIn("sha_ok(record.get(\"patch_sha256\"))", launcher)
+        self.assertIn("-f max_cells=8", launcher)
+        self.assertIn("-f auto_continue=true", launcher)
+        self.assertEqual(launcher.count("gh workflow run matrix-controller.yml"), 1)
+        self.assertIn('AGENT_EVAL_RUNNER_REF: standalone-public-v7', launcher)
+        self.assertIn("full-440-v7-route-qualified-20261130", controller)
+        self.assertIn("AGENT_EVAL_RUNNER_REF=standalone-public-v7", controller)
+        self.assertIn("HOLD: frozen v7 runner tag missing or moved", controller)
+        self.assertIn("34553b200c0172cf5e35de844558d296967a635a", controller)
+        self.assertIn("AGENT_EVAL_RUNNER_REF=standalone-public-v6", controller)
+
     def test_full_matrix_and_repeats(self):
         cells = list(matrix.queue(matrix.AGENTS, matrix.MODELS, matrix.TASKS, 1, 'f' * 40))
         self.assertEqual(len(cells), 440)

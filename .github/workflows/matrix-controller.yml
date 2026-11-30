@@ -78,6 +78,11 @@ jobs:
             current="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v6' | awk '{print $1}')"
             test "$current" = "$expected" || { echo "HOLD: frozen v6 runner tag missing or moved"; exit 1; }
             export AGENT_EVAL_RUNNER_REF=standalone-public-v6
+          elif [[ "$CONFIGURATION" == "full-440-v7-route-qualified-20261130" ]]; then
+            expected=34553b200c0172cf5e35de844558d296967a635a
+            current="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v7' | awk '{print $1}')"
+            test "$current" = "$expected" || { echo "HOLD: frozen v7 runner tag missing or moved"; exit 1; }
+            export AGENT_EVAL_RUNNER_REF=standalone-public-v7
           fi
           flags=()
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi

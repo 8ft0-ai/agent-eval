@@ -1,0 +1,117 @@
+name: Full 440 v7 qualified-route gated resume
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/full-440-v7-route-resume.yml
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Verify frozen runner tags before any scored inference
+        run: |
+          set -euo pipefail
+          verify_tag() {
+            actual="$(git ls-remote --tags --refs origin "refs/tags/$1" | awk '{print $1}')"
+            test "$actual" = "$2" || { echo "HOLD: immutable runner tag mismatch: $1"; exit 1; }
+          }
+          verify_tag standalone-public-v4 a931a56c7d80d39f70f989f2f048dc0e7f226bb7
+          verify_tag standalone-public-v5 8c0795c5e107a3826a97503fa88c43fe04f74358
+          verify_tag standalone-public-v6 d62bf8161aa269e217dc57595218c1ba8afd0e28
+          verify_tag standalone-public-v7 34553b200c0172cf5e35de844558d296967a635a
+      - name: Configure trusted receipt publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Run five fresh v7 routes, at most one each and no auto-continue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v7
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents opencode \
+            --models bolt,super,minimax,lightning,ultra \
+            --tasks feature.minimal_report_format_001 \
+            --repeats 1 \
+            --configuration full-440-v7-route-qualified-20261130 \
+            --max-cells 5 \
+            --publish
+      - name: Fail closed on unqualified routes, unclean results or missing evidence
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v7
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          from scripts.matrix110 import standalone as matrix
+
+          source = "34553b200c0172cf5e35de844558d296967a635a"
+          configuration = "full-440-v7-route-qualified-20261130"
+          routes = {
+              "bolt": ("nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-bolt-e4b", "provider_response_exact"),
+              "super": ("nvidia/nemotron-3.5-super-vl-120b-a12b",
+                        "private/nvidia/nemotron-3.5-super-120b-a12b",
+                        "provider_route_alias_checkpoint_unverified"),
+              "minimax": ("minimaxai/minimax-m3.1-flash", "minimaxai/minimax-m3.1-flash", "provider_response_exact"),
+              "lightning": ("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-lightning-30b-a3b", "provider_response_exact"),
+              "ultra": ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b", "provider_response_exact"),
+          }
+          def sha_ok(value):
+              return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+          for ident, config in matrix.queue(
+              ["opencode"], list(routes), ["feature.minimal_report_format_001"],
+              1, source, configuration
+          ):
+              path = Path("results/attempts") / (ident + ".json")
+              assert path.is_file(), f"HOLD: missing qualified v7 receipt {ident}"
+              record = json.loads(path.read_text())
+              requested, served, qualification = routes[config["model"]]
+              grade = record.get("grade") or {}
+              assert record.get("attempt_id") == ident and all(record.get(k) == v for k, v in config.items()), f"HOLD: attempt identity {ident}"
+              assert record.get("status") == "graded", f"HOLD: not graded {ident}"
+              assert record.get("runner_revision") == source, f"HOLD: wrong runner {ident}"
+              assert record.get("model_identity_policy") == "provider_route_alias_v1", f"HOLD: wrong identity policy {ident}"
+              assert record.get("model_identity_qualification") == qualification, f"HOLD: unqualified route {ident}"
+              assert record.get("requested_model") == requested, f"HOLD: wrong requested route {ident}"
+              assert record.get("reported_models") == [served], f"HOLD: unexpected served model {ident}"
+              assert record.get("clean_exit") is True and record.get("agent_exit") == 0, f"HOLD: unclean agent {ident}"
+              assert record.get("termination_reason") is None, f"HOLD: agent interrupted {ident}"
+              assert grade.get("protocol") == "public_visible_v1" and grade.get("status") == "graded", f"HOLD: grader contract {ident}"
+              assert grade.get("visible_total", 0) > 0 and grade.get("visible_passed") == grade["visible_total"], f"HOLD: visible grading {ident}"
+              assert sha_ok(record.get("patch_sha256")) and grade.get("source_patch_sha256") == record["patch_sha256"], f"HOLD: patch SHA {ident}"
+              assert sha_ok(record.get("telemetry_sha256")) and sha_ok(record.get("grade_sha256")), f"HOLD: missing SHA evidence {ident}"
+              assert record.get("telemetry_schema_version") == "agent_eval_v2", f"HOLD: telemetry protocol {ident}"
+              print(f"PASS {config['model']}: {ident}, identity={qualification}, {grade['visible_passed']}/{grade['visible_total']}")
+          print("GO: five v7 provider routes qualified; Super checkpoint identity is NOT verified")
+          PY
+      - name: Continue exactly the first-pass 440 v7 route-comparison matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run matrix-controller.yml --ref main \
+            -f agents=opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            -f models=ultra,lightning,bolt,super,minimax \
+            -f tasks=root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            -f repeats=1 \
+            -f configuration=full-440-v7-route-qualified-20261130 \
+            -f max_cells=8 \
+            -f auto_continue=true
+          echo "Dispatched bounded 440-cell provider-route comparison; Super checkpoint identity remains unverified"
