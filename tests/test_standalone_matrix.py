@@ -159,6 +159,21 @@ class StandaloneMatrixTests(TestCase):
             "status": "ungradeable", "provider_statuses": [429, 429, 429],
             "failure_categories": ["upstream_transient"],
         }), "upstream_429_or_503_circuit_breaker")
+        # Grading is independent from execution: a valid patch can be
+        # graded even if the provider transport failed. Fail-stop takes precedence.
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "graded", "provider_statuses": [429, 429, 200],
+            "failure_categories": ["upstream_transient", "upstream_transport"],
+        }), "upstream_transport_after_provider_retries")
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "graded", "provider_statuses": [200],
+            "failure_categories": ["upstream_transport"],
+        }), "upstream_transport_failure")
+        # Ordinary recovered 429s are compatible with a successful grade.
+        self.assertEqual(matrix.provider_hold_reason({
+            "status": "graded", "provider_statuses": [429, 429, 200],
+            "failure_categories": ["upstream_transient"],
+        }), None)
         self.assertEqual(matrix.provider_hold_reason({
             "status": "graded", "provider_statuses": [429, 429, 429],
             "failure_categories": ["upstream_transient"],
