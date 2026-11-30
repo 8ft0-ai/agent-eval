@@ -6,7 +6,8 @@
   "model": "ultra",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 46423129948,
   "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "security.auth_boundary_repair_001"
 }
