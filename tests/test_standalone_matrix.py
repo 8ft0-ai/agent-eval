@@ -193,6 +193,24 @@ class StandaloneMatrixTests(TestCase):
         self.assertIn('test "$current" = "$GITHUB_SHA"', workflow)
         self.assertNotIn("gh workflow run", workflow)
 
+    def test_v8_recovery_launcher_is_exactly_one_pinned_cell(self):
+        workflow = (SOURCE.parents[2] / ".github/workflows/v8-codex-ultra-one-cell.yml").read_text()
+        self.assertIn("group: standalone-master", workflow)
+        self.assertIn("standalone-public-v8", workflow)
+        self.assertIn("d862ada762deefe2c534d5a92e0ce549a315b4ec", workflow)
+        self.assertIn("34553b200c0172cf5e35de844558d296967a635a", workflow)
+        self.assertIn("AGENT_EVAL_RUNNER_REF: standalone-public-v8", workflow)
+        self.assertIn("--agents codex", workflow)
+        self.assertIn("--models ultra", workflow)
+        self.assertIn("--tasks root_cause.relay_request_correlation_001", workflow)
+        self.assertIn("--repeats 1", workflow)
+        self.assertIn("--max-cells 1", workflow)
+        self.assertIn("--configuration v8-bridge-recovery-20261201", workflow)
+        self.assertNotIn("--auto-continue", workflow)
+        self.assertNotIn("auto_continue=true", workflow)
+        self.assertIn('assert record.get("status") == "graded"', workflow)
+        self.assertIn("HOLD: recovery did not produce a grade", workflow)
+
     def test_unknown_runner_ref_fails_closed(self):
         with mock.patch.dict(os.environ, {"AGENT_EVAL_RUNNER_REF": "main"}):
             with self.assertRaisesRegex(ValueError, "unsupported immutable"):
