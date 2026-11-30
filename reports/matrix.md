@@ -238,7 +238,7 @@ Known output token subtotal across graded tasks: 323096 (coverage: 58/84 complet
 | b090c47d07e60ea0f0618d76 | mini | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233956750) |
 | b196417e0a00913a3fba460b | goose | ultra | feature.minimal_report_format_001 | 1 | graded | — | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242762802) |
 | be8ee99b9a1a53c46c7f3e69 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219746675) |
-| beddfd7a61084f60d5d7360e | opencode | lightning | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
+| beddfd7a61084f60d5d7360e | opencode | lightning | feature.minimal_report_format_001 | 1 | running | — | — | — | — | — |
 | c75007ab96d6366040afcfb4 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233071596) |
 | cc2b8d5785ec681cdfb268a9 | goose | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254115913) |
 | d5ceb1fdad1684a6770434a8 | cline | ultra | recovery.stale_handover_001 | 1 | graded | — | unclean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46305820951) |
