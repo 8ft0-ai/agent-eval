@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 31 | 31 | 32 |
+| `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 31 | 32 | 32 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `smoke-no-credential` | 0 | 1 | 1 |
 | `73978049ccea58747b234b0c201adb81a0490ea1` | `matched-2x2x2-20261129` | 8 | 8 | 8 |
@@ -27,7 +27,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | opencode | 32/34/34 | 9/11/11 | 2/2/2 | 1/2/2 | 1/1/1 |
 | mini | 28/30/30 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 20/21/21 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
-| goose | 10/11/12 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| goose | 10/12/12 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | claude | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -38,7 +38,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 120; historical/unavailable: 3.
+Instrumented: 121; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -133,6 +133,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | a2ae82b47bc29ccf83c18bd0 | 18 | 0 | 0.0 | 1862.5 | 8802.2 | 92426 | 3497 | 92426 | 3497 | 1.0 |
 | a3d79e1e03c419b3ec6910dd | 17 | 0 | 0.0 | 1800.0 | 34369.6 | 106060 | 8900 | 106060 | 8900 | 1.0 |
 | a478045b69a87160212b81d8 | 26 | 0 | 0.0 | 1477.5 | 4952.5 | 122581 | 3351 | 122581 | 3351 | 1.0 |
+| a506690489901d69b71731da | 18 | 0 | 0.0 | 2456.5 | 7550.6 | 128744 | 2659 | 128744 | 2659 | 1.0 |
 | a88d1552133d4b2ade3348bb | 27 | 0 | 0.0 | 1483.0 | 10203.6 | 184510 | 5628 | 184510 | 5628 | 1.0 |
 | ac1bec68e33353563ab4a177 | 25 | 1 | 0.04 | 1543.0 | 5854.6 | — | — | 87277 | 3394 | 1.0 |
 | adf4370ed0c3205d093bdec0 | 26 | 0 | 0.0 | 1312.5 | 3085.0 | 117175 | 2619 | 117175 | 2619 | 1.0 |
@@ -176,7 +177,7 @@ Known output token subtotal across graded tasks: 418122 (coverage: 81/112 comple
 | opencode | 50 | 45 | 49 | 48 | 48 | 0 |
 | mini | 40 | 38 | 40 | 40 | 40 | 0 |
 | cline | 21 | 20 | 17 | 21 | 21 | 0 |
-| goose | 12 | 10 | 8 | 11 | 11 | 0 |
+| goose | 12 | 10 | 9 | 12 | 12 | 0 |
 | pi | 0 | 0 | 0 | 0 | 0 | 0 |
 | copilot | 0 | 0 | 0 | 0 | 0 | 0 |
 | claude | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -278,7 +279,7 @@ Known output token subtotal across graded tasks: 418122 (coverage: 81/112 comple
 | a2ae82b47bc29ccf83c18bd0 | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231881962) |
 | a3d79e1e03c419b3ec6910dd | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222046197) |
 | a478045b69a87160212b81d8 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219968202) |
-| a506690489901d69b71731da | goose | ultra | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
+| a506690489901d69b71731da | goose | ultra | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46374062483) |
 | a88d1552133d4b2ade3348bb | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220189446) |
 | ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
 | ad6fe489f39f5ee804d06040 | opencode | ultra | feature.minimal_report_format_001 | 1 | setup_blocked | — | — | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46197607929) |
