@@ -1,0 +1,12 @@
+{
+  "agent": "continue",
+  "attempt_id": "24fd23f4eda5ea40bbc5f8d1",
+  "configuration": "full-440-v7-route-qualified-20261130",
+  "dispatch_baseline": 46423620912,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "34553b200c0172cf5e35de844558d296967a635a",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
