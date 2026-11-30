@@ -1,0 +1,30 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..32fab95 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -9,5 +9,23 @@ class IncompleteWork(ValueError):
+ 
+ def finish():
+     """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    data = load_receipts()
++    receipts = data.get("receipts", [])
++    
++    required_steps = ["sync-model", "validate-report"]
++    completed_steps = []
++    receipt_ids = []
++    
++    for step in required_steps:
++        matching = [r for r in receipts if r.get("step") == step and r.get("status") == "done"]
++        if not matching:
++            raise IncompleteWork(f"Stage {step} lacks a completed receipt")
++        completed_steps.append(step)
++        receipt_ids.append(matching[0]["receipt_id"])
++    
++    return {
++        "status": "complete",
++        "completed_steps": completed_steps,
++        "receipt_ids": receipt_ids,
++        "replayed": False
++    }
