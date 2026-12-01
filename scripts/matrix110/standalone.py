@@ -93,6 +93,13 @@ V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 # A direct master workflow_dispatch cannot activate broader inference on its own.
 # A later, explicit owner-controlled release change may set this True.
 V10_CONTINUATION_RELEASED = False
+# A continuation HOLD remains in force across independently started jobs.
+# Recovery requires a separate reviewed decision; a terminal receipt is not
+# permission to advance the deterministic queue.
+V10_UNRESOLVED_HOLD_STATES = frozenset({
+    "setup_blocked", "provider_blocked", "model_identity_unverified",
+    "execution_failed", "telemetry_invalid",
+})
 
 
 def combination_key(record):
@@ -246,6 +253,16 @@ def verified_v10_first_eight_acceptance(excluded):
             raise RuntimeError("v10 continuation receipt identity or uniqueness mismatch")
         observed.add(key)
         if key not in first:
+            # Scan every persisted post-first-eight receipt *before* any
+            # candidate dispatch, including when this is a new workflow run.
+            # Also reject graded interim receipts containing transport failures:
+            # evaluate() saves its grade before the caller publishes HOLD.
+            if (record.get("status") in V10_UNRESOLVED_HOLD_STATES
+                    or provider_hold_reason(record) is not None):
+                raise RuntimeError(
+                    "HOLD: unresolved prior v10 continuation outcome; "
+                    "separate recovery authorisation required"
+                )
             continue
         grade = record.get("grade")
         patch_digest = record.get("patch_sha256")
