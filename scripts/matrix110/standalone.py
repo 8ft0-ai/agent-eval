@@ -974,7 +974,10 @@ def main():
         if args.v10_continuation_approved and key in accepted:
             continue
         if first_stage is not None and key not in first_stage:
-            print("v10 authorised eight-cell stage exhausted; further release requires separate approval", flush=True)
+            if args.v10_continuation_approved:
+                print("v10 next-eight stage exhausted; further release requires separate approval", flush=True)
+            else:
+                print("v10 first-eight stage exhausted; broader continuation requires separate approval", flush=True)
             break
         path = ROOT / "results/attempts" / f"{ident}.json"
         if path.exists():
