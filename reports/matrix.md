@@ -20,14 +20,14 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
 | `d862ada762deefe2c534d5a92e0ce549a315b4ec` | `v8-bridge-recovery-20261201` | 0 | 1 | 1 |
-| `fcfe616f129650984fff1a6abaee3569476a039b` | `full-440-v9-remaining-20261201` | 13 | 17 | 18 |
+| `fcfe616f129650984fff1a6abaee3569476a039b` | `full-440-v9-remaining-20261201` | 13 | 18 | 18 |
 | `fcfe616f129650984fff1a6abaee3569476a039b` | `v9-upstream-recovery-20261201` | 1 | 1 | 1 |
 
 ## Agent × model: pooled inventory only (8 first-pass tasks)
 
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
-| opencode | 32/34/34 | 11/13/14 | 2/2/2 | 1/2/2 | 1/1/1 |
+| opencode | 32/34/34 | 11/14/14 | 2/2/2 | 1/2/2 | 1/1/1 |
 | mini | 28/30/30 | 10/10/10 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 20/21/21 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 14/16/16 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -41,7 +41,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 185; historical/unavailable: 3.
+Instrumented: 186; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -209,6 +209,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | d5ceb1fdad1684a6770434a8 | 30 | 12 | 0.4333 | 1428.0 | 11725.0 | — | — | 119510 | 2338 | 1.0 |
 | d7704fb39d29b37585c5fd7b | 16 | 0 | 0.0 | 2772.5 | 13580.8 | 126061 | 3652 | 126061 | 3652 | 1.0 |
 | d93cff39e1e855b7142fce69 | 4 | 0 | 0.0 | 7865.5 | 68120.0 | — | — | 1055 | 330 | 0.25 |
+| dbfaa487614a75e66ba8eb34 | 17 | 0 | 0.0 | 1024.0 | 8531.0 | 89238 | 4908 | 89238 | 4908 | 1.0 |
 | ddddffc0ea62d1c7f336675e | 17 | 0 | 0.0 | 1417.0 | 6244.8 | 83474 | 3539 | 83474 | 3539 | 1.0 |
 | de7ce99a64f0f5056b048973 | 40 | 9 | 0.225 | 1849.0 | 5124.7 | — | — | 166527 | 3402 | 1.0 |
 | df114ebeabbadfeb2a8a905a | 12 | 0 | 0.0 | 2781.0 | 7729.1 | 62390 | 1563 | 62390 | 1563 | 1.0 |
@@ -241,7 +242,7 @@ Known output token subtotal across graded tasks: 594028 (coverage: 117/168 compl
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
-| opencode | 53 | 47 | 51 | 50 | 50 | 0 |
+| opencode | 53 | 47 | 52 | 51 | 51 | 0 |
 | mini | 40 | 38 | 40 | 40 | 40 | 0 |
 | cline | 21 | 20 | 17 | 21 | 21 | 0 |
 | goose | 16 | 14 | 13 | 16 | 16 | 0 |
@@ -421,7 +422,7 @@ Known output token subtotal across graded tasks: 594028 (coverage: 117/168 compl
 | d7704fb39d29b37585c5fd7b | goose | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46372976809) |
 | d856bb82ad4e4bb434d1a5ef | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46198532213) |
 | d93cff39e1e855b7142fce69 | aider | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46540205864) |
-| dbfaa487614a75e66ba8eb34 | opencode | lightning | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
+| dbfaa487614a75e66ba8eb34 | opencode | lightning | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46553638548) |
 | ddddffc0ea62d1c7f336675e | opencode | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219072859) |
 | de7ce99a64f0f5056b048973 | mini | ultra | recovery.stale_handover_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46310051680) |
 | df114ebeabbadfeb2a8a905a | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46370576343) |
