@@ -1,6 +1,7 @@
 """Offline contract for scalable, manifest-bound v10 continuation (no inference)."""
 import io
 import json
+from hashlib import sha256
 import shutil
 import sys
 import tempfile
@@ -110,6 +111,24 @@ class ReviewedBatchTests(TestCase):
                     repo.assert_not_called()
                     evaluate.assert_not_called()
 
+    def test_frozen_digest_matches_reviewed_manifest_bytes(self):
+        self.assertEqual(sha256(MANIFEST.read_bytes()).hexdigest(),
+                         m.V10_REVIEWED_BATCH_FROZEN_SHA256)
+
+    def test_tampered_manifest_fails_on_dry_run_before_reading_history(self):
+        raw = json.loads(MANIFEST.read_text())
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / b.MANIFEST_RELATIVE_PATH
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Change only bytes, not identity or candidate IDs.
+            path.write_text(json.dumps(raw, sort_keys=True))
+            with (mock.patch.object(m, "ROOT", root),
+                  mock.patch.object(m, "verified_prior_105_completed_keys") as history):
+                with self.assertRaisesRegex(RuntimeError, "frozen manifest digest changed"):
+                    b.verify(m, 0, 16, True)
+                history.assert_not_called()
+
     def test_invalid_manifest_tampering_and_size_rejected(self):
         real = json.loads(MANIFEST.read_text())
         prior = self.prior()
@@ -128,6 +147,8 @@ class ReviewedBatchTests(TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(json.dumps({**real, **changes}))
                     with (mock.patch.object(m, "ROOT", root),
+                          mock.patch.object(m, "V10_REVIEWED_BATCH_FROZEN_SHA256",
+                                            sha256(path.read_bytes()).hexdigest()),
                           mock.patch.object(m, "verified_prior_105_completed_keys",
                                             return_value=prior)):
                         with self.assertRaisesRegex(RuntimeError, reason):
@@ -154,6 +175,8 @@ class ReviewedBatchTests(TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(source))
             with (mock.patch.object(m, "ROOT", root),
+                  mock.patch.object(m, "V10_REVIEWED_BATCH_FROZEN_SHA256",
+                                    sha256(path.read_bytes()).hexdigest()),
                   mock.patch.object(m, "verified_prior_105_completed_keys",
                                     return_value=prior),
                   mock.patch.object(m, "verified_v10_first_eight_acceptance",
@@ -199,6 +222,8 @@ class ReviewedBatchTests(TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(real, sort_keys=True))
             with (mock.patch.object(m, "ROOT", root),
+                  mock.patch.object(m, "V10_REVIEWED_BATCH_FROZEN_SHA256",
+                                    sha256(path.read_bytes()).hexdigest()),
                   mock.patch.object(m, "V10_REVIEWED_BATCH_APPROVED_SHA256",
                                     "f" * 64),
                   mock.patch.object(m, "repo") as repo):
@@ -211,6 +236,7 @@ class ReviewedBatchTests(TestCase):
         master = MASTER.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
         preflight, dispatch = gate.split("  dispatch:", 1)
+        self.assertIn('V10_REVIEWED_BATCH_FROZEN_SHA256 = "', source)
         self.assertIn('V10_REVIEWED_BATCH_APPROVED_SHA256 = "', source)
         self.assertIn("v10_reviewed_batch:", master)
         self.assertIn('V10_REVIEWED_BATCH: ${{ inputs.v10_reviewed_batch }}', master)
