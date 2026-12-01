@@ -59,9 +59,9 @@ class ReviewedBatchTests(TestCase):
                          ["pi", "pi", *["copilot"] * 8, *["claude"] * 6])
         self.assertEqual({c["model"] for _, c in plan["selected"]}, {"lightning"})
 
-    def test_source_lock_is_empty_and_live_dispatch_rejected(self):
-        self.assertEqual(m.V10_REVIEWED_BATCH_APPROVED_SHA256, "")
-        with (mock.patch.object(m, "repo") as repo,
+    def test_empty_source_digest_blocks_live_dispatch_even_after_future_release(self):
+        with (mock.patch.object(m, "V10_REVIEWED_BATCH_APPROVED_SHA256", ""),
+              mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate):
             with self.assertRaisesRegex(RuntimeError, "source release digest"):
                 b.verify(m, 0, 16, False)
@@ -80,8 +80,12 @@ class ReviewedBatchTests(TestCase):
             b.execute(m, self.args(), SimpleNamespace(error=lambda x: self.fail(x)))
         rows = [line.split() for line in output.getvalue().splitlines()
                 if len(line.split()) == 5 and len(line.split()[0]) == 24]
-        self.assertEqual([r[0] for r in rows],
-                         json.loads(MANIFEST.read_text())["attempt_ids"])
+        # Completed receipts may already exist after an authorised release:
+        # a replay must safely preview zero rather than re-enqueue them.
+        ids = json.loads(MANIFEST.read_text())["attempt_ids"]
+        expected_pending = [ident for ident in ids
+                            if not (ROOT / "results/attempts" / (ident + ".json")).exists()]
+        self.assertEqual([r[0] for r in rows], expected_pending)
         self.assertIn("no recursive continuation", output.getvalue())
         repo.assert_not_called()
         evaluate.assert_not_called()
@@ -207,7 +211,7 @@ class ReviewedBatchTests(TestCase):
         master = MASTER.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
         preflight, dispatch = gate.split("  dispatch:", 1)
-        self.assertIn('V10_REVIEWED_BATCH_APPROVED_SHA256 = ""', source)
+        self.assertIn('V10_REVIEWED_BATCH_APPROVED_SHA256 = "', source)
         self.assertIn("v10_reviewed_batch:", master)
         self.assertIn('V10_REVIEWED_BATCH: ${{ inputs.v10_reviewed_batch }}', master)
         self.assertIn('if [[ "$V10_REVIEWED_BATCH" == "true" ]]', master)
