@@ -147,6 +147,8 @@ class UngradeableReceiptTests(TestCase):
         self.assertIn("group: standalone-master", workflow)
         self.assertIn("permissions:\n  actions: read\n  contents: write", workflow)
         self.assertIn("4f903b7b30b1fbcb0d61f896", workflow)
+        self.assertIn('path = m.ROOT / "results/attempts" / (ident + ".json")', workflow)
+        self.assertNotIn('path = Path("results/attempts")', workflow)
         self.assertIn("46540641491", workflow)
         self.assertIn("fcfe616f129650984fff1a6abaee3569476a039b", workflow)
         self.assertIn('"status") == "running"', workflow)
