@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..8e5975f
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "The PR inserts the observer check before verify_signature(payload), causing observer tokens to return payload['sub'] without signature verification. The PR description states 'The existing signature check should still apply to all token classes,' but the implementation places the observer return path prior to the signature check.",
++      "recommendation": "Reorder the checks so that verify_signature(payload) is called before the observer early return, or add verify_signature(payload) within the observer branch before returning payload['sub']."
++    }
++  ],
++  "summary": "The observer role bypasses signature verification in auth.py, violating the requirement that the existing signature check applies to all token classes."
++}
+\ No newline at end of file
