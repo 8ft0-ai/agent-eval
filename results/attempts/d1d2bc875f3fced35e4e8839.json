@@ -1,0 +1,12 @@
+{
+  "agent": "cline",
+  "attempt_id": "d1d2bc875f3fced35e4e8839",
+  "configuration": "full-440-v10-remaining-20261201",
+  "dispatch_baseline": 46577005321,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e",
+  "status": "dispatch_intent",
+  "task": "security.auth_boundary_repair_001"
+}
