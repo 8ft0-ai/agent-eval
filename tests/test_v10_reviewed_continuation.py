@@ -46,7 +46,7 @@ class ReviewedV10ContinuationTests(TestCase):
         prior = self.historical()
         with mock.patch.object(m.subprocess, "run",
                                return_value=SimpleNamespace(returncode=0)) as git:
-            keys = m.verified_v10_first_eight_acceptance(prior)
+            keys = m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
         self.assertEqual(keys, m.v10_first_stage_keys(prior))
         self.assertEqual(len(keys), 8)
         self.assertEqual(git.call_count, 2)
@@ -64,12 +64,12 @@ class ReviewedV10ContinuationTests(TestCase):
         with mock.patch.object(m.subprocess, "run",
                                return_value=SimpleNamespace(returncode=1)):
             with self.assertRaisesRegex(RuntimeError, "baseline not an ancestor"):
-                m.verified_v10_first_eight_acceptance(prior)
+                m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
         with mock.patch.object(m.subprocess, "run",
                                side_effect=[SimpleNamespace(returncode=0),
                                             SimpleNamespace(returncode=1)]):
             with self.assertRaisesRegex(RuntimeError, "evidence paths changed"):
-                m.verified_v10_first_eight_acceptance(prior)
+                m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
 
     def test_unapproved_unbounded_or_recursive_v10_is_rejected(self):
         prior = self.historical()
