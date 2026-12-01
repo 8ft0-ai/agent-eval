@@ -145,7 +145,7 @@ class SevenCellRecoveryTests(TestCase):
                     repo.assert_not_called()
                     evaluate.assert_not_called()
         with self.assertRaisesRegex(
-                RuntimeError, "exactly seven frozen pending cells"):
+                RuntimeError, "chunk index outside approved manifest"):
             b.verify(m, 1, 7, True, recovery_seven=True)
 
     def test_mutated_or_missing_ninth_receipt_never_authorises_seven(self):
