@@ -207,6 +207,44 @@ def identity_qualification(ref, model, receipt):
     return "model_identity_unverified"
 
 
+# The frozen public grader intentionally omits a source-patch digest for
+# rejected candidates: it has not certified that patch as gradeable. Its
+# supported rejection codes are fixed by scripts/grading/grade_inside.py in
+# the immutable runner. Reject unknown/malformed receipts rather than
+# turning them into grades or silently dropping their evidence.
+PUBLIC_GRADER_REJECTION_REASONS = frozenset({
+    "invalid_patch_size_or_encoding", "invalid_utf8",
+    "invalid_patch_header", "invalid_patch_paths",
+    "non_source_patch", "unsafe_patch_operation",
+    "mismatched_patch_file", "missing_source_tree", "symlink_in_fixture",
+    "patch_does_not_apply", "patch_apply_failure",
+    "test_report_missing", "test_integrity_failure", "grader_execution_error",
+})
+
+
+def verified_public_grade(grade, task, patch_sha256):
+    """Validate both successful and intentionally ungradeable grader receipts."""
+    if (not isinstance(grade, dict) or grade.get("protocol") != PROTOCOL
+            or grade.get("task") != task):
+        raise RuntimeError("Grading receipt provenance mismatch")
+    status = grade.get("status")
+    if status == "graded":
+        if (not isinstance(patch_sha256, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", patch_sha256)
+                or grade.get("source_patch_sha256") != patch_sha256):
+            raise RuntimeError("Grading receipt provenance mismatch")
+    elif status == "ungradeable":
+        if (grade.get("reason") not in PUBLIC_GRADER_REJECTION_REASONS
+                or any(k in grade for k in (
+                    "visible_passed", "visible_total", "score_percent", "test_outcomes"))
+                or ("source_patch_sha256" in grade
+                    and grade["source_patch_sha256"] != patch_sha256)):
+            raise RuntimeError("Invalid ungradeable grading receipt")
+    else:
+        raise RuntimeError("Invalid grading status")
+    return status
+
+
 def render_reports():
     folder = ROOT / "results/attempts"
     records = []
@@ -533,12 +571,12 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     grade_artifact = download(repository, run_id, f"public-grade-{run_id}-1")
     if grade_artifact and "grade.json" in grade_artifact:
         grade = json.loads(grade_artifact["grade.json"])
-        if (grade.get("protocol") != PROTOCOL or grade.get("task") != record["task"]
-                or grade.get("source_patch_sha256") != record.get("patch_sha256")):
-            raise RuntimeError("Grading receipt provenance mismatch")
+        status = verified_public_grade(grade, record["task"], record.get("patch_sha256"))
         record["grade"] = grade
         record["grade_sha256"] = sha256(grade_artifact["grade.json"]).hexdigest()
-        record["status"] = "graded" if grade.get("status") == "graded" else "ungradeable"
+        record["status"] = status
+        if status == "ungradeable":
+            record["reason"] = grade["reason"]
     else:
         # No source-only patch is ungradeable, not a zero or implicit agent success.
         record["status"] = "ungradeable"
