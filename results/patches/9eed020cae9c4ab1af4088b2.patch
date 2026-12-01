@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..99ff988
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "The PR-17 diff inserts `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` before the `verify_signature(payload)` call. This means any payload with `role: \"observer\"` and a `sub` field will have its identity extracted without validating `signature`, violating the PR-17.md guarantee that \"the existing signature check should still apply to all token classes.\"",
++      "recommendation": "Restructure auth.py so `verify_signature(payload)` is called before the observer check, ensuring the signature check applies to all token classes including observer. Example: move the signature check before the role-based early return, or add a signature check inside the observer branch."
++    }
++  ],
++  "summary": "The observer role in auth.py bypasses the signature check, allowing unverified tokens to extract identities, which violates the stated security requirement that all token classes must be signed."
++}
+\ No newline at end of file
