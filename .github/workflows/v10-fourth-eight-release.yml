@@ -1,0 +1,89 @@
+name: Review frozen v10 fourth-eight Lightning release; optional manual one-batch dispatch
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/v10-fourth-eight-release.yml
+  workflow_dispatch:
+    inputs:
+      authorise_fourth_eight:
+        description: Owner-approved one-batch dispatch of only Pi/Copilot Lightning cells 25-32
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable v10 runner and accepted 129 first-pass receipts without inference
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v10
+          REQUEST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.authorise_fourth_eight }}
+        run: |
+          set -euo pipefail
+          # Push and PR merges never dispatch candidate inference.
+          # Only a distinct, owner-authorised manual invocation may dispatch.
+          if [[ "$REQUEST_RELEASE" == "true" ]]; then
+            grep -Fqx 'V10_FOURTH_EIGHT_RELEASED = True' scripts/matrix110/standalone.py || {
+              echo "HOLD: separate fourth-eight source release has not been merged"; exit 1;
+            }
+          fi
+          for entry in \
+            standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+            standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+            standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b \
+            standalone-public-v10:2370b8e0646922ee34a0f2fb0a41fcf646c4c29e; do
+            tag="${entry%%:*}"; expected="${entry#*:}"
+            actual="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+            test "$actual" = "$expected" || { echo "HOLD: runner tag missing or moved: $tag"; exit 1; }
+          done
+          output="$(python3 scripts/matrix110/standalone.py \
+            --agents opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            --models ultra,lightning,bolt,super,minimax \
+            --tasks root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            --repeats 1 --max-cells 8 --dry-run \
+            --configuration full-440-v10-remaining-20261201 \
+            --exclude-prior-105-completed --v10-continuation-approved --v10-third-eight-approved --v10-fourth-eight-approved)"
+          printf '%s\n' "$output"
+          grep -Fq 'Accepted v10 first 24 verified: 24; 129 historical+v10 first passes; 311 initially remaining' <<< "$output" || {
+            echo "HOLD: accepted 121-cell evidence did not reconcile"; exit 1;
+          }
+          grep -Fq 'Frozen v10 fourth-eight Lightning cohort: 2 Pi, 6 Copilot; single batch; no recursion' <<< "$output" || {
+            echo "HOLD: fourth-eight Lightning cohort did not reconcile"; exit 1;
+          }
+          test "$(printf '%s\n' "$output" | grep -Ec '^[0-9a-f]{24} (pi|copilot) lightning ')" = 8 || {
+            echo "HOLD: frozen fourth-stage preview not exactly eight"; exit 1;
+          }
+          echo "PASS: immutable 129-result history, exact fourth-eight preview; no inference"
+  dispatch:
+    needs: preflight
+    if: github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && inputs.authorise_fourth_eight == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch exactly one nonrecursive fourth-eight Lightning batch after owner approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run matrix-controller.yml --repo "${GITHUB_REPOSITORY}" --ref main \
+            -f agents=opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            -f models=ultra,lightning,bolt,super,minimax \
+            -f tasks=root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            -f repeats=1 -f max_cells=8 \
+            -f configuration=full-440-v10-remaining-20261201 \
+            -f v10_continuation=true -f v10_third_eight=true -f v10_fourth_eight=true -f auto_continue=false
+          echo "Dispatched only frozen v10 fourth-eight; no recursive continuation"
