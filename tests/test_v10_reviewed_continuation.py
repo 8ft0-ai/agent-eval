@@ -2,6 +2,7 @@
 import json
 import sys
 import tempfile
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, mock
@@ -172,6 +173,137 @@ class ReviewedV10ContinuationTests(TestCase):
                 self.assertEqual([p.read_bytes() for p in original_paths], frozen)
                 gh.assert_not_called()
                 self.assertEqual(len(list(folder.glob("*.json"))), 16)
+
+    @classmethod
+    def prepare_accepted_first_eight(cls, directory, prior):
+        """Use genuine frozen receipts/patches/telemetry; no provider calls."""
+        first = m.v10_first_stage_keys(prior)
+        for ident, config in m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                                     m.V10_RUNNER_REVISION,
+                                     m.V10_REMAINING_CONFIGURATION):
+            if m.combination_key(config) not in first:
+                continue
+            for folder, suffix in (("attempts", ".json"),
+                                   ("patches", ".patch"),
+                                   ("telemetry", ".jsonl")):
+                relative = Path("results") / folder / (ident + suffix)
+                target = directory / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(m.ROOT / relative, target)
+        next_cell = next(
+            (ident, config) for ident, config in
+            m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                    m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+            if m.combination_key(config) not in prior | first
+        )
+        return next_cell
+
+    def test_every_persisted_continuation_hold_blocks_next_dispatch(self):
+        prior = self.historical()
+        with tempfile.TemporaryDirectory() as d:
+            location = Path(d)
+            ident, config = self.prepare_accepted_first_eight(location, prior)
+            path = location / "results/attempts" / (ident + ".json")
+            for status in sorted(m.V10_UNRESOLVED_HOLD_STATES):
+                with self.subTest(status=status):
+                    path.write_text(json.dumps({
+                        "attempt_id": ident, **config, "status": status,
+                        "reason": "synthetic_persisted_hold",
+                    }))
+                    with (mock.patch.object(m, "ROOT", location),
+                          mock.patch.object(m, "REF", "standalone-public-v10"),
+                          mock.patch.object(m, "V10_CONTINUATION_RELEASED", True),
+                          mock.patch.object(m, "verified_prior_105_completed_keys",
+                                            return_value=prior),
+                          mock.patch.object(m.subprocess, "run",
+                                            return_value=SimpleNamespace(returncode=0)),
+                          mock.patch.object(m, "repo") as repo,
+                          mock.patch.object(m, "evaluate") as evaluate,
+                          mock.patch.object(m, "gh") as gh,
+                          mock.patch.object(sys, "argv",
+                                            self.argv(continuation=True, auto=True))):
+                        with self.assertRaisesRegex(
+                                RuntimeError, "unresolved prior v10 continuation"):
+                            m.main()
+                        repo.assert_not_called()
+                        evaluate.assert_not_called()
+                        gh.assert_not_called()
+            # A graded interim receipt can be published before HOLD override;
+            # transport evidence must still block subsequent dispatch.
+            path.write_text(json.dumps({
+                "attempt_id": ident, **config, "status": "graded",
+                "failure_categories": ["upstream_transport"],
+                "provider_statuses": [200, None],
+            }))
+            with (mock.patch.object(m, "ROOT", location),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "V10_CONTINUATION_RELEASED", True),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m.subprocess, "run",
+                                    return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(m, "evaluate") as evaluate,
+                  mock.patch.object(m, "repo") as repo,
+                  mock.patch.object(sys, "argv",
+                                    self.argv(continuation=True))):
+                with self.assertRaisesRegex(RuntimeError, "unresolved prior v10 continuation"):
+                    m.main()
+                evaluate.assert_not_called()
+                repo.assert_not_called()
+
+    def test_reentry_after_recorded_transport_hold_cannot_run_next_cell(self):
+        prior = self.historical()
+        with tempfile.TemporaryDirectory() as d:
+            location = Path(d)
+            ident, config = self.prepare_accepted_first_eight(location, prior)
+
+            def persist(path, record, publish=False):
+                self.assertTrue(publish)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(record))
+
+            def blocked_evaluate(_repository, attempt, record, _sha, path, publish):
+                self.assertEqual(attempt, ident)
+                self.assertEqual(m.combination_key(record),
+                                 m.combination_key(config))
+                record.update(status="graded",
+                              failure_categories=["upstream_transport"],
+                              provider_statuses=[200, None])
+                persist(path, record, publish)
+
+            with (mock.patch.object(m, "ROOT", location),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "V10_CONTINUATION_RELEASED", True),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m.subprocess, "run",
+                                    return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(m, "revision",
+                                    return_value=m.V10_RUNNER_REVISION),
+                  mock.patch.object(m, "repo", return_value="8ft0-ai/agent-eval"),
+                  mock.patch.object(m, "evaluate", side_effect=blocked_evaluate)
+                                    as evaluate,
+                  mock.patch.object(m, "save", side_effect=persist),
+                  mock.patch.object(m, "gh") as gh,
+                  mock.patch.object(sys, "argv",
+                                    self.argv(continuation=True, auto=True))):
+                # First authorised call records a durable provider HOLD, and
+                # stops without scheduling the next master invocation.
+                with self.assertRaises(SystemExit) as first:
+                    m.main()
+                self.assertIn("HOLD", str(first.exception))
+                self.assertEqual(evaluate.call_count, 1)
+                persisted = json.loads((location / "results/attempts" /
+                                        (ident + ".json")).read_text())
+                self.assertEqual(persisted["status"], "provider_blocked")
+                gh.assert_not_called()
+                # A fresh manual/recursive invocation may not skip the blocked
+                # terminal receipt and run the next available combination.
+                with self.assertRaisesRegex(RuntimeError,
+                                            "unresolved prior v10 continuation"):
+                    m.main()
+                self.assertEqual(evaluate.call_count, 1)
+                gh.assert_not_called()
 
     def test_manual_gate_and_master_defend_direct_dispatch(self):
         master = MASTER.read_text()
