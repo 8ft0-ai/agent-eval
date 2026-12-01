@@ -74,7 +74,7 @@ class StandingBatchTests(TestCase):
     def fake_rejection(self, ident, config, run_id):
         record = json.loads(self.receipt(REJECTED).read_text())
         record.update(config, attempt_id=ident, run_id=run_id,
-                      dispatch_baseline=run_id-1)
+                      status="ungradeable", dispatch_baseline=run_id-1)
         events = [json.loads(line) for line in self.telemetry(REJECTED).read_text().splitlines()]
         for event in events:
             if event["event_type"] == "llm":
