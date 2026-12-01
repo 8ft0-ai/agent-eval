@@ -105,7 +105,6 @@ jobs:
                   [r["agent"]], [r["model"]], [r["task"]], 1, sha, m.V9_REMAINING_CONFIGURATION))
               assert ident == expected_id and all(r.get(k) == v for k, v in expected.items())
               historic_path = "results/attempts/" + ident + ".json"
-              prior = m.command("git", "cat-file", "-e", baseline + ":" + historic_path) if False else None
               import subprocess
               previously = subprocess.run(
                   ["git", "show", baseline + ":" + historic_path], cwd=m.ROOT,
