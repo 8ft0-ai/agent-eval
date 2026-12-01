@@ -149,6 +149,19 @@ class ThirdEightReleaseTests(TestCase):
                     repo.assert_not_called()
                     evaluate.assert_not_called()
 
+
+    def test_source_release_false_blocks_live_direct_dispatch(self):
+        self.assertIs(m.V10_THIRD_EIGHT_RELEASED, False)
+        with (mock.patch.object(m, "REF", "standalone-public-v10"),
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate,
+              mock.patch.object(sys, "argv", self.argv())):
+            with self.assertRaises(SystemExit) as result:
+                m.main()
+            self.assertNotEqual(result.exception.code, 0)
+            repo.assert_not_called()
+            evaluate.assert_not_called()
+
     def test_third_dry_run_is_exactly_eight_not_seventeen_to_end(self):
         prior = self.historical()
         first = m.v10_first_stage_keys(prior)
@@ -163,6 +176,7 @@ class ThirdEightReleaseTests(TestCase):
                   mock.patch.object(m, "REF", "standalone-public-v10"),
                   mock.patch.object(m, "verified_prior_105_completed_keys",
                                     return_value=prior),
+                  mock.patch.object(m, "V10_THIRD_EIGHT_RELEASED", True),
                   mock.patch.object(m, "verified_v10_first_eight_acceptance",
                                     return_value=first),
                   mock.patch.object(m, "verified_v10_second_eight_acceptance",
@@ -201,6 +215,7 @@ class ThirdEightReleaseTests(TestCase):
                   mock.patch.object(m, "REF", "standalone-public-v10"),
                   mock.patch.object(m, "verified_prior_105_completed_keys",
                                     return_value=prior),
+                  mock.patch.object(m, "V10_THIRD_EIGHT_RELEASED", True),
                   mock.patch.object(m, "verified_v10_first_eight_acceptance",
                                     return_value=first),
                   mock.patch.object(m, "verified_v10_second_eight_acceptance",
@@ -247,6 +262,7 @@ class ThirdEightReleaseTests(TestCase):
                   mock.patch.object(m, "REF", "standalone-public-v10"),
                   mock.patch.object(m, "verified_prior_105_completed_keys",
                                     return_value=prior),
+                  mock.patch.object(m, "V10_THIRD_EIGHT_RELEASED", True),
                   mock.patch.object(m.subprocess, "run",
                                     return_value=SimpleNamespace(returncode=0)),
                   mock.patch.object(m, "repo") as repo,
@@ -262,7 +278,7 @@ class ThirdEightReleaseTests(TestCase):
         gate = GATE.read_text()
         previous = PREVIOUS_GATE.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
-        self.assertIn("V10_THIRD_EIGHT_RELEASED = True", source)
+        self.assertIn("V10_THIRD_EIGHT_RELEASED = False", source)
         self.assertIn("V10_SECOND_EIGHT_ACCEPTED_BASELINE", source)
         self.assertIn("v10_third_eight_stage_keys", source)
         self.assertIn("v10_third_eight:", master)
