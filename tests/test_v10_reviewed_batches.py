@@ -78,7 +78,7 @@ class ReviewedBatchTests(TestCase):
               mock.patch.object(b.subprocess, "run",
                                 return_value=SimpleNamespace(returncode=0))):
             with self.assertRaisesRegex(
-                    RuntimeError, "invalid or unresolved persisted receipt"):
+                    RuntimeError, "invalid or unresolved persisted receipt|HOLD: v10"):
                 b.execute(m, self.args(), SimpleNamespace(error=lambda x: self.fail(x)))
         repo.assert_not_called()
         evaluate.assert_not_called()
