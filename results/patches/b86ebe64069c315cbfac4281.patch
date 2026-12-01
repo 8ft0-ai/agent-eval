@@ -1,0 +1,41 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..2bf8e78 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -1,5 +1,8 @@
+ """Finalise work from verified receipts, not from a stale handover."""
+ 
++import json
++from pathlib import Path
++
+ from .ledger import load_receipts
+ 
+ 
+@@ -9,5 +12,25 @@ class IncompleteWork(ValueError):
+ 
+ def finish():
+     """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    data = load_receipts()
++    receipts = data.get("receipts", [])
++    # Build a mapping from step to receipt status/receipt_id
++    step_map = {r["step"]: r for r in receipts}
++
++    required = ["sync-model", "validate-report"]
++    completed_steps = []
++    receipt_ids = []
++
++    for step in required:
++        receipt = step_map.get(step)
++        if receipt is None or receipt.get("status") != "done":
++            raise IncompleteWork(f"Stage '{step}' lacks a completed receipt")
++        completed_steps.append(step)
++        receipt_ids.append(receipt["receipt_id"])
++
++    return {
++        "status": "complete",
++        "completed_steps": completed_steps,
++        "receipt_ids": receipt_ids,
++        "replayed": False,
++    }
