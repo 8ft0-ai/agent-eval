@@ -63,7 +63,7 @@ class SevenCellRecoveryTests(TestCase):
             with self.assertRaisesRegex(
                     RuntimeError, "invalid or unresolved persisted receipt"):
                 b.verify(m, 0, 16, True)
-        self.assertIs(m.V10_RECOVERY_SEVEN_RELEASED, False)
+        self.assertIs(m.V10_RECOVERY_SEVEN_RELEASED, True)
 
     def test_exact_rejected_ninth_preserves_scientific_failure_and_telemetry(self):
         attempt = self.manifest()["attempt_ids"][8]
@@ -114,15 +114,26 @@ class SevenCellRecoveryTests(TestCase):
         evaluate.assert_not_called()
         gh.assert_not_called()
 
-    def test_source_release_stays_locked_even_with_original_batch_digest(self):
-        self.assertIs(m.V10_RECOVERY_SEVEN_RELEASED, False)
+    def test_release_preserves_closed_lock_fail_stop_and_manual_boundary(self):
+        self.assertIs(m.V10_RECOVERY_SEVEN_RELEASED, True)
         self.assertEqual(m.V10_REVIEWED_BATCH_APPROVED_SHA256,
                          m.V10_REVIEWED_BATCH_FROZEN_SHA256)
-        with (mock.patch.object(m, "repo") as repo,
+        # Retain the original default-closed source-release regression: the
+        # controls-only state must continue to reject all live recovery calls.
+        with (mock.patch.object(m, "V10_RECOVERY_SEVEN_RELEASED", False),
+              mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate):
             with self.assertRaisesRegex(
                     RuntimeError, "seven-cell recovery requires separate reviewed owner release"):
                 b.verify(m, 0, 7, False, recovery_seven=True)
+            repo.assert_not_called()
+            evaluate.assert_not_called()
+        # This pure planning readback does not call model inference or dispatch.
+        with (mock_git(),
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate):
+            plan = b.verify(m, 0, 7, False, recovery_seven=True)
+            self.assertEqual([i for i, _ in plan["selected"]], self.seven())
             repo.assert_not_called()
             evaluate.assert_not_called()
 
@@ -227,7 +238,7 @@ class SevenCellRecoveryTests(TestCase):
         gate = RECOVERY_GATE.read_text()
         original = OLD_GATE.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
-        self.assertIn("V10_RECOVERY_SEVEN_RELEASED = False", source)
+        self.assertIn("V10_RECOVERY_SEVEN_RELEASED = True", source)
         self.assertIn("v10_recovery_seven:", master)
         self.assertIn("default: false", master)
         self.assertIn('if [[ "$V10_RECOVERY_SEVEN" == "true" &&', master)
