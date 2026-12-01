@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 21 | 21 | 21 |
+| `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 21 | 21 | 22 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `smoke-no-credential` | 0 | 1 | 1 |
@@ -32,7 +32,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | mini | 28/30/30 | 17/18/18 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 20/21/21 | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 14/16/16 | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
-| pi | 7/8/8 | 3/3/3 | 0/0/0 | 0/0/0 | 0/0/0 |
+| pi | 7/8/8 | 3/3/4 | 0/0/0 | 0/0/0 | 0/0/0 |
 | copilot | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | claude | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | continue | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -42,7 +42,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 217; historical/unavailable: 2.
+Instrumented: 217; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -278,7 +278,7 @@ Known output token subtotal across graded tasks: 888390 (coverage: 147/198 compl
 | mini | 48 | 45 | 48 | 48 | 48 | 0 |
 | cline | 29 | 28 | 25 | 29 | 29 | 0 |
 | goose | 24 | 22 | 21 | 24 | 24 | 0 |
-| pi | 11 | 10 | 11 | 11 | 11 | 0 |
+| pi | 12 | 10 | 11 | 11 | 11 | 0 |
 | copilot | 8 | 8 | 8 | 8 | 8 | 0 |
 | claude | 8 | 7 | 8 | 8 | 8 | 0 |
 | continue | 8 | 8 | 8 | 8 | 8 | 0 |
@@ -295,6 +295,7 @@ Known output token subtotal across graded tasks: 888390 (coverage: 147/198 compl
 | 02d28a558ff82f86350faea2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231289783) |
 | 0528db74537ddc6164f63952 | mini | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220870128) |
 | 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
+| 06c2e382b459ff65c026164e | pi | lightning | recovery.stale_handover_001 | 1 | dispatch_intent | — | — | — | — | — |
 | 071dfbaf5af6c3a8cc9a050b | opencode | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232324354) |
 | 07ae422845436aa93e68bcd7 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308573131) |
 | 095bab0a97c4c7d673c46109 | cline | ultra | security.auth_boundary_repair_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239164090) |
