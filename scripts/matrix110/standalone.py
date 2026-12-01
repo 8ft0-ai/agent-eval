@@ -96,9 +96,10 @@ V10_THIRD_EIGHT_ACCEPTED_BASELINE = "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680"
 # actual inference still needs owner-initiated manual workflow_dispatch.
 V10_REVIEWED_BATCH_FROZEN_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
 V10_REVIEWED_BATCH_APPROVED_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
-# Controls-only recovery: an independent, separately approved release may turn
-# this True after preserving the original ungradeable ninth receipt.
-V10_RECOVERY_SEVEN_RELEASED = False
+# Separate source-release candidate after reviewed controls-only PR #55.
+# This enables only the frozen seven-cell recovery path; manual workflow
+# authorise_recovery=false remains an independent default-off dispatch gate.
+V10_RECOVERY_SEVEN_RELEASED = True
 # Controls-only change. A separate independently reviewed owner release
 # must flip this lock; merging these controls cannot dispatch candidate inference.
 V10_FOURTH_EIGHT_RELEASED = False
