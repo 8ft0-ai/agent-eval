@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -83,6 +83,10 @@ V7_COMPLETED_MANIFEST = ROOT / "scripts/matrix110/v7_completed_77.json"
 V7_COMPLETED_REVISION = "34553b200c0172cf5e35de844558d296967a635a"
 V7_COMPLETED_CONFIGURATION = "full-440-v7-route-qualified-20261130"
 V9_REMAINING_CONFIGURATION = "full-440-v9-remaining-20261201"
+V9_COMPLETED_REVISION = "fcfe616f129650984fff1a6abaee3569476a039b"
+V9_COMPLETED_BASELINE = "bfe8a83314ff261e372cf5ab54cd612bdaa4a56e"
+V10_REMAINING_CONFIGURATION = "full-440-v10-remaining-20261201"
+V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
 
 
 def combination_key(record):
@@ -132,6 +136,65 @@ def verified_v7_completed_keys():
         raise RuntimeError("Frozen v7 outcomes changed")
     if {key[0] for key in keys} != set(MODELS):
         raise RuntimeError("Historical route census incomplete")
+    return keys
+
+
+def verified_prior_105_completed_keys():
+    """Verify original 77 v7 and 28 v9 first-pass results without reclassifying."""
+    keys = verified_v7_completed_keys()
+    records = [json.loads(path.read_text()) for path in
+               (ROOT / "results/attempts").glob("*.json")]
+    cohort = [r for r in records
+              if r.get("configuration") == V9_REMAINING_CONFIGURATION]
+    if len(cohort) != 28:
+        raise RuntimeError("Frozen v9 completion count mismatch")
+    statuses = {}
+    historical_ids = [
+        item["attempt_id"] for item in
+        json.loads(V7_COMPLETED_MANIFEST.read_text())["completed"]
+    ]
+    for record in cohort:
+        if (record.get("model") not in MODELS
+                or record.get("agent") not in AGENTS
+                or record.get("task") not in TASKS
+                or type(record.get("repetition")) is not int
+                or record["repetition"] != 1
+                or record.get("status") not in TERMINAL):
+            raise RuntimeError("Invalid frozen v9 first-pass result")
+        ident, expected = next(queue(
+            [record["agent"]], [record["model"]], [record["task"]],
+            1, V9_COMPLETED_REVISION, V9_REMAINING_CONFIGURATION))
+        if (record.get("attempt_id") != ident
+                or any(record.get(k) != v for k, v in expected.items())):
+            raise RuntimeError("Frozen v9 receipt identity mismatch")
+        key = combination_key(record)
+        if key in keys:
+            raise RuntimeError("Duplicate historical first-pass cell")
+        keys.add(key)
+        historical_ids.append(ident)
+        status = record["status"]
+        statuses[status] = statuses.get(status, 0) + 1
+    if statuses != {"graded": 22, "ungradeable": 4, "provider_blocked": 2}:
+        raise RuntimeError("Frozen v9 status census changed")
+    if len(keys) != 105:
+        raise RuntimeError("Original 105 first-pass combinations do not reconcile")
+    # Verify all 105 committed historical receipts, source patches and telemetry
+    # against the accepted baseline. New v10 receipts do not enter this comparison.
+    if subprocess.run(["git", "merge-base", "--is-ancestor",
+                       V9_COMPLETED_BASELINE, "HEAD"], cwd=ROOT,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      timeout=20).returncode:
+        raise RuntimeError("Original 105-result baseline not an ancestor")
+    paths = []
+    for ident in historical_ids:
+        paths.extend((f"results/attempts/{ident}.json",
+                      f"results/patches/{ident}.patch",
+                      f"results/telemetry/{ident}.jsonl"))
+    if subprocess.run(["git", "diff", "--quiet",
+                       V9_COMPLETED_BASELINE, "HEAD", "--", *paths],
+                      cwd=ROOT, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL, timeout=20).returncode:
+        raise RuntimeError("Original 105 committed evidence paths changed")
     return keys
 
 def runs(repository):
@@ -198,7 +261,7 @@ def identity_qualification(ref, model, receipt):
         return "model_identity_unverified"
     if served == [requested]:
         return "provider_response_exact"
-    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9"}
+    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10"}
             and receipt.get("model_identity_policy") == IDENTITY_POLICY
             and model == "super"
             and requested == SUPER_REQUESTED
@@ -674,6 +737,8 @@ def main():
     p.add_argument("--auto-continue", action="store_true", help="Dispatch the next bounded master run automatically")
     p.add_argument("--exclude-v7-completed", action="store_true",
                    help="For pinned v9 continuation only, exclude exactly 77 verified v7 first-pass cells")
+    p.add_argument("--exclude-prior-105-completed", action="store_true",
+                   help="For pinned v10 first-pass continuation, exclude all verified v7 and v9 cells")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -700,6 +765,19 @@ def main():
             p.error("v7 exclusion requires the complete pinned v9 first-pass grid")
         excluded = verified_v7_completed_keys()
         print(f"Frozen v7 exclusions verified: {len(excluded)}; eligible v9 first-pass cells: "
+              f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}", flush=True)
+    if args.exclude_prior_105_completed:
+        # Do not use a mutable runner or partial grid to bypass old evidence.
+        if (args.exclude_v7_completed
+                or REF != "standalone-public-v10"
+                or args.configuration != V10_REMAINING_CONFIGURATION
+                or args.repeats != 1
+                or set(agents) != set(AGENTS)
+                or set(models) != set(MODELS)
+                or set(tasks) != set(TASKS)):
+            p.error("105-cell exclusion requires complete pinned v10 first-pass grid")
+        excluded = verified_prior_105_completed_keys()
+        print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
               f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}", flush=True)
     repository = "dry-run/local" if args.dry_run else repo()
     sha = "0" * 40 if args.dry_run else revision(repository)
