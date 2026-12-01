@@ -43,7 +43,8 @@ class RelayTests(TestCase):
             budget_exhausted=threading.Event(), transient_retries=0,
             retry_wait_seconds=[], transport_error_types=[],
             logical_requests=0, telemetry_events=[], run_id="synthetic",
-            ultra_paced=False, request_spacing=0.0, next_upstream_at=0.0,
+            ultra_paced=False, lightning_scored_timeout=False,
+            request_spacing=0.0, next_upstream_at=0.0,
             source_revision="a"*40, provider="NVIDIA",
             observe=mock.Mock(),
         )
@@ -124,23 +125,29 @@ class RelayTests(TestCase):
         self.assertEqual(handler.server.local_budget_rejections, 1)
         handler.send_error.assert_called_once_with(429)
 
-    def test_v9_upstream_socket_policy_scoped_to_scored_ultra_only(self):
+    def test_candidate_v10_upstream_socket_policy_scoped_to_scored_lightning(self):
         self.assertEqual(module.UPSTREAM_SOCKET_TIMEOUT_SECONDS, 35)
         self.assertEqual(module.ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS, 90)
+        self.assertEqual(module.LIGHTNING_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS, 90)
         for phase, profile, expected in (
             ("score", "ultra", 90),
-            ("score", "lightning", 35),
+            ("score", "lightning", 90),
             ("score", "super", 35),
+            ("score", "bolt", 35),
+            ("score", "minimax", 35),
             ("diagnostic", "ultra", 35),
+            ("diagnostic", "lightning", 35),
             ("probe", "ultra", 35),
+            ("probe", "lightning", 35),
         ):
             with self.subTest(phase=phase, profile=profile):
                 with mock.patch.dict(os.environ, {
                     "SCREEN_PHASE": phase, "PILOT_MODEL_PROFILE": profile
                 }):
                     policy = runpy.run_path(str(SCRIPT))
-                self.assertEqual(policy["upstream_socket_timeout"](policy["ULTRA_PACED"]),
-                                 expected)
+                scored_lightning = phase == "score" and profile == "lightning"
+                self.assertEqual(policy["upstream_socket_timeout"](
+                    policy["ULTRA_PACED"], scored_lightning), expected)
                 self.assertEqual(policy["SCORED_CIRCUIT_BREAKER_SECONDS"], 900)
                 self.assertEqual(policy["SCORED_CIRCUIT_BREAKER_REQUESTS"], 128)
 
@@ -180,6 +187,65 @@ class RelayTests(TestCase):
                 self.assertEqual(handler.server.transport_error_types, ["TimeoutError"])
                 handler.send_response.assert_not_called()
         self.assertEqual(seen, [35, 90])
+
+    def test_candidate_v10_scored_lightning_accepts_40s_header_inactivity(self):
+        timeouts = []
+        class DelayedHeaders:
+            def __init__(self, _host, timeout):
+                timeouts.append(timeout)
+                self.timeout = timeout
+            def request(self, *_args, **_kwargs):
+                pass
+            def getresponse(self):
+                if self.timeout <= 40:
+                    raise TimeoutError("synthetic_40s_header_inactivity")
+                return FakeResponse(200)
+            def close(self):
+                pass
+
+        for scored_lightning, status, error in (
+            (False, None, "timeout"), (True, 200, None)
+        ):
+            handler, _, _ = self.handler([])
+            handler.server.lightning_scored_timeout = scored_lightning
+            handler.server.ultra_paced = False
+            with mock.patch.object(module.http.client, "HTTPSConnection", DelayedHeaders):
+                handler.do_POST()
+            self.assertEqual(handler.server.statuses, [status])
+            self.assertEqual(handler.server.telemetry_events[0]["error"], error)
+            self.assertEqual(handler.server.transient_retries, 0)
+            self.assertEqual(handler.server.retry_wait_seconds, [])
+            self.assertFalse(handler.server.budget_exhausted.is_set())
+            if scored_lightning:
+                handler.send_response.assert_called_once_with(200)
+                self.assertEqual(handler.server.transport_error_types, [])
+            else:
+                handler.send_response.assert_not_called()
+                self.assertEqual(handler.server.transport_error_types, ["TimeoutError"])
+        self.assertEqual(timeouts, [35, 90])
+
+    def test_candidate_v10_scored_lightning_90s_timeout_still_fails_closed(self):
+        handler, _, _ = self.handler([])
+        handler.server.lightning_scored_timeout = True
+        observed = []
+        class TimedOut:
+            def __init__(self, _host, timeout):
+                observed.append(timeout)
+            def request(self, *_args, **_kwargs):
+                pass
+            def getresponse(self):
+                raise TimeoutError("synthetic_90s_lightning_idle_timeout")
+            def close(self):
+                pass
+        with mock.patch.object(module.http.client, "HTTPSConnection", TimedOut):
+            handler.do_POST()
+        self.assertEqual(observed, [90])
+        self.assertEqual(handler.server.statuses, [None])
+        self.assertEqual(handler.server.transport_error_types, ["TimeoutError"])
+        self.assertEqual(handler.server.telemetry_events[0]["error"], "timeout")
+        self.assertEqual(handler.server.transient_retries, 0)
+        self.assertFalse(handler.server.budget_exhausted.is_set())
+        handler.send_response.assert_not_called()
 
     def test_v9_real_90s_upstream_timeout_fails_closed_without_retry(self):
         handler, _, _ = self.handler([])
