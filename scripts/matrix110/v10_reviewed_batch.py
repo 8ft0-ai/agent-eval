@@ -101,6 +101,11 @@ def verify(m, chunk_index, requested_max, dry_run):
     chunk_ids = ids[chunk_index * limit:(chunk_index + 1) * limit]
     if requested_max != len(chunk_ids):
         _fail("max-cells must exactly match this manifest chunk")
+    # This freeze is enforced on *every* path, including push-triggered
+    # credential-free previews; editing the manifest requires another review.
+    if digest != m.V10_REVIEWED_BATCH_FROZEN_SHA256:
+        _fail("frozen manifest digest changed without reviewed controls update")
+    # Only a separate, reviewed source-release change enables actual inference.
     if not dry_run and digest != m.V10_REVIEWED_BATCH_APPROVED_SHA256:
         _fail("source release digest not approved; separate reviewed merge required")
 
