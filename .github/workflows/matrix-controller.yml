@@ -40,7 +40,12 @@ on:
         default: '8'
         type: string
       v10_continuation:
-        description: Owner-reviewed next-eight Lightning authority only; never recursive
+        description: Owner-reviewed v10 bounded continuation; never recursive
+        required: true
+        default: false
+        type: boolean
+      v10_third_eight:
+        description: Separate reviewed third-eight release authority; default HOLD
         required: true
         default: false
         type: boolean
@@ -76,9 +81,13 @@ jobs:
           CONFIGURATION: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'full-440-v4-20261129' || github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
           AUTO_CONTINUE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && !contains(github.event.head_commit.message, '[one-batch-only]') && 'true' || github.event_name == 'push' && 'false' || inputs.auto_continue }}
           V10_CONTINUATION: ${{ inputs.v10_continuation }}
+          V10_THIRD_EIGHT: ${{ inputs.v10_third_eight }}
         run: |
           set -euo pipefail
           # Explicit, fail-closed pin for every full-440-v6 controller continuation.
+          if [[ "$V10_THIRD_EIGHT" == "true" && ( "$CONFIGURATION" != "full-440-v10-remaining-20261201" || "$V10_CONTINUATION" != "true" ) ]]; then
+            echo "HOLD: third-eight release requires v10 full-grid continuation"; exit 1
+          fi
           # All other historical configurations retain the v4 default runner.
           if [[ "$CONFIGURATION" == "full-440-v6-20261130" ]]; then
             expected=d62bf8161aa269e217dc57595218c1ba8afd0e28
@@ -135,6 +144,9 @@ jobs:
             flags+=(--exclude-prior-105-completed)
             if [[ "$V10_CONTINUATION" == "true" ]]; then
               flags+=(--v10-continuation-approved)
+            fi
+            if [[ "$V10_THIRD_EIGHT" == "true" ]]; then
+              flags+=(--v10-third-eight-approved)
             fi
           fi
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
