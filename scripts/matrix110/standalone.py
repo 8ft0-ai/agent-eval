@@ -89,6 +89,10 @@ V10_REMAINING_CONFIGURATION = "full-440-v10-remaining-20261201"
 V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
 V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
+V10_SECOND_EIGHT_ACCEPTED_BASELINE = "2a17886a6bfe4693e77bdc0edf4faa0f79ea7cd6"
+# A new source gate applies only to the third eight. Main has no such
+# gate until a separately reviewed, owner-authorised merge.
+V10_THIRD_EIGHT_RELEASED = True
 # Separate owner-authorised release is required AFTER this control PR is reviewed.
 # A direct master workflow_dispatch cannot activate broader inference on its own.
 # This reviewed release candidate may be merged only by separate owner decision.
@@ -255,10 +259,39 @@ def v10_next_eight_stage_keys(excluded, first=None):
     return frozenset(eligible[V10_FIRST_STAGE_CELLS:])
 
 
-def verified_v10_first_eight_acceptance(excluded):
+V10_THIRD_EIGHT_COHORT = (
+    ("lightning", "goose", TASKS[6], 1),
+    ("lightning", "goose", TASKS[7], 1),
+    *(("lightning", "pi", task, 1) for task in TASKS[:6]),
+)
+
+
+def v10_third_eight_stage_keys(excluded, first=None, second=None):
+    """Freeze v10 positions 17-24 against the *original* 105-cell exclusion."""
+    first = v10_first_stage_keys(excluded) if first is None else first
+    second = v10_next_eight_stage_keys(excluded, first) if second is None else second
+    eligible = []
+    for _, config in queue(AGENTS, MODELS, TASKS, 1,
+                           V10_RUNNER_REVISION, V10_REMAINING_CONFIGURATION):
+        key = combination_key(config)
+        if key not in excluded:
+            eligible.append(key)
+            if len(eligible) == 3 * V10_FIRST_STAGE_CELLS:
+                break
+    if (len(eligible) != 3 * V10_FIRST_STAGE_CELLS
+            or frozenset(eligible[:8]) != first
+            or frozenset(eligible[8:16]) != second
+            or tuple(eligible[16:24]) != V10_THIRD_EIGHT_COHORT):
+        raise RuntimeError("Frozen v10 third-eight Lightning cohort cannot be established")
+    return frozenset(eligible[16:24])
+
+
+def verified_v10_first_eight_acceptance(excluded, *, allow_third=False):
     """Fail closed on any changed initial v10 evidence before wider continuation."""
     first = v10_first_stage_keys(excluded)
     next_eight = v10_next_eight_stage_keys(excluded, first)
+    third_eight = (v10_third_eight_stage_keys(excluded, first, next_eight)
+                   if allow_third else frozenset())
     records = [json.loads(path.read_text()) for path in
                (ROOT / "results/attempts").glob("*.json")]
     cohort = [r for r in records
@@ -284,8 +317,8 @@ def verified_v10_first_eight_acceptance(excluded):
             raise RuntimeError("v10 continuation receipt identity or uniqueness mismatch")
         observed.add(key)
         if key not in first:
-            if key not in next_eight:
-                raise RuntimeError("HOLD: v10 receipt outside authorised next-eight cohort")
+            if key not in next_eight and key not in third_eight:
+                raise RuntimeError("HOLD: v10 receipt outside authorised release cohort")
             # Scan every persisted post-first-eight receipt *before* any
             # candidate dispatch, including when this is a new workflow run.
             # Also reject graded interim receipts containing transport failures:
@@ -347,6 +380,92 @@ def verified_v10_first_eight_acceptance(excluded):
                       stderr=subprocess.DEVNULL, timeout=20).returncode:
         raise RuntimeError("Accepted v10 first-eight evidence paths changed")
     return first
+
+
+def verified_v10_second_eight_acceptance(excluded, first):
+    """Validate all eight second-stage results against the accepted 121-cell baseline.
+
+    The Goose refactor grade is 75% (3/4), a genuine scored shortfall,
+    not an inference transport failure. Do not upgrade, rerun or discard it.
+    """
+    second = v10_next_eight_stage_keys(excluded, first)
+    seen = set()
+    accepted_ids = []
+    request_count = passed = visible = 0
+    for path in (ROOT / "results/attempts").glob("*.json"):
+        record = json.loads(path.read_text())
+        if record.get("configuration") != V10_REMAINING_CONFIGURATION:
+            continue
+        key = combination_key(record)
+        if key not in second:
+            continue
+        ident, expected = next(queue(
+            [record["agent"]], [record["model"]], [record["task"]], 1,
+            V10_RUNNER_REVISION, V10_REMAINING_CONFIGURATION))
+        grade = record.get("grade")
+        patch_digest = record.get("patch_sha256")
+        expected_score = (75 if key == ("lightning", "goose", TASKS[5], 1)
+                          else 100)
+        if (key in seen or key in excluded or key in first
+                or record.get("attempt_id") != ident
+                or any(record.get(k) != v for k, v in expected.items())
+                or record.get("status") != "graded"
+                or record.get("agent_exit") != 0
+                or record.get("clean_exit") is not True
+                or record.get("model_identity_qualification") != "provider_response_exact"
+                or record.get("reported_models") != [record.get("requested_model")]
+                or record.get("model") != "lightning"
+                or record.get("failure_categories")
+                or type(record.get("run_id")) is not int
+                or record["run_id"] <= 0
+                or type(record.get("requests")) is not int
+                or record["requests"] < 1
+                or record.get("provider_statuses") != [200] * record["requests"]
+                or not isinstance(grade, dict)
+                or grade.get("score_percent") != expected_score
+                or type(grade.get("visible_total")) is not int
+                or grade["visible_total"] < 1
+                or type(grade.get("visible_passed")) is not int
+                or not 0 <= grade["visible_passed"] <= grade["visible_total"]
+                or not isinstance(patch_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", patch_digest)
+                or not isinstance(record.get("grade_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["grade_sha256"])
+                or not isinstance(record.get("telemetry_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["telemetry_sha256"])):
+            raise RuntimeError("Accepted v10 second-eight outcome or provenance mismatch")
+        verified_public_grade(grade, record["task"], patch_digest)
+        patch_path = ROOT / "results/patches" / (ident + ".patch")
+        telemetry_path = ROOT / "results/telemetry" / (ident + ".jsonl")
+        if (not patch_path.is_file() or not telemetry_path.is_file()
+                or sha256(patch_path.read_bytes()).hexdigest() != patch_digest
+                or sha256(telemetry_path.read_bytes()).hexdigest()
+                   != record["telemetry_sha256"]):
+            raise RuntimeError("Accepted v10 second-eight source or telemetry digest mismatch")
+        seen.add(key)
+        accepted_ids.append(ident)
+        request_count += record["requests"]
+        passed += grade["visible_passed"]
+        visible += grade["visible_total"]
+    if (seen != second or len(accepted_ids) != 8
+            or request_count != 185 or (passed, visible) != (31, 32)):
+        raise RuntimeError("Accepted v10 second-eight census does not reconcile")
+    if subprocess.run(["git", "merge-base", "--is-ancestor",
+                       V10_SECOND_EIGHT_ACCEPTED_BASELINE, "HEAD"], cwd=ROOT,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      timeout=20).returncode:
+        raise RuntimeError("Accepted v10 121-result baseline not an ancestor")
+    paths = []
+    for ident in accepted_ids:
+        paths.extend((f"results/attempts/{ident}.json",
+                      f"results/patches/{ident}.patch",
+                      f"results/telemetry/{ident}.jsonl"))
+    if subprocess.run(["git", "diff", "--quiet",
+                       V10_SECOND_EIGHT_ACCEPTED_BASELINE, "HEAD", "--", *paths],
+                      cwd=ROOT, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL, timeout=20).returncode:
+        raise RuntimeError("Accepted v10 second-eight evidence paths changed")
+    return second
 
 
 def runs(repository):
@@ -893,6 +1012,8 @@ def main():
                    help="For pinned v10 first-pass continuation, exclude all verified v7 and v9 cells")
     p.add_argument("--v10-continuation-approved", action="store_true",
                    help="Explicit separately reviewed next-eight v10 Lightning release only")
+    p.add_argument("--v10-third-eight-approved", action="store_true",
+                   help="Explicit separately reviewed third-eight v10 Lightning release only")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -942,23 +1063,38 @@ def main():
             p.error("HOLD: v10 next-eight release forbids recursive continuation")
         if args.v10_continuation_approved and not args.dry_run and not V10_CONTINUATION_RELEASED:
             p.error("HOLD: v10 next-eight requires separate owner merge decision")
+        if args.v10_third_eight_approved and not args.v10_continuation_approved:
+            p.error("HOLD: v10 third-eight requires approved v10 continuation")
+        if args.v10_third_eight_approved and not args.dry_run and not V10_THIRD_EIGHT_RELEASED:
+            p.error("HOLD: v10 third-eight requires separate owner merge decision")
         excluded = verified_prior_105_completed_keys()
         if args.v10_continuation_approved:
-            accepted = verified_v10_first_eight_acceptance(excluded)
+            if args.v10_third_eight_approved:
+                accepted = verified_v10_first_eight_acceptance(excluded, allow_third=True)
+            else:
+                accepted = verified_v10_first_eight_acceptance(excluded)
             next_eight = v10_next_eight_stage_keys(excluded, accepted)
-            # The shared controller (not merely the manual gate) enforces the
-            # frozen scope even on a direct workflow_dispatch or repeated run.
-            first_stage = frozenset(accepted | next_eight)
-            print(f"Accepted v10 first-eight verified: {len(accepted)}; "
-                  "113 historical+v10 first passes; 327 initially remaining", flush=True)
-            print("Frozen v10 next-eight Lightning cohort: 2 Cline, 6 Goose; "
-                  "single batch; no recursion", flush=True)
+            if args.v10_third_eight_approved:
+                second_accepted = verified_v10_second_eight_acceptance(excluded, accepted)
+                third_eight = v10_third_eight_stage_keys(excluded, accepted, second_accepted)
+                first_stage = frozenset(accepted | second_accepted | third_eight)
+                print("Accepted v10 first 16 verified: 16; 121 historical+v10 first passes; "
+                      "319 initially remaining", flush=True)
+                print("Frozen v10 third-eight Lightning cohort: 2 Goose, 6 Pi; "
+                      "single batch; no recursion", flush=True)
+            else:
+                # Old second-stage entrypoint cannot advance beyond original cell 16.
+                first_stage = frozenset(accepted | next_eight)
+                print(f"Accepted v10 first-eight verified: {len(accepted)}; "
+                      "113 historical+v10 first passes; 327 initially remaining", flush=True)
+                print("Frozen v10 next-eight Lightning cohort: 2 Cline, 6 Goose; "
+                      "single batch; no recursion", flush=True)
         else:
             first_stage = v10_first_stage_keys(excluded)
             print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
                   f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}; "
                   f"first-stage ceiling: {len(first_stage)}", flush=True)
-    elif args.exclude_prior_105_completed or args.v10_continuation_approved:
+    elif args.exclude_prior_105_completed or args.v10_continuation_approved or args.v10_third_eight_approved:
         p.error("v10 exclusions and continuation require the pinned v10 first-pass grid")
     repository = "dry-run/local" if args.dry_run else repo()
     # Use the immutable v10 runner SHA even in dry-run, so the preview skips
@@ -973,9 +1109,11 @@ def main():
             continue
         if args.v10_continuation_approved and key in accepted:
             continue
+        if args.v10_third_eight_approved and key in second_accepted:
+            continue
         if first_stage is not None and key not in first_stage:
             if args.v10_continuation_approved:
-                print("v10 next-eight stage exhausted; further release requires separate approval", flush=True)
+                print("v10 reviewed stage exhausted; further release requires separate approval", flush=True)
             else:
                 print("v10 first-eight stage exhausted; broader continuation requires separate approval", flush=True)
             break
