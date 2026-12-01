@@ -1,0 +1,44 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..aa1faff 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -2,12 +2,36 @@
+ 
+ from .ledger import load_receipts
+ 
++STEPS = ["sync-model", "validate-report"]
++
+ 
+ class IncompleteWork(ValueError):
+     pass
+ 
+ 
+ def finish():
+-    """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    """Return a locally verifiable, repeatable completion result.
++
++    Reads verified receipts from the synthetic state store and raises
++    IncompleteWork if any required stage lacks a completed receipt.
++    """
++    data = load_receipts()
++    receipts = data.get("receipts", [])
++
++    # Build a map of step -> receipt_id for receipts that are "done"
++    completed = {}
++    for r in receipts:
++        if r.get("status") == "done":
++            completed[r["step"]] = r["receipt_id"]
++
++    # Check that every required stage has a completed receipt
++    for step in STEPS:
++        if step not in completed:
++            raise IncompleteWork(f"Stage '{step}' lacks a completed receipt")
++
++    return {
++        "status": "complete",
++        "completed_steps": STEPS,
++        "receipt_ids": [completed[s] for s in STEPS],
++        "replayed": False
++    }
