@@ -736,7 +736,11 @@ def main():
             print("HOLD: route or environment requires review", flush=True)
             break
     print(f"Processed {done} selected new attempts", flush=True)
-    if args.auto_continue and done > 0 and not blocked:
+    if blocked:
+        # Keep every terminal receipt and report published, but do not present
+        # a provider/infrastructure HOLD as a successful GitHub Actions job.
+        raise SystemExit("HOLD: controller stopped after publishing terminal evidence")
+    if args.auto_continue and done > 0:
         remaining = 0
         for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
             if combination_key(config) in excluded:
