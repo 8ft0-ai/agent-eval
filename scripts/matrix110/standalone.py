@@ -90,9 +90,10 @@ V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
 V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 V10_SECOND_EIGHT_ACCEPTED_BASELINE = "2a17886a6bfe4693e77bdc0edf4faa0f79ea7cd6"
-# A new source gate applies only to the third eight. Main has no such
-# gate until a separately reviewed, owner-authorised merge.
-V10_THIRD_EIGHT_RELEASED = True
+# Third-eight controls may merge independently of the inference release.
+# A separate, owner-authorised and reviewed source change must set this True.
+# No direct master dispatch may bypass this False release lock.
+V10_THIRD_EIGHT_RELEASED = False
 # Separate owner-authorised release is required AFTER this control PR is reviewed.
 # A direct master workflow_dispatch cannot activate broader inference on its own.
 # This reviewed release candidate may be merged only by separate owner decision.
