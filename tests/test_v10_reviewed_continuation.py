@@ -29,6 +29,21 @@ class ReviewedV10ContinuationTests(TestCase):
         return prior
 
     @staticmethod
+    def reviewed_later_keys(prior):
+        """Explicitly permit only the frozen manifest prefix in history tests.
+
+        Runtime dispatch without --v10-reviewed-batch still rejects these
+        newly persisted receipts; tests do not grant execution authority.
+        """
+        manifest = json.loads((ROOT / "scripts/matrix110/v10_reviewed_batch.json").read_text())
+        ordered = [c for _, c in m.queue(
+            m.AGENTS, m.MODELS, m.TASKS, 1,
+            m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+            if m.combination_key(c) not in prior]
+        last = manifest["accepted_first_passes"] - 105 + len(manifest["attempt_ids"])
+        return frozenset(m.combination_key(c) for c in ordered[24:last])
+
+    @staticmethod
     def argv(*, max_cells="8", continuation=False, auto=False, exclusion=True):
         args = ["standalone.py", "--agents", ",".join(m.AGENTS),
                 "--models", ",".join(m.MODELS), "--tasks", ",".join(m.TASKS),
@@ -46,7 +61,9 @@ class ReviewedV10ContinuationTests(TestCase):
         prior = self.historical()
         with mock.patch.object(m.subprocess, "run",
                                return_value=SimpleNamespace(returncode=0)) as git:
-            keys = m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
+            keys = m.verified_v10_first_eight_acceptance(
+                    prior, allow_fourth=True,
+                    permitted_later_keys=self.reviewed_later_keys(prior))
         self.assertEqual(keys, m.v10_first_stage_keys(prior))
         self.assertEqual(len(keys), 8)
         self.assertEqual(git.call_count, 2)
@@ -64,12 +81,16 @@ class ReviewedV10ContinuationTests(TestCase):
         with mock.patch.object(m.subprocess, "run",
                                return_value=SimpleNamespace(returncode=1)):
             with self.assertRaisesRegex(RuntimeError, "baseline not an ancestor"):
-                m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
+                m.verified_v10_first_eight_acceptance(
+                    prior, allow_fourth=True,
+                    permitted_later_keys=self.reviewed_later_keys(prior))
         with mock.patch.object(m.subprocess, "run",
                                side_effect=[SimpleNamespace(returncode=0),
                                             SimpleNamespace(returncode=1)]):
             with self.assertRaisesRegex(RuntimeError, "evidence paths changed"):
-                m.verified_v10_first_eight_acceptance(prior, allow_fourth=True)
+                m.verified_v10_first_eight_acceptance(
+                    prior, allow_fourth=True,
+                    permitted_later_keys=self.reviewed_later_keys(prior))
 
     def test_unapproved_unbounded_or_recursive_v10_is_rejected(self):
         prior = self.historical()

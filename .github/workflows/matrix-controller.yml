@@ -54,6 +54,16 @@ on:
         required: true
         default: false
         type: boolean
+      v10_reviewed_batch:
+        description: Separate digest-approved reviewed batch manifest authority; default HOLD
+        required: true
+        default: false
+        type: boolean
+      v10_batch_chunk:
+        description: Explicit zero-based reviewed batch chunk index (never automatic)
+        required: true
+        default: '0'
+        type: string
 permissions:
   actions: write
   contents: write
@@ -88,6 +98,8 @@ jobs:
           V10_CONTINUATION: ${{ inputs.v10_continuation }}
           V10_THIRD_EIGHT: ${{ inputs.v10_third_eight }}
           V10_FOURTH_EIGHT: ${{ inputs.v10_fourth_eight }}
+          V10_REVIEWED_BATCH: ${{ inputs.v10_reviewed_batch }}
+          V10_BATCH_CHUNK: ${{ inputs.v10_batch_chunk }}
         run: |
           set -euo pipefail
           # Explicit, fail-closed pin for every full-440-v6 controller continuation.
@@ -96,6 +108,14 @@ jobs:
           fi
           if [[ "$V10_FOURTH_EIGHT" == "true" && ( "$V10_THIRD_EIGHT" != "true" || "$V10_CONTINUATION" != "true" || "$CONFIGURATION" != "full-440-v10-remaining-20261201" ) ]]; then
             echo "HOLD: fourth-eight requires approved third-eight and pinned v10 full-grid continuation"; exit 1
+          fi
+          if [[ "$V10_REVIEWED_BATCH" == "true" ]]; then
+            # Manifest mode is distinct from all previous hard-coded stages.
+            if [[ "$CONFIGURATION" != "full-440-v10-remaining-20261201" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$AUTO_CONTINUE" != "false" || ! "$MAX_CELLS" =~ ^([1-9]|1[0-6])$ || ! "$V10_BATCH_CHUNK" =~ ^(0|[1-9][0-9]?)$ ]]; then
+              echo "HOLD: reviewed manifest requires pinned v10, 1-16 serial cells, explicit chunk, and no legacy/recursive flags"; exit 1
+            fi
+          elif [[ "$V10_BATCH_CHUNK" != "0" && -n "$V10_BATCH_CHUNK" ]]; then
+            echo "HOLD: chunk index requires reviewed manifest authority"; exit 1
           fi
           # All other historical configurations retain the v4 default runner.
           if [[ "$CONFIGURATION" == "full-440-v6-20261130" ]]; then
@@ -122,7 +142,9 @@ jobs:
           elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
             # Defence in depth: direct workflow_dispatch cannot lift the
             # first-eight boundary or enable recursive continuation.
-            if [[ "$V10_CONTINUATION" == "true" ]]; then
+            if [[ "$V10_REVIEWED_BATCH" == "true" ]]; then
+              echo "Reviewed v10 manifest authority: max_cells=$MAX_CELLS chunk=$V10_BATCH_CHUNK, no recursion"
+            elif [[ "$V10_CONTINUATION" == "true" ]]; then
               if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]; then
                 echo "HOLD: reviewed v10 next-eight requires exactly eight cells and auto_continue=false"
                 exit 1
@@ -159,6 +181,9 @@ jobs:
             fi
             if [[ "$V10_FOURTH_EIGHT" == "true" ]]; then
               flags+=(--v10-fourth-eight-approved)
+            fi
+            if [[ "$V10_REVIEWED_BATCH" == "true" ]]; then
+              flags+=(--v10-reviewed-batch --v10-batch-chunk "$V10_BATCH_CHUNK")
             fi
           fi
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
