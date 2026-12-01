@@ -20,7 +20,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
 | `d862ada762deefe2c534d5a92e0ce549a315b4ec` | `v8-bridge-recovery-20261201` | 0 | 1 | 1 |
-| `fcfe616f129650984fff1a6abaee3569476a039b` | `full-440-v9-remaining-20261201` | 11 | 12 | 13 |
+| `fcfe616f129650984fff1a6abaee3569476a039b` | `full-440-v9-remaining-20261201` | 11 | 13 | 13 |
 | `fcfe616f129650984fff1a6abaee3569476a039b` | `v9-upstream-recovery-20261201` | 1 | 1 | 1 |
 
 ## Agent × model: pooled inventory only (8 first-pass tasks)
@@ -37,11 +37,11 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | continue | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | qwen | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | codex | 8/10/10 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
-| aider | 4/5/6 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| aider | 4/6/6 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 180; historical/unavailable: 3.
+Instrumented: 181; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -118,6 +118,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 4e03a1870d61c78e46242def | 14 | 0 | 0.0 | 3117.5 | 16096.1 | 247369 | 2033 | 247369 | 2033 | 1.0 |
 | 4e0f67e4da4c6bddd16f69fa | 24 | 12 | 0.6667 | 45.5 | 2364.4 | — | — | 44789 | 1265 | 1.0 |
 | 4eb1d7b8573df2627c0c385f | 16 | 0 | 0.0 | 7506.0 | 30053.8 | 240319 | 3968 | 240319 | 3968 | 1.0 |
+| 4f903b7b30b1fbcb0d61f896 | 2 | 0 | 0.0 | 16135.5 | 19421.8 | — | — | — | — | 0.0 |
 | 4f96d9a19463d085dcdfc199 | 34 | 0 | 0.0 | 2228.0 | 14758.3 | 262111 | 7339 | 262111 | 7339 | 1.0 |
 | 500c897e7c438a40dbad1cbe | 23 | 0 | 0.0 | 1494.0 | 5445.2 | 115388 | 3201 | 115388 | 3201 | 1.0 |
 | 526c34a6e7f9dfd8ef855ca0 | 21 | 0 | 0.0 | 2817.0 | 7096.0 | 113065 | 3544 | 113065 | 3544 | 1.0 |
@@ -246,7 +247,7 @@ Known output token subtotal across graded tasks: 577304 (coverage: 115/166 compl
 | continue | 8 | 8 | 8 | 8 | 8 | 0 |
 | qwen | 8 | 8 | 8 | 8 | 8 | 0 |
 | codex | 10 | 8 | 8 | 10 | 10 | 0 |
-| aider | 6 | 4 | 5 | 5 | 5 | 0 |
+| aider | 6 | 4 | 6 | 6 | 6 | 0 |
 
 ## Attempts
 
@@ -323,7 +324,7 @@ Known output token subtotal across graded tasks: 577304 (coverage: 115/166 compl
 | 4e03a1870d61c78e46242def | copilot | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46414654950) |
 | 4e0f67e4da4c6bddd16f69fa | cline | ultra | recovery.stale_handover_001 | 1 | graded | — | unclean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238662019) |
 | 4eb1d7b8573df2627c0c385f | qwen | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46439204906) |
-| 4f903b7b30b1fbcb0d61f896 | aider | ultra | refactor.backwards_compatible_api_001 | 1 | running | — | — | — | — | — |
+| 4f903b7b30b1fbcb0d61f896 | aider | ultra | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46540641491) |
 | 4f96d9a19463d085dcdfc199 | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46368121858) |
 | 500c897e7c438a40dbad1cbe | opencode | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218695735) |
 | 526c34a6e7f9dfd8ef855ca0 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46231716639) |

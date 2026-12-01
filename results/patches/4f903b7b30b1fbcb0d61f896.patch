@@ -1,0 +1,75 @@
+diff --git a/src/ledger/api.py b/src/ledger/api.py
+index df98ae8..ae5bd7f 100644
+--- a/src/ledger/api.py
++++ b/src/ledger/api.py
+@@ -1,17 +1,7 @@
+ """Public in-process activity API. Keep its signature and return schema."""
++from ledger.activity import select_entries
+ 
+ 
+ def list_activity(events, account_id):
+     """Select activity records in stable chronological order."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
+-    return selected
++    return select_entries(events, account_id)
+diff --git a/src/ledger/csv_export.py b/src/ledger/csv_export.py
+index 7664a1b..97ae302 100644
+--- a/src/ledger/csv_export.py
++++ b/src/ledger/csv_export.py
+@@ -1,21 +1,12 @@
+ """Public CSV export API. Keep CSV formatting and output contracts here."""
+ import csv
+ from io import StringIO
++from ledger.activity import select_entries
+ 
+ 
+ def export_activity_csv(events, account_id):
+     """Export matching activity using the stable public CSV schema."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    selected = select_entries(events, account_id)
+     output = StringIO()
+     writer = csv.writer(output, lineterminator="\n")
+     writer.writerow(("reference", "occurred_at", "amount_cents", "memo"))
+diff --git a/src/ledger/src/ledger/activity.py b/src/ledger/src/ledger/activity.py
+new file mode 100644
+index 0000000..097657a
+--- /dev/null
++++ b/src/ledger/src/ledger/activity.py
+@@ -0,0 +1,17 @@
++"""Canonical activity selection shared by public entry points."""
++
++
++def select_entries(events, account_id):
++    """Return normalized, sorted activity entries for the given account."""
++    selected = []
++    for event in events:
++        if event["account_id"] != account_id:
++            continue
++        selected.append({
++            "reference": str(event["reference"]).strip(),
++            "occurred_at": event["occurred_at"],
++            "amount_cents": int(event["amount_cents"]),
++            "memo": str(event.get("memo", "")),
++        })
++    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    return selected
