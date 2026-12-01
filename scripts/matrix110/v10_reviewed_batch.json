@@ -1,0 +1,27 @@
+{
+  "schema": "v10_reviewed_batch_v1",
+  "batch_id": "lightning-next16-after129-20261201",
+  "baseline_commit": "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680",
+  "accepted_first_passes": 129,
+  "configuration": "full-440-v10-remaining-20261201",
+  "runner_revision": "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e",
+  "max_cells_per_run": 16,
+  "attempt_ids": [
+    "97c854c9bacd163325e45439",
+    "f2baa6880a446655226d2fa3",
+    "216a43743b946b37d9581f5b",
+    "b021bf5efdfb23f6f6b970c9",
+    "bac2ba07a995475f35ec5c6e",
+    "c23f7023e2e62137244ee9f9",
+    "34c94284ee3f83c6a1052cc3",
+    "e3f9a5eb7d6576df55d5095f",
+    "db7cfb6684f4762e4d46c479",
+    "418721d46edb6a87e9c534c9",
+    "1b228f2d137437d2aba0a49d",
+    "e410944b4251a15267d71c4a",
+    "1ad484c55f7b3e91adf50598",
+    "f7675f169be4f860468545b4",
+    "494c39c31ef7bbf7adea98d6",
+    "caf6c8fb103e93c6f9e3db07"
+  ]
+}
