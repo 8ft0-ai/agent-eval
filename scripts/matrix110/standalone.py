@@ -87,6 +87,7 @@ V9_COMPLETED_REVISION = "fcfe616f129650984fff1a6abaee3569476a039b"
 V9_COMPLETED_BASELINE = "bfe8a83314ff261e372cf5ab54cd612bdaa4a56e"
 V10_REMAINING_CONFIGURATION = "full-440-v10-remaining-20261201"
 V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
+V10_FIRST_STAGE_CELLS = 8
 
 
 def combination_key(record):
@@ -196,6 +197,21 @@ def verified_prior_105_completed_keys():
                       stderr=subprocess.DEVNULL, timeout=20).returncode:
         raise RuntimeError("Original 105 committed evidence paths changed")
     return keys
+
+def v10_first_stage_keys(excluded):
+    """Freeze the *first* eight unattempted v10 grid slots, not any next eight."""
+    first = []
+    for _, config in queue(AGENTS, MODELS, TASKS, 1,
+                           V10_RUNNER_REVISION, V10_REMAINING_CONFIGURATION):
+        key = combination_key(config)
+        if key not in excluded:
+            first.append(key)
+            if len(first) == V10_FIRST_STAGE_CELLS:
+                break
+    if len(first) != V10_FIRST_STAGE_CELLS or len(set(first)) != len(first):
+        raise RuntimeError("Frozen v10 first-eight cohort cannot be established")
+    return frozenset(first)
+
 
 def runs(repository):
     return gh("run", "list", "-R", repository, "--workflow", WORKFLOW, "--limit", "100",
@@ -766,26 +782,39 @@ def main():
         excluded = verified_v7_completed_keys()
         print(f"Frozen v7 exclusions verified: {len(excluded)}; eligible v9 first-pass cells: "
               f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}", flush=True)
-    if args.exclude_prior_105_completed:
-        # Do not use a mutable runner or partial grid to bypass old evidence.
-        if (args.exclude_v7_completed
+    first_stage = None
+    if args.configuration == V10_REMAINING_CONFIGURATION or REF == "standalone-public-v10":
+        # Enforce the initial v10 stage at the shared controller, irrespective
+        # of direct workflow_dispatch or the optional gate entrypoint.
+        if (not args.exclude_prior_105_completed
+                or args.exclude_v7_completed
                 or REF != "standalone-public-v10"
                 or args.configuration != V10_REMAINING_CONFIGURATION
                 or args.repeats != 1
                 or set(agents) != set(AGENTS)
                 or set(models) != set(MODELS)
                 or set(tasks) != set(TASKS)):
-            p.error("105-cell exclusion requires complete pinned v10 first-pass grid")
+            p.error("v10 first-stage requires complete pinned first-pass grid and 105 exclusions")
+        if args.max_cells != V10_FIRST_STAGE_CELLS or args.auto_continue:
+            p.error("v10 first-stage requires exactly eight cells and auto_continue=false")
         excluded = verified_prior_105_completed_keys()
+        first_stage = v10_first_stage_keys(excluded)
         print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
-              f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}", flush=True)
+              f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}; "
+              f"first-stage ceiling: {len(first_stage)}", flush=True)
+    elif args.exclude_prior_105_completed:
+        p.error("105-cell exclusion is restricted to the pinned v10 first stage")
     repository = "dry-run/local" if args.dry_run else repo()
     sha = "0" * 40 if args.dry_run else revision(repository)
     done = 0
     blocked = False
     for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
-        if combination_key(config) in excluded:
+        key = combination_key(config)
+        if key in excluded:
             continue
+        if first_stage is not None and key not in first_stage:
+            print("v10 first-eight stage exhausted; broader continuation requires separate approval", flush=True)
+            break
         path = ROOT / "results/attempts" / f"{ident}.json"
         if path.exists():
             record = json.loads(path.read_text())

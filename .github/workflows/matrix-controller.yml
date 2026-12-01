@@ -96,6 +96,12 @@ jobs:
             done
             export AGENT_EVAL_RUNNER_REF=standalone-public-v9
           elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
+            # Defence in depth: direct workflow_dispatch cannot lift the
+            # first-eight boundary or enable recursive continuation.
+            if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]; then
+              echo "HOLD: v10 first-stage requires max_cells=8 and auto_continue=false"
+              exit 1
+            fi
             # Only immutable v10 first-pass continuation; 105 earlier cells
             # stay frozen under the original v7 and v9 tags.
             for entry in \
