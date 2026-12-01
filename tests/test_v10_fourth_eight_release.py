@@ -138,7 +138,7 @@ class FourthEightReleaseTests(TestCase):
                 m.verified_v10_third_eight_acceptance(prior, first, second)
 
     def test_direct_unapproved_unbounded_and_recursive_requests_rejected(self):
-        self.assertIs(m.V10_FOURTH_EIGHT_RELEASED, False)
+        self.assertIs(m.V10_FOURTH_EIGHT_RELEASED, True)
         for maximum, fourth, third, second, recursive in (
                 ("8", True, True, True, False),
                 ("9", True, True, True, False),
@@ -148,7 +148,8 @@ class FourthEightReleaseTests(TestCase):
                 ("8", True, True, False, False)):
             with self.subTest(maximum=maximum, fourth=fourth,
                               third=third, recursive=recursive):
-                with (mock.patch.object(m, "REF", "standalone-public-v10"),
+                with (mock.patch.object(m, "V10_FOURTH_EIGHT_RELEASED", False),
+                      mock.patch.object(m, "REF", "standalone-public-v10"),
                       mock.patch.object(m, "repo") as repo,
                       mock.patch.object(m, "evaluate") as evaluate,
                       mock.patch.object(sys, "argv",
@@ -276,7 +277,7 @@ class FourthEightReleaseTests(TestCase):
         gate = GATE.read_text()
         previous = THIRD_GATE.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
-        self.assertIn("V10_FOURTH_EIGHT_RELEASED = False", source)
+        self.assertIn("V10_FOURTH_EIGHT_RELEASED = True", source)
         self.assertIn("V10_THIRD_EIGHT_ACCEPTED_BASELINE", source)
         self.assertIn("v10_fourth_eight_stage_keys", source)
         self.assertIn("v10_fourth_eight:", master)
