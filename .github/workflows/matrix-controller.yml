@@ -39,6 +39,11 @@ on:
         required: true
         default: '8'
         type: string
+      v10_continuation:
+        description: Explicit reviewed v10 remaining-327 authority (never implied by auto_continue)
+        required: true
+        default: false
+        type: boolean
 permissions:
   actions: write
   contents: write
@@ -70,6 +75,7 @@ jobs:
           MAX_CELLS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && '8' || github.event_name == 'push' && '1' || inputs.max_cells }}
           CONFIGURATION: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'full-440-v4-20261129' || github.event_name == 'push' && 'telemetry-v3-smoke' || inputs.configuration }}
           AUTO_CONTINUE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && !contains(github.event.head_commit.message, '[one-batch-only]') && 'true' || github.event_name == 'push' && 'false' || inputs.auto_continue }}
+          V10_CONTINUATION: ${{ inputs.v10_continuation }}
         run: |
           set -euo pipefail
           # Explicit, fail-closed pin for every full-440-v6 controller continuation.
@@ -98,9 +104,16 @@ jobs:
           elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
             # Defence in depth: direct workflow_dispatch cannot lift the
             # first-eight boundary or enable recursive continuation.
-            if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]; then
-              echo "HOLD: v10 first-stage requires max_cells=8 and auto_continue=false"
-              exit 1
+            if [[ "$V10_CONTINUATION" == "true" ]]; then
+              if [[ "$MAX_CELLS" != "8" ]]; then
+                echo "HOLD: reviewed v10 continuation permits only eight cells per invocation"
+                exit 1
+              fi
+            else
+              if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]; then
+                echo "HOLD: v10 first-stage requires max_cells=8 and auto_continue=false"
+                exit 1
+              fi
             fi
             # Only immutable v10 first-pass continuation; 105 earlier cells
             # stay frozen under the original v7 and v9 tags.
@@ -120,6 +133,9 @@ jobs:
             flags+=(--exclude-v7-completed)
           elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
             flags+=(--exclude-prior-105-completed)
+            if [[ "$V10_CONTINUATION" == "true" ]]; then
+              flags+=(--v10-continuation-approved)
+            fi
           fi
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
           python3 scripts/matrix110/standalone.py \
