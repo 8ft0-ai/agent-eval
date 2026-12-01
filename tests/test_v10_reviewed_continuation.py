@@ -1,0 +1,186 @@
+"""Fail-closed regression coverage for separately reviewed v10 continuation."""
+import json
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase, mock
+
+from scripts.matrix110 import standalone as m
+
+ROOT = Path(__file__).resolve().parents[1]
+MASTER = ROOT / ".github/workflows/matrix-controller.yml"
+GATE = ROOT / ".github/workflows/v10-reviewed-continuation.yml"
+OLD_GATE = ROOT / ".github/workflows/v10-continuation-gate.yml"
+
+
+class ReviewedV10ContinuationTests(TestCase):
+    @staticmethod
+    def historical():
+        prior = set(m.verified_v7_completed_keys())
+        for path in (m.ROOT / "results/attempts").glob("*.json"):
+            receipt = json.loads(path.read_text())
+            if receipt.get("configuration") == m.V9_REMAINING_CONFIGURATION:
+                prior.add(m.combination_key(receipt))
+        assert len(prior) == 105
+        return prior
+
+    @staticmethod
+    def argv(*, max_cells="8", continuation=False, auto=False, exclusion=True):
+        args = ["standalone.py", "--agents", ",".join(m.AGENTS),
+                "--models", ",".join(m.MODELS), "--tasks", ",".join(m.TASKS),
+                "--repeats", "1", "--max-cells", max_cells,
+                "--configuration", m.V10_REMAINING_CONFIGURATION, "--publish"]
+        if exclusion:
+            args.append("--exclude-prior-105-completed")
+        if continuation:
+            args.append("--v10-continuation-approved")
+        if auto:
+            args.append("--auto-continue")
+        return args
+
+    def test_real_first_eight_receipts_hashes_and_baseline_are_reconciled(self):
+        prior = self.historical()
+        with mock.patch.object(m.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=0)) as git:
+            keys = m.verified_v10_first_eight_acceptance(prior)
+        self.assertEqual(keys, m.v10_first_stage_keys(prior))
+        self.assertEqual(len(keys), 8)
+        self.assertEqual(git.call_count, 2)
+        self.assertEqual(git.call_args_list[0].args[0][:4],
+                         ["git", "merge-base", "--is-ancestor",
+                          m.V10_FIRST_EIGHT_ACCEPTED_BASELINE])
+        command = git.call_args_list[1].args[0]
+        self.assertEqual(command[:5], ["git", "diff", "--quiet",
+                                      m.V10_FIRST_EIGHT_ACCEPTED_BASELINE, "HEAD"])
+        self.assertEqual(command[5], "--")
+        self.assertEqual(len(command[6:]), 8 * 3)
+
+    def test_missing_or_modified_original_eight_are_fail_closed(self):
+        prior = self.historical()
+        with mock.patch.object(m.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=1)):
+            with self.assertRaisesRegex(RuntimeError, "baseline not an ancestor"):
+                m.verified_v10_first_eight_acceptance(prior)
+        with mock.patch.object(m.subprocess, "run",
+                               side_effect=[SimpleNamespace(returncode=0),
+                                            SimpleNamespace(returncode=1)]):
+            with self.assertRaisesRegex(RuntimeError, "evidence paths changed"):
+                m.verified_v10_first_eight_acceptance(prior)
+
+    def test_unapproved_unbounded_or_recursive_v10_is_rejected(self):
+        prior = self.historical()
+        for maximum, continuation, auto in (
+                ("32", True, True), ("32", True, False),
+                ("9", True, False), ("8", False, True)):
+            with self.subTest(maximum=maximum, continuation=continuation, auto=auto):
+                with (mock.patch.object(m, "REF", "standalone-public-v10"),
+                      mock.patch.object(m, "verified_prior_105_completed_keys",
+                                        return_value=prior) as verifier,
+                      mock.patch.object(m, "repo") as repo,
+                      mock.patch.object(m, "evaluate") as evaluate,
+                      mock.patch.object(sys, "argv",
+                                        self.argv(max_cells=maximum,
+                                                  continuation=continuation,
+                                                  auto=auto))):
+                    with self.assertRaises(SystemExit) as err:
+                        m.main()
+                    self.assertNotEqual(err.exception.code, 0)
+                    verifier.assert_not_called()
+                    repo.assert_not_called()
+                    evaluate.assert_not_called()
+
+    def test_scope_mismatch_cannot_enable_continuation(self):
+        for runner, exclusion in (
+                ("standalone-public-v4", True),
+                ("standalone-public-v10", False)):
+            with (mock.patch.object(m, "REF", runner),
+                  mock.patch.object(m, "repo") as repo,
+                  mock.patch.object(m, "evaluate") as evaluate,
+                  mock.patch.object(sys, "argv",
+                                    self.argv(continuation=True, exclusion=exclusion))):
+                with self.assertRaises(SystemExit):
+                    m.main()
+                repo.assert_not_called()
+                evaluate.assert_not_called()
+
+    def test_manual_release_runs_only_next_eight_and_preserves_first_eight(self):
+        prior = self.historical()
+        original = m.v10_first_stage_keys(prior)
+        executed = []
+
+        def simulate(_repo, ident, record, _sha, path, publish):
+            self.assertTrue(publish)
+            self.assertNotIn(m.combination_key(record), original)
+            self.assertNotIn(m.combination_key(record), prior)
+            executed.append(m.combination_key(record))
+            record.update(status="graded", failure_categories=[],
+                          provider_statuses=[200])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(record))
+
+        expected = [m.combination_key(config)
+                    for _, config in m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                                             m.V10_RUNNER_REVISION,
+                                             m.V10_REMAINING_CONFIGURATION)
+                    if m.combination_key(config) not in prior][8:16]
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "results/attempts"
+            folder.mkdir(parents=True)
+            original_paths = []
+            for ident, config in m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                                         m.V10_RUNNER_REVISION,
+                                         m.V10_REMAINING_CONFIGURATION):
+                if m.combination_key(config) in original:
+                    path = folder / (ident + ".json")
+                    path.write_text(json.dumps({"attempt_id": ident, **config,
+                                                "status": "graded"}))
+                    original_paths.append(path)
+            frozen = [p.read_bytes() for p in original_paths]
+            with (mock.patch.object(m, "ROOT", Path(d)),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m, "verified_v10_first_eight_acceptance",
+                                    return_value=original) as accepted,
+                  mock.patch.object(m, "repo", return_value="8ft0-ai/agent-eval"),
+                  mock.patch.object(m, "revision", return_value=m.V10_RUNNER_REVISION),
+                  mock.patch.object(m, "evaluate", side_effect=simulate),
+                  mock.patch.object(m, "gh") as gh,
+                  mock.patch.object(sys, "argv", self.argv(continuation=True))):
+                m.main()
+                accepted.assert_called_once_with(prior)
+                self.assertEqual(executed, expected)
+                self.assertEqual([p.read_bytes() for p in original_paths], frozen)
+                gh.assert_not_called()
+                self.assertEqual(len(list(folder.glob("*.json"))), 16)
+
+    def test_manual_gate_and_master_defend_direct_dispatch(self):
+        master = MASTER.read_text()
+        gate = GATE.read_text()
+        old = OLD_GATE.read_text()
+        source = (ROOT / "scripts/matrix110/standalone.py").read_text()
+        self.assertIn("v10_continuation:", master)
+        self.assertIn('if [[ "$V10_CONTINUATION" == "true" ]]', master)
+        self.assertIn('if [[ "$MAX_CELLS" != "8" ]]', master)
+        self.assertIn("flags+=(--v10-continuation-approved)", master)
+        self.assertIn("args.v10_continuation_approved", source)
+        self.assertIn('"-f", "v10_continuation=true"', source)
+        self.assertIn("authorise_remaining_327:", gate)
+        self.assertIn("default: false", gate)
+        self.assertIn("github.run_attempt == 1", gate)
+        self.assertIn("fetch-depth: 0", gate)
+        self.assertIn("group: standalone-master", gate)
+        before, dispatch = gate.split("  dispatch:", 1)
+        self.assertNotIn("gh workflow run", before)
+        self.assertIn("--dry-run", before)
+        self.assertIn("--v10-continuation-approved", before)
+        self.assertIn("github.event_name == 'workflow_dispatch'", dispatch)
+        self.assertIn("inputs.authorise_remaining_327 == true", dispatch)
+        self.assertEqual(dispatch.count("gh workflow run matrix-controller.yml"), 1)
+        self.assertIn("-f max_cells=8", dispatch)
+        self.assertIn("-f auto_continue=true", dispatch)
+        self.assertIn("-f v10_continuation=true", dispatch)
+        self.assertNotIn("NVIDIA_API_KEY", gate)
+        self.assertIn("-f auto_continue=false", old)
+        self.assertNotIn("v10_continuation=true", old)
