@@ -68,12 +68,13 @@ class SevenCellRecoveryTests(TestCase):
     def test_exact_rejected_ninth_preserves_scientific_failure_and_telemetry(self):
         attempt = self.manifest()["attempt_ids"][8]
         self.assertEqual(attempt, b.RECOVERY_STOPPED_ID)
-        excluded = m.verified_prior_105_completed_keys()
-        original = [(i, c) for i, c in
-                    m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
-                            m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
-                    if m.combination_key(c) not in excluded]
-        _, record_config = original[24 + 8]
+        # The source identity is pinned by attempt ID; shallow CI does not
+        # need Git ancestry to test the receipt and telemetry bytes.
+        record_config = next(config for ident, config in
+                             m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                                     m.V10_RUNNER_REVISION,
+                                     m.V10_REMAINING_CONFIGURATION)
+                             if ident == attempt)
         receipt = b._verified_rejected_receipt(m, attempt, record_config)
         self.assertEqual(receipt["status"], "ungradeable")
         self.assertEqual(receipt["reason"], "non_source_changes")
@@ -202,7 +203,6 @@ class SevenCellRecoveryTests(TestCase):
 
     def test_any_new_ungradeable_receipt_is_not_an_allowed_exception(self):
         target = self.seven()[0]
-        excluded = m.verified_prior_105_completed_keys()
         expected = next(config for ident, config in
                         m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
                                 m.V10_RUNNER_REVISION,
