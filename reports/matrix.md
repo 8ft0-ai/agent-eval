@@ -8,6 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
+| `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 0 | 0 | 1 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `smoke-no-credential` | 0 | 1 | 1 |
@@ -28,7 +29,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 32/34/34 | 15/18/18 | 2/2/2 | 1/2/2 | 1/1/1 |
-| mini | 28/30/30 | 15/16/16 | 0/0/0 | 0/0/0 | 0/0/0 |
+| mini | 28/30/30 | 15/16/17 | 0/0/0 | 0/0/0 | 0/0/0 |
 | cline | 20/21/21 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | goose | 14/16/16 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
 | pi | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -41,7 +42,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 196; historical/unavailable: 2.
+Instrumented: 196; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -253,7 +254,7 @@ Known output token subtotal across graded tasks: 667049 (coverage: 126/177 compl
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 57 | 51 | 56 | 55 | 55 | 0 |
-| mini | 46 | 43 | 46 | 46 | 46 | 0 |
+| mini | 47 | 43 | 46 | 46 | 46 | 0 |
 | cline | 21 | 20 | 17 | 21 | 21 | 0 |
 | goose | 16 | 14 | 13 | 16 | 16 | 0 |
 | pi | 8 | 7 | 8 | 8 | 8 | 0 |
@@ -314,6 +315,7 @@ Known output token subtotal across graded tasks: 667049 (coverage: 126/177 compl
 | 303573d6a336b8f81c3f618a | qwen | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46437388070) |
 | 307c82e753599058e43dc029 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210715246) |
 | 31f19713014c189296da2b0c | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221258847) |
+| 3206ad1f0d061560c7294fef | mini | lightning | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — | — | — | — |
 | 32274e5a0194cfa4f1a589f7 | opencode | lightning | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46554230116) |
 | 325b04a8b462235455ba6728 | mini | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223687896) |
 | 32ca6b2f97541a34a0c00c20 | claude | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46421561822) |
