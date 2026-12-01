@@ -59,9 +59,14 @@ class ReviewedV10ContinuationTests(TestCase):
 
     def test_real_first_eight_receipts_hashes_and_baseline_are_reconciled(self):
         prior = self.historical()
-        with mock.patch.object(m.subprocess, "run",
-                               return_value=SimpleNamespace(returncode=0)) as git:
-            keys = m.verified_v10_first_eight_acceptance(
+        # Use an isolated snapshot of the actual frozen eight, rather than
+        # coupling this historical acceptance to future live outcomes.
+        with tempfile.TemporaryDirectory() as d:
+            self.prepare_accepted_first_eight(Path(d), prior)
+            with (mock.patch.object(m, "ROOT", Path(d)),
+                  mock.patch.object(m.subprocess, "run",
+                      return_value=SimpleNamespace(returncode=0)) as git):
+                keys = m.verified_v10_first_eight_acceptance(
                     prior, allow_fourth=True,
                     permitted_later_keys=self.reviewed_later_keys(prior))
         self.assertEqual(keys, m.v10_first_stage_keys(prior))
@@ -78,19 +83,23 @@ class ReviewedV10ContinuationTests(TestCase):
 
     def test_missing_or_modified_original_eight_are_fail_closed(self):
         prior = self.historical()
-        with mock.patch.object(m.subprocess, "run",
-                               return_value=SimpleNamespace(returncode=1)):
-            with self.assertRaisesRegex(RuntimeError, "baseline not an ancestor"):
-                m.verified_v10_first_eight_acceptance(
-                    prior, allow_fourth=True,
-                    permitted_later_keys=self.reviewed_later_keys(prior))
-        with mock.patch.object(m.subprocess, "run",
-                               side_effect=[SimpleNamespace(returncode=0),
-                                            SimpleNamespace(returncode=1)]):
-            with self.assertRaisesRegex(RuntimeError, "evidence paths changed"):
-                m.verified_v10_first_eight_acceptance(
-                    prior, allow_fourth=True,
-                    permitted_later_keys=self.reviewed_later_keys(prior))
+        with tempfile.TemporaryDirectory() as d:
+            self.prepare_accepted_first_eight(Path(d), prior)
+            with (mock.patch.object(m, "ROOT", Path(d)),
+                  mock.patch.object(m.subprocess, "run",
+                      return_value=SimpleNamespace(returncode=1))):
+                with self.assertRaisesRegex(RuntimeError, "baseline not an ancestor"):
+                    m.verified_v10_first_eight_acceptance(
+                        prior, allow_fourth=True,
+                        permitted_later_keys=self.reviewed_later_keys(prior))
+            with (mock.patch.object(m, "ROOT", Path(d)),
+                  mock.patch.object(m.subprocess, "run",
+                      side_effect=[SimpleNamespace(returncode=0),
+                                   SimpleNamespace(returncode=1)])):
+                with self.assertRaisesRegex(RuntimeError, "evidence paths changed"):
+                    m.verified_v10_first_eight_acceptance(
+                        prior, allow_fourth=True,
+                        permitted_later_keys=self.reviewed_later_keys(prior))
 
     def test_unapproved_unbounded_or_recursive_v10_is_rejected(self):
         prior = self.historical()
