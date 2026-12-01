@@ -150,9 +150,10 @@ class ThirdEightReleaseTests(TestCase):
                     evaluate.assert_not_called()
 
 
-    def test_source_release_false_blocks_live_direct_dispatch(self):
-        self.assertIs(m.V10_THIRD_EIGHT_RELEASED, False)
-        with (mock.patch.object(m, "REF", "standalone-public-v10"),
+    def test_closed_source_lock_rejects_live_direct_dispatch(self):
+        self.assertIs(m.V10_THIRD_EIGHT_RELEASED, True)
+        with (mock.patch.object(m, "V10_THIRD_EIGHT_RELEASED", False),
+              mock.patch.object(m, "REF", "standalone-public-v10"),
               mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate,
               mock.patch.object(sys, "argv", self.argv())):
@@ -278,7 +279,7 @@ class ThirdEightReleaseTests(TestCase):
         gate = GATE.read_text()
         previous = PREVIOUS_GATE.read_text()
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
-        self.assertIn("V10_THIRD_EIGHT_RELEASED = False", source)
+        self.assertIn("V10_THIRD_EIGHT_RELEASED = True", source)
         self.assertIn("V10_SECOND_EIGHT_ACCEPTED_BASELINE", source)
         self.assertIn("v10_third_eight_stage_keys", source)
         self.assertIn("v10_third_eight:", master)
