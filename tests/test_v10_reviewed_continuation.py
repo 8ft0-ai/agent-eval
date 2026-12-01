@@ -188,6 +188,8 @@ class ReviewedV10ContinuationTests(TestCase):
         self.assertIn('"-f", "v10_continuation=true"', source)
         self.assertIn("authorise_remaining_327:", gate)
         self.assertIn("default: false", gate)
+        self.assertIn("V10_CONTINUATION_RELEASED = True", gate)
+        self.assertIn("separate owner release has not been merged", gate)
         self.assertIn("github.run_attempt == 1", gate)
         self.assertIn("fetch-depth: 0", gate)
         self.assertIn("group: standalone-master", gate)
