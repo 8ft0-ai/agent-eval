@@ -62,7 +62,9 @@ class Resume348SafetyTests(unittest.TestCase):
         self.assertIn("standalone-public-v9", master)
         self.assertIn("if record[\"status\"] in TERMINAL:", source)
         self.assertIn('if record["status"] in {"setup_blocked", "provider_blocked"', source)
-        self.assertIn("if args.auto_continue and done > 0 and not blocked:", source)
+        self.assertIn("if blocked:", source)
+        self.assertIn('raise SystemExit("HOLD: controller stopped after publishing terminal evidence")', source)
+        self.assertIn("if args.auto_continue and done > 0:", source)
 
 
 if __name__ == "__main__":
