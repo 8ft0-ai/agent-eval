@@ -91,9 +91,10 @@ V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 V10_SECOND_EIGHT_ACCEPTED_BASELINE = "2a17886a6bfe4693e77bdc0edf4faa0f79ea7cd6"
 V10_THIRD_EIGHT_ACCEPTED_BASELINE = "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680"
-# Controls-only change. A separate independently reviewed owner release
-# must flip this lock; merging these controls cannot dispatch candidate inference.
-V10_FOURTH_EIGHT_RELEASED = False
+# Separately reviewed fourth-eight source release after merged controls-only PR #51.
+# This enables only immutable v10 cells 25-32. An explicit, separate manual
+# workflow_dispatch remains required; merge/push never dispatches inference.
+V10_FOURTH_EIGHT_RELEASED = True
 # Separate third-eight source release, after merged controls-only PR #48.
 # Owner-authorised continuation is bounded to original v10 cells 17-24.
 # Actual candidate execution still requires a distinct manual workflow_dispatch;
