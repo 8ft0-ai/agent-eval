@@ -468,11 +468,19 @@ def _standing_plan(m, chunk_index, requested_max):
                                timeout=20).returncode):
         _fail("standing accepted baseline or evidence changed")
     ids = {i for i, _ in ordered}
+    used_runs = set()
     for path in (m.ROOT / "results/attempts").glob("*.json"):
         record = json.loads(path.read_text())
-        if record.get("configuration") == m.V10_REMAINING_CONFIGURATION and (
+        configuration = record.get("configuration")
+        if configuration == m.V10_REMAINING_CONFIGURATION and (
                 path.stem not in ids or record.get("attempt_id") != path.stem):
             _fail("unexpected v10 receipt filename")
+        if configuration in (m.V7_COMPLETED_CONFIGURATION, m.V9_REMAINING_CONFIGURATION,
+                             m.V10_REMAINING_CONFIGURATION):
+            run_id = record.get("run_id")
+            if type(run_id) is not int or run_id < 1 or run_id in used_runs:
+                _fail("missing or reused first-pass candidate run ID")
+            used_runs.add(run_id)
     cursor = 0
     for index, (ident, config) in enumerate(pending):
         path = m.ROOT / "results/attempts" / (ident + ".json")
@@ -491,7 +499,7 @@ def _standing_plan(m, chunk_index, requested_max):
     return {"digest": STANDING_QUEUE_SHA256, "batch_id": "standing-298-after142",
             "accepted": STANDING_ACCEPTED, "total": len(pending), "chunk": chunk_index,
             "chunk_count": (len(pending) + MAX_CELLS_PER_RUN - 1) // MAX_CELLS_PER_RUN,
-            "selected": pending[start:end]}
+            "selected": pending[start:end], "used_runs": used_runs}
 
 
 def execute(m, args, parser):
@@ -553,6 +561,9 @@ def execute(m, args, parser):
             m.save(path, record, args.publish)
         if standing:
             terminal = _verified_scientific_terminal(m, ident, config)
+            if terminal["run_id"] in plan["used_runs"]:
+                _fail("reused candidate run ID: " + ident)
+            plan["used_runs"].add(terminal["run_id"])
             print("Verified scientific terminal", ident, terminal["status"], flush=True)
         else:
             if record.get("status") != "graded":
