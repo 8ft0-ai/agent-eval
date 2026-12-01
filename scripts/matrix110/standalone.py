@@ -91,10 +91,11 @@ V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 V10_SECOND_EIGHT_ACCEPTED_BASELINE = "2a17886a6bfe4693e77bdc0edf4faa0f79ea7cd6"
 V10_THIRD_EIGHT_ACCEPTED_BASELINE = "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680"
-# Always freeze exact reviewed manifest bytes, including credential-free dry-run.
-# Separately approve the same digest for live inference in a later release PR.
+# Original manifest bytes remain frozen even during credential-free dry-run.
+# This separately reviewed release unlocks ONLY the identical manifest digest;
+# actual inference still needs owner-initiated manual workflow_dispatch.
 V10_REVIEWED_BATCH_FROZEN_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
-V10_REVIEWED_BATCH_APPROVED_SHA256 = ""
+V10_REVIEWED_BATCH_APPROVED_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
 # Controls-only change. A separate independently reviewed owner release
 # must flip this lock; merging these controls cannot dispatch candidate inference.
 V10_FOURTH_EIGHT_RELEASED = False
