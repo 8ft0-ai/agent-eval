@@ -1,4 +1,4 @@
-name: Review v10 remaining-327 continuation; optional explicit dispatch
+name: Review frozen v10 next-eight Lightning release; optional manual one-batch dispatch
 on:
   push:
     branches: [main]
@@ -6,8 +6,8 @@ on:
       - .github/workflows/v10-reviewed-continuation.yml
   workflow_dispatch:
     inputs:
-      authorise_remaining_327:
-        description: Owner-approved release of the remaining v10 first-pass cells
+      authorise_next_eight:
+        description: Owner-approved one-batch release of only next eight Lightning cells
         type: boolean
         required: true
         default: false
@@ -31,14 +31,14 @@ jobs:
       - name: Verify immutable v10 runner and accepted 113 first-pass receipts without inference
         env:
           AGENT_EVAL_RUNNER_REF: standalone-public-v10
-          REQUEST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.authorise_remaining_327 }}
+          REQUEST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.authorise_next_eight }}
         run: |
           set -euo pipefail
-          # This control-only PR does not authorise live inference.
-          # A distinct owner-approved source release must precede manual dispatch.
+          # Push performs credential-free checks only, never candidate dispatch.
+          # Manual dispatch remains a separate owner action after merge.
           if [[ "$REQUEST_RELEASE" == "true" ]]; then
             grep -Fqx 'V10_CONTINUATION_RELEASED = True' scripts/matrix110/standalone.py || {
-              echo "HOLD: separate owner release has not been merged"; exit 1;
+              echo "HOLD: next-eight source release has not been merged"; exit 1;
             }
           fi
           for entry in \
@@ -61,14 +61,17 @@ jobs:
           grep -Fq 'Accepted v10 first-eight verified: 8; 113 historical+v10 first passes; 327 initially remaining' <<< "$output" || {
             echo "HOLD: accepted 113-cell evidence did not reconcile"; exit 1;
           }
-          echo "PASS: accepted v10 first eight and 105 historical first passes; no inference"
+          grep -Fq 'Frozen v10 next-eight Lightning cohort: 2 Cline, 6 Goose; single batch; no recursion' <<< "$output" || {
+            echo "HOLD: next-eight Lightning cohort did not reconcile"; exit 1;
+          }
+          echo "PASS: accepted 113 historical+v10 first passes and frozen next-eight; no inference"
   dispatch:
     needs: preflight
-    if: github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && inputs.authorise_remaining_327 == true
+    if: github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && inputs.authorise_next_eight == true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Explicitly dispatch bounded serial v10 continuation after owner approval
+      - name: Explicitly dispatch single frozen next-eight Lightning cohort after owner approval
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -79,5 +82,5 @@ jobs:
             -f tasks=root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
             -f repeats=1 -f max_cells=8 \
             -f configuration=full-440-v10-remaining-20261201 \
-            -f v10_continuation=true -f auto_continue=true
-          echo "Dispatched reviewed v10 continuation; original first-eight entrypoint stays sealed"
+            -f v10_continuation=true -f auto_continue=false
+          echo "Dispatched only frozen next-eight; recursive continuation disabled"
