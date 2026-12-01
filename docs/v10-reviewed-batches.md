@@ -17,11 +17,14 @@ runner tag is rewritten to gain capacity.
    independent pinned-head review before merging. The source-level approval
    digest (`V10_REVIEWED_BATCH_APPROVED_SHA256`) is empty in the controls
    candidate and **remains closed after that merge**.
-3. **Separately release:** A distinct reviewed, owner-authorised change sets
-   the source-level digest to the SHA-256 of the exact reviewed manifest bytes.
-   Changing the manifest without an authorised digest change fails closed.
-   Merge/push performs only read-only preflight; it never launches candidate
-   inference.
+3. **Freeze then separately release:** The controls PR pins
+   `V10_REVIEWED_BATCH_FROZEN_SHA256` to the reviewed manifest bytes.
+   **Every** entrypoint, including a dry-run on push, rejects a different
+   manifest SHA-256. Separately, a distinct reviewed, owner-authorised source
+   change sets `V10_REVIEWED_BATCH_APPROVED_SHA256` to the same digest.
+   Changing the manifest requires a new review of the frozen digest; neither
+   changing the manifest nor merging a controls PR grants live inference.
+   Merge/push performs read-only preflight only.
 4. **Explicitly dispatch one chunk:** Use the manual
    `v10-reviewed-batch-release.yml` workflow with
    `authorise_batch=true` and the desired zero-based `chunk_index`.
@@ -51,7 +54,8 @@ Increasing the **manifest ceiling beyond 64** requires a separately
 reviewed implementation change, not just an input override.
 
 No workflow input can set an arbitrary candidate list or increase the
-16-cell per-job limit. The `--max-cells` argument must exactly match the
+16-cell per-job limit. A changed manifest fails even an offline dry-run
+unless its separately reviewed frozen digest is updated. The `--max-cells` argument must exactly match the
 number of IDs in the selected manifest chunk, including the final shorter
 chunk. The master controller rejects automatic recursion, unsupported
 configurations, legacy mixed release flags and batch indices outside the
