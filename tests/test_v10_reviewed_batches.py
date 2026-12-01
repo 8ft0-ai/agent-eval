@@ -44,21 +44,22 @@ class ReviewedBatchTests(TestCase):
         )
 
     def test_frozen_first_sixteen_are_next_queue_positions_not_moving(self):
-        # PR Actions use a shallow checkout; full-clone integration separately
-        # tests real Git ancestry and immutable history without mocks.
-        with mock.patch.object(b.subprocess, "run",
-                               return_value=SimpleNamespace(returncode=0)):
-            plan = b.verify(m, 0, 16, True)
+        # Queue identity remains frozen, even after ninth was independently
+        # published as ungradeable. This is not permission to replay it.
+        prior = self.prior()
         manifest = json.loads(MANIFEST.read_text())
+        ordered = [(ident, config) for ident, config in
+                   m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                           m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+                   if m.combination_key(config) not in prior]
+        selected = ordered[24:40]
         self.assertEqual(manifest["accepted_first_passes"], 129)
         self.assertEqual(manifest["max_cells_per_run"], 16)
         self.assertEqual(len(manifest["attempt_ids"]), 16)
-        self.assertEqual([i for i, _ in plan["selected"]], manifest["attempt_ids"])
-        self.assertEqual(plan["total"], 16)
-        self.assertEqual(plan["chunk_count"], 1)
-        self.assertEqual([c["agent"] for _, c in plan["selected"]],
+        self.assertEqual([ident for ident, _ in selected], manifest["attempt_ids"])
+        self.assertEqual([config["agent"] for _, config in selected],
                          ["pi", "pi", *["copilot"] * 8, *["claude"] * 6])
-        self.assertEqual({c["model"] for _, c in plan["selected"]}, {"lightning"})
+        self.assertEqual({config["model"] for _, config in selected}, {"lightning"})
 
     def test_empty_source_digest_blocks_live_dispatch_even_after_future_release(self):
         with (mock.patch.object(m, "V10_REVIEWED_BATCH_APPROVED_SHA256", ""),
@@ -69,25 +70,16 @@ class ReviewedBatchTests(TestCase):
             repo.assert_not_called()
             evaluate.assert_not_called()
 
-    def test_clean_dry_run_previews_exactly_sixteen_without_inference(self):
-        output = io.StringIO()
+    def test_original_sixteen_replay_holds_after_ninth_ungradeable(self):
         with (mock.patch.object(m, "REF", "standalone-public-v10"),
               mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate,
               mock.patch.object(m, "gh") as gh,
               mock.patch.object(b.subprocess, "run",
-                                return_value=SimpleNamespace(returncode=0)),
-              redirect_stdout(output)):
-            b.execute(m, self.args(), SimpleNamespace(error=lambda x: self.fail(x)))
-        rows = [line.split() for line in output.getvalue().splitlines()
-                if len(line.split()) == 5 and len(line.split()[0]) == 24]
-        # Completed receipts may already exist after an authorised release:
-        # a replay must safely preview zero rather than re-enqueue them.
-        ids = json.loads(MANIFEST.read_text())["attempt_ids"]
-        expected_pending = [ident for ident in ids
-                            if not (ROOT / "results/attempts" / (ident + ".json")).exists()]
-        self.assertEqual([r[0] for r in rows], expected_pending)
-        self.assertIn("no recursive continuation", output.getvalue())
+                                return_value=SimpleNamespace(returncode=0))):
+            with self.assertRaisesRegex(
+                    RuntimeError, "invalid or unresolved persisted receipt"):
+                b.execute(m, self.args(), SimpleNamespace(error=lambda x: self.fail(x)))
         repo.assert_not_called()
         evaluate.assert_not_called()
         gh.assert_not_called()

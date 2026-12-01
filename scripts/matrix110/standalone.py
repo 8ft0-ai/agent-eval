@@ -96,6 +96,9 @@ V10_THIRD_EIGHT_ACCEPTED_BASELINE = "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680"
 # actual inference still needs owner-initiated manual workflow_dispatch.
 V10_REVIEWED_BATCH_FROZEN_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
 V10_REVIEWED_BATCH_APPROVED_SHA256 = "5c0dbc4d8fc08755047b31905901546c5a69ec696f7340b7e363235530358159"
+# Controls-only recovery: an independent, separately approved release may turn
+# this True after preserving the original ungradeable ninth receipt.
+V10_RECOVERY_SEVEN_RELEASED = False
 # Controls-only change. A separate independently reviewed owner release
 # must flip this lock; merging these controls cannot dispatch candidate inference.
 V10_FOURTH_EIGHT_RELEASED = False
@@ -1146,6 +1149,8 @@ def main():
                    help="Frozen digest-pinned reviewed v10 batch, serial chunks of at most 16")
     p.add_argument("--v10-batch-chunk", type=int, default=0,
                    help="Zero-based explicit chunk index within the frozen reviewed batch")
+    p.add_argument("--v10-recovery-seven", action="store_true",
+                   help="Separately reviewed seven unattempted cells after exact ninth source rejection")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -1161,6 +1166,8 @@ def main():
     tasks = selected(args.tasks, TASKS, "tasks")
     # New manifest-based continuation cannot be reached through any of the
     # historical hard-coded eight-cell stage options.
+    if args.v10_recovery_seven and not args.v10_reviewed_batch:
+        p.error("HOLD: seven-cell recovery requires reviewed manifest mode")
     if args.v10_reviewed_batch:
         sys.path.insert(0, str(ROOT))
         from scripts.matrix110 import v10_reviewed_batch

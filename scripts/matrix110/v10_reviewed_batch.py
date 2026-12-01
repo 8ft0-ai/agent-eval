@@ -14,6 +14,19 @@ MANIFEST_RELATIVE_PATH = "scripts/matrix110/v10_reviewed_batch.json"
 SCHEMA = "v10_reviewed_batch_v1"
 MAX_BATCH = 64
 MAX_CELLS_PER_RUN = 16
+
+# One scientific exception, not a general ungradeable bypass. The original
+# rejected source edit and its complete evidence stay immutable and ungraded.
+RECOVERY_STOPPED_ID = "db7cfb6684f4762e4d46c479"
+RECOVERY_STOPPED_INDEX = 8
+RECOVERY_FIRST_PENDING_INDEX = 9
+RECOVERY_REJECTED_RECEIPT_SHA256 = "0cbc86e951b9c46d6ce5e53611d236e15e545952bcbcef23e30015f208995949"
+RECOVERY_REJECTED_TELEMETRY_SHA256 = "c716912e8a87df3f7689926a2dab5c58dc8163c374c7d06d038fcaf5dd7b2a0f"
+RECOVERY_RESULT_BASELINE = "d94a0c3675e4f1444c958cc16446e8698e1b4e5b"
+RECOVERY_FORBIDDEN_PATHS = (
+    "tests/test_authorised.py",
+    "visible_tests/test_security_boundary.py",
+)
 FIELDS = frozenset({
     "schema", "batch_id", "baseline_commit", "accepted_first_passes",
     "configuration", "runner_revision", "max_cells_per_run", "attempt_ids",
@@ -69,7 +82,86 @@ def _verified_receipt(m, ident, expected):
     return record
 
 
-def verify(m, chunk_index, requested_max, dry_run):
+def _verified_rejected_receipt(m, ident, expected):
+    """Only the exact accepted ninth source rejection is a terminal no-replay outcome.
+
+    This exception never supplies a grade or authorises any prohibited source
+    modification. It only permits the separately approved next seven to run.
+    """
+    if ident != RECOVERY_STOPPED_ID:
+        _fail("unrecognised source-rejected exception")
+    path = m.ROOT / "results/attempts" / (ident + ".json")
+    if not path.is_file():
+        _fail("missing immutable ninth rejection receipt")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != RECOVERY_REJECTED_RECEIPT_SHA256:
+        _fail("ninth rejection receipt bytes changed")
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        _fail("invalid ninth rejection JSON")
+    if (record.get("attempt_id") != ident
+            or any(record.get(k) != v for k, v in expected.items())
+            or record.get("runner_revision") != m.V10_RUNNER_REVISION
+            or record.get("status") != "ungradeable"
+            or record.get("reason") != "non_source_changes"
+            or record.get("failure_categories") != ["source_rejected"]
+            or record.get("non_source_change_count") != 2
+            or record.get("non_source_paths") != list(RECOVERY_FORBIDDEN_PATHS)
+            or record.get("non_source_paths_omitted") != 0
+            or record.get("grade") is not None
+            or record.get("grade_sha256") is not None
+            or record.get("patch_sha256") is not None
+            or record.get("agent_exit") != 0
+            or record.get("clean_exit") is not True
+            or record.get("model_identity_qualification") != "provider_response_exact"
+            or record.get("reported_models") != [record.get("requested_model")]
+            or record.get("requested_model") != "nvidia/nemotron-3.5-lightning-30b-a3b"
+            or record.get("run_id") != 46629410456
+            or record.get("dispatch_baseline") != 46628715589
+            or record.get("workflow_conclusion") != "failure"
+            or record.get("requests") != 38
+            or record.get("provider_statuses") != [200] * 38
+            or record.get("telemetry_sha256") != RECOVERY_REJECTED_TELEMETRY_SHA256
+            or record.get("candidate_telemetry_sha256") != RECOVERY_REJECTED_TELEMETRY_SHA256):
+        _fail("ninth scientific source-rejection identity or classification changed")
+    telemetry = m.ROOT / "results/telemetry" / (ident + ".jsonl")
+    if (not telemetry.is_file() or
+            sha256(telemetry.read_bytes()).hexdigest() != RECOVERY_REJECTED_TELEMETRY_SHA256):
+        _fail("ninth immutable telemetry missing or changed")
+    if (m.ROOT / "results/patches" / (ident + ".patch")).exists():
+        _fail("ninth source-rejected patch must never be accepted")
+    return record
+
+
+def _verify_recovery_baseline(m, first_eight, rejected_id):
+    """Protect the nine already-attempted results across any recovery patch."""
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", RECOVERY_RESULT_BASELINE, "HEAD"],
+        cwd=m.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        timeout=20,
+    ).returncode:
+        _fail("accepted nine-attempt snapshot is not an ancestor")
+    protected = []
+    for ident in first_eight:
+        protected += [
+            f"results/attempts/{ident}.json",
+            f"results/patches/{ident}.patch",
+            f"results/telemetry/{ident}.jsonl",
+        ]
+    protected += [
+        f"results/attempts/{rejected_id}.json",
+        f"results/telemetry/{rejected_id}.jsonl",
+    ]
+    if subprocess.run(
+        ["git", "diff", "--quiet", RECOVERY_RESULT_BASELINE, "HEAD", "--", *protected],
+        cwd=m.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        timeout=20,
+    ).returncode:
+        _fail("accepted nine-attempt evidence changed from frozen baseline")
+
+
+def verify(m, chunk_index, requested_max, dry_run, *, recovery_seven=False):
     """Validate exact manifest, 129+ immutable history, and selected chunk."""
     manifest_path = m.ROOT / MANIFEST_RELATIVE_PATH
     raw = manifest_path.read_bytes()
@@ -99,7 +191,12 @@ def verify(m, chunk_index, requested_max, dry_run):
     if type(chunk_index) is not int or chunk_index < 0 or chunk_index * limit >= len(ids):
         _fail("chunk index outside approved manifest")
     chunk_ids = ids[chunk_index * limit:(chunk_index + 1) * limit]
-    if requested_max != len(chunk_ids):
+    if recovery_seven:
+        if (chunk_index != 0 or len(ids) != 16 or accepted != 129 or limit != 16
+                or ids[RECOVERY_STOPPED_INDEX] != RECOVERY_STOPPED_ID
+                or requested_max != 7):
+            _fail("source-rejection recovery is exactly seven frozen pending cells")
+    elif requested_max != len(chunk_ids):
         _fail("max-cells must exactly match this manifest chunk")
     # This freeze is enforced on *every* path, including push-triggered
     # credential-free previews; editing the manifest requires another review.
@@ -108,6 +205,8 @@ def verify(m, chunk_index, requested_max, dry_run):
     # Only a separate, reviewed source-release change enables actual inference.
     if not dry_run and digest != m.V10_REVIEWED_BATCH_APPROVED_SHA256:
         _fail("source release digest not approved; separate reviewed merge required")
+    if recovery_seven and not dry_run and not m.V10_RECOVERY_SEVEN_RELEASED:
+        _fail("seven-cell recovery requires separate reviewed owner release")
 
     # The original exclusion is revalidated on every attempt; new receipts
     # never shift the deterministic selection.
@@ -162,10 +261,34 @@ def verify(m, chunk_index, requested_max, dry_run):
     # Persisted candidates are validated even if the controller would skip
     # them as terminal; failed/partial receipts never permit later chunks.
     chunk_start = chunk_index * limit
-    for ident, config in ordered[prior_v10:prior_v10 + len(ids)]:
+    for index, (ident, config) in enumerate(
+            ordered[prior_v10:prior_v10 + len(ids)]):
         path = m.ROOT / "results/attempts" / (ident + ".json")
         if path.exists():
+            if recovery_seven and index == RECOVERY_STOPPED_INDEX:
+                _verified_rejected_receipt(m, ident, config)
+            else:
+                _verified_receipt(m, ident, config)
+    if recovery_seven:
+        first_eight = ordered[prior_v10:prior_v10 + RECOVERY_STOPPED_INDEX]
+        for ident, config in first_eight:
             _verified_receipt(m, ident, config)
+        rejected_id, rejected_config = ordered[prior_v10 + RECOVERY_STOPPED_INDEX]
+        _verified_rejected_receipt(m, rejected_id, rejected_config)
+        _verify_recovery_baseline(
+            m, [ident for ident, _ in first_eight], rejected_id)
+        selected = ordered[prior_v10 + RECOVERY_FIRST_PENDING_INDEX:
+                           prior_v10 + len(ids)]
+        if len(selected) != 7 or any(
+                (m.ROOT / "results/attempts" / (ident + ".json")).is_file() and
+                json.loads((m.ROOT / "results/attempts" / (ident + ".json")).read_text()).get(
+                    "status") != "graded" for ident, _ in selected):
+            _fail("recovery seven has missing or non-graded persisted evidence")
+        return {
+            "digest": digest, "batch_id": manifest["batch_id"],
+            "accepted": accepted, "total": 7, "chunk": 0,
+            "chunk_count": 1, "selected": selected,
+        }
     for ident, config in ordered[prior_v10:prior_v10 + chunk_start]:
         _verified_receipt(m, ident, config)
     return {
@@ -192,8 +315,13 @@ def execute(m, args, parser):
             or set(m.selected(args.tasks, m.TASKS, "tasks")) != set(m.TASKS)):
         parser.error("HOLD: reviewed v10 manifest requires full immutable grid, no recursion or legacy release flags")
 
-    plan = verify(m, args.v10_batch_chunk, args.max_cells, args.dry_run)
-    print(f"Reviewed v10 manifest: {plan['batch_id']}; {plan['total']} fixed cells; "
+    recovery = bool(getattr(args, "v10_recovery_seven", False))
+    if recovery and not args.dry_run and not args.publish:
+        parser.error("HOLD: recovery inference requires durable --publish receipts")
+    plan = verify(m, args.v10_batch_chunk, args.max_cells, args.dry_run,
+                  recovery_seven=recovery)
+    print(f"Reviewed v10 {'seven-cell source-rejection recovery' if recovery else 'manifest'}: "
+          f"{plan['batch_id']}; {plan['total']} fixed cells; "
           f"accepted {plan['accepted']}; chunk {plan['chunk'] + 1}/{plan['chunk_count']}; "
           f"digest {plan['digest']}", flush=True)
     done = 0
