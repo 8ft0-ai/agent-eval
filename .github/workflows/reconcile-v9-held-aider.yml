@@ -1,0 +1,80 @@
+name: Reconcile one held v9 Aider grade without inference
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/reconcile-v9-held-aider.yml
+
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  replay-receipts-only:
+    # Rerunning this workflow must never repeat inference or overwrite results.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Reconcile only the existing Aider candidate and frozen grader evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test "$(git ls-remote --tags --refs origin refs/tags/standalone-public-v9 | awk '{print $1}')" = "fcfe616f129650984fff1a6abaee3569476a039b" || { echo "HOLD: v9 moved"; exit 1; }
+          python3 - <<'PY'
+          import json
+          from hashlib import sha256
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+
+          repository = "8ft0-ai/agent-eval"
+          ident = "4f903b7b30b1fbcb0d61f896"
+          runner_sha = "fcfe616f129650984fff1a6abaee3569476a039b"
+          run_id = 46540641491
+          config_name = "full-440-v9-remaining-20261201"
+          attempt_id, config = next(m.queue(
+              ["aider"], ["ultra"], ["refactor.backwards_compatible_api_001"],
+              1, runner_sha, config_name))
+          assert attempt_id == ident, "HOLD: attempt identity changed"
+          path = Path("results/attempts") / (ident + ".json")
+          record = json.loads(path.read_text())
+          assert record.get("attempt_id") == ident, "HOLD: wrong receipt"
+          assert all(record.get(k) == v for k, v in config.items()), "HOLD: provenance mismatch"
+          assert record.get("run_id") == run_id and record.get("status") == "running", (
+              "HOLD: reconciliation cannot be repeated or dispatched")
+          candidate = m.download(repository, run_id, f"candidate-{run_id}-1")
+          grader = m.download(repository, run_id, f"public-grade-{run_id}-1")
+          assert candidate is not None and grader is not None, "HOLD: artifacts missing"
+          expected = {
+              "run.json": "d1c59a6519ed11b9747d33369017da9c2276bc38b03081ee43f6c84b25822775",
+              "result.patch": "42b7f44703b548f5558ab36345d8999fb707186b9dc2902327b2a4372b584411",
+              "telemetry.jsonl": "fe7d830e154ad526e55b618b5c03b85eda19066c6d66f1e91d255f7a65a5550f",
+          }
+          for name, expected_sha in expected.items():
+              assert sha256(candidate[name]).hexdigest() == expected_sha, (
+                  f"HOLD: candidate {name} changed")
+          assert sha256(grader["grade.json"]).hexdigest() == (
+              "ae7558add885a49f0ebb877df499d3e153da9a2bb15fb8998d2737f7e32ec680"
+          ), "HOLD: independent grader receipt changed"
+          assert json.loads(grader["grade.json"])["reason"] == "test_integrity_failure"
+          m.evaluate(repository, ident, record, runner_sha, path, publish=True)
+          assert record["status"] == "ungradeable" and record["reason"] == "test_integrity_failure", (
+              "HOLD: candidate not classified correctly")
+          assert record["grade_sha256"] == sha256(grader["grade.json"]).hexdigest()
+          assert record["patch_sha256"] == expected["result.patch"]
+          assert record["model_identity_qualification"] == "provider_response_exact"
+          assert record.get("failure_categories") == []
+          assert record.get("requests") == 2 and record.get("clean_exit") is True
+          print("PASS: existing v9 Aider attempt reconciled as ungradeable; no inference dispatched")
+          PY
