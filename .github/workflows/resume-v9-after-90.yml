@@ -25,6 +25,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
+          # The accepted baseline is older than the merge and must be
+          # reachable by git merge-base/git show in both gate phases.
+          fetch-depth: 0
           persist-credentials: true
       - name: Fail-closed historical census and immutable v9 tag verification
         run: |

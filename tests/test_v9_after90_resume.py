@@ -15,6 +15,9 @@ class TestV9After90Resume(unittest.TestCase):
         self.assertIn("group: standalone-master", text)
         self.assertIn("cancel-in-progress: false", text)
         self.assertIn("ref: main", text)
+        self.assertIn("fetch-depth: 0", text)
+        self.assertIn("git merge-base --is-ancestor", text)
+        self.assertIn('"git", "show", baseline + ":"', text)
         self.assertNotIn("NVIDIA_API_KEY", text)
         self.assertNotIn("run_id=46540641491", text)
 
