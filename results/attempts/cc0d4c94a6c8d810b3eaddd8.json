@@ -1,0 +1,12 @@
+{
+  "agent": "goose",
+  "attempt_id": "cc0d4c94a6c8d810b3eaddd8",
+  "configuration": "full-440-v10-remaining-20261201",
+  "dispatch_baseline": 46593126576,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e",
+  "status": "dispatch_intent",
+  "task": "root_cause.relay_request_correlation_001"
+}
