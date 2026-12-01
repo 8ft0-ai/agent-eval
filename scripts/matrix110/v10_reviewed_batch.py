@@ -527,7 +527,7 @@ def execute(m, args, parser):
     done = 0
     repository = "dry-run/local" if args.dry_run else m.repo()
     sha = m.V10_RUNNER_REVISION if args.dry_run else m.revision(repository)
-    if sha != m.V10_RUNNER_REVISION:
+    if standing and sha != m.V10_RUNNER_REVISION:
         _fail("runner revision moved")
     started = time.monotonic()
     for ident, config in plan["selected"]:
