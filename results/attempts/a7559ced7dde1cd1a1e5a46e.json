@@ -69,6 +69,7 @@
     200,
     200
   ],
+  "reason": "upstream_transport_failure",
   "repetition": 1,
   "reported_models": [
     "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -78,7 +79,7 @@
   "requests": 34,
   "run_id": 46556999231,
   "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
-  "status": "graded",
+  "status": "provider_blocked",
   "task": "refactor.backwards_compatible_api_001",
   "telemetry_event_count": 44,
   "telemetry_metrics": {
