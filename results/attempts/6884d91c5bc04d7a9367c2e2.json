@@ -1,0 +1,12 @@
+{
+  "agent": "mini",
+  "attempt_id": "6884d91c5bc04d7a9367c2e2",
+  "configuration": "full-440-v9-remaining-20261201",
+  "dispatch_baseline": 46556367459,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
+  "status": "dispatch_intent",
+  "task": "diagnostics.ci_failure_investigation_001"
+}
