@@ -43,7 +43,11 @@ class ReviewedBatchTests(TestCase):
         )
 
     def test_frozen_first_sixteen_are_next_queue_positions_not_moving(self):
-        plan = b.verify(m, 0, 16, True)
+        # PR Actions use a shallow checkout; full-clone integration separately
+        # tests real Git ancestry and immutable history without mocks.
+        with mock.patch.object(b.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=0)):
+            plan = b.verify(m, 0, 16, True)
         manifest = json.loads(MANIFEST.read_text())
         self.assertEqual(manifest["accepted_first_passes"], 129)
         self.assertEqual(manifest["max_cells_per_run"], 16)
@@ -70,6 +74,8 @@ class ReviewedBatchTests(TestCase):
               mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate,
               mock.patch.object(m, "gh") as gh,
+              mock.patch.object(b.subprocess, "run",
+                                return_value=SimpleNamespace(returncode=0)),
               redirect_stdout(output)):
             b.execute(m, self.args(), SimpleNamespace(error=lambda x: self.fail(x)))
         rows = [line.split() for line in output.getvalue().splitlines()
@@ -102,6 +108,7 @@ class ReviewedBatchTests(TestCase):
 
     def test_invalid_manifest_tampering_and_size_rejected(self):
         real = json.loads(MANIFEST.read_text())
+        prior = self.prior()
         for changes, reason in (
             ({"attempt_ids": [real["attempt_ids"][0]] * 16}, "identity, cohort, or run budget"),
             ({"attempt_ids": real["attempt_ids"][1:] + ["0" * 24]}, "queue slice"),
@@ -116,7 +123,9 @@ class ReviewedBatchTests(TestCase):
                     path = root / b.MANIFEST_RELATIVE_PATH
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(json.dumps({**real, **changes}))
-                    with mock.patch.object(m, "ROOT", root):
+                    with (mock.patch.object(m, "ROOT", root),
+                          mock.patch.object(m, "verified_prior_105_completed_keys",
+                                            return_value=prior)):
                         with self.assertRaisesRegex(RuntimeError, reason):
                             b.verify(m, 0, 16, True)
 
