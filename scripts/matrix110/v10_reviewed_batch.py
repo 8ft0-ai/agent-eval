@@ -8,12 +8,29 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 
 
 MANIFEST_RELATIVE_PATH = "scripts/matrix110/v10_reviewed_batch.json"
 SCHEMA = "v10_reviewed_batch_v1"
 MAX_BATCH = 64
 MAX_CELLS_PER_RUN = 16
+
+# Compact frozen manifest of the remaining ordered first-pass IDs. The digest
+# is SHA-256 of the exact newline-delimited IDs (including final newline).
+# Owner standing authority: Issue #5, comment 7325022414.
+STANDING_BASELINE = "3912305e9734fdf4caa6a5a7cff002e01f40373a"
+STANDING_ACCEPTED = 142
+STANDING_COUNT = 298
+STANDING_QUEUE_SHA256 = "80775a068f48968c70ab80e9b5789458d2d6f1bbe6b51ecc66db7f546549b7dc"
+STANDING_START_LIMIT_SECONDS = 270 * 60
+STANDING_MODELS = {
+    "ultra": "nvidia/nemotron-3-ultra-550b-a55b",
+    "lightning": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "bolt": "nvidia/nemotron-3.5-bolt-e4b",
+    "super": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "minimax": "minimaxai/minimax-m3.1-flash",
+}
 
 # One scientific exception, not a general ungradeable bypass. The original
 # rejected source edit and its complete evidence stay immutable and ungraded.
@@ -37,7 +54,7 @@ def _fail(message):
     raise RuntimeError("HOLD: reviewed v10 batch " + message)
 
 
-def _verified_receipt(m, ident, expected):
+def _verified_receipt(m, ident, expected, *, allow_route_alias=False):
     """A persisted batch result is a genuine, clean terminal grade or a HOLD."""
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file():
@@ -54,8 +71,15 @@ def _verified_receipt(m, ident, expected):
             or record.get("status") != "graded"
             or record.get("clean_exit") is not True
             or record.get("agent_exit") != 0
-            or record.get("model_identity_qualification") != "provider_response_exact"
-            or record.get("reported_models") != [record.get("requested_model")]
+            or (not (allow_route_alias
+                        and expected["model"] == "super"
+                        and record.get("model_identity_qualification") ==
+                            "provider_route_alias_checkpoint_unverified"
+                        and m.identity_qualification("standalone-public-v10",
+                            expected["model"], record) ==
+                            "provider_route_alias_checkpoint_unverified")
+                and (record.get("model_identity_qualification") != "provider_response_exact"
+                     or record.get("reported_models") != [record.get("requested_model")]))
             or record.get("failure_categories")
             or type(record.get("run_id")) is not int
             or record["run_id"] <= 0
@@ -300,6 +324,184 @@ def verify(m, chunk_index, requested_max, dry_run, *, recovery_seven=False):
     }
 
 
+
+def _verified_scientific_terminal(m, ident, expected):
+    """Accept real grades or attested non-source edits; ambiguity remains HOLD.
+
+    This is deliberately not a blanket ungradeable bypass. Existing clean
+    provider/exit requirements apply to both outcomes. Other reasons for a
+    missing grade cannot be distinguished from infrastructure failure here.
+    """
+    path = m.ROOT / "results/attempts" / (ident + ".json")
+    if not path.is_file() or path.is_symlink():
+        _fail("missing terminal receipt: " + ident)
+    record = json.loads(path.read_text())
+    qualification = m.identity_qualification("standalone-public-v10",
+                                             expected["model"], record)
+    if (record.get("attempt_id") != ident
+            or any(record.get(k) != v for k, v in expected.items())
+            or record.get("runner_revision") != m.V10_RUNNER_REVISION
+            or record.get("requested_model") != STANDING_MODELS[expected["model"]]
+            or qualification not in {"provider_response_exact",
+                                      "provider_route_alias_checkpoint_unverified"}
+            or record.get("model_identity_qualification") != qualification
+            or record.get("clean_exit") is not True
+            or type(record.get("agent_exit")) is not int or record["agent_exit"] != 0
+            or record.get("termination_reason") is not None
+            or record.get("workflow_conclusion") not in {"success", "failure"}
+            or type(record.get("run_id")) is not int or record["run_id"] <= 0
+            or type(record.get("dispatch_baseline")) is not int
+            or not 0 <= record["dispatch_baseline"] < record["run_id"]
+            or not isinstance(record.get("repository"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", record["repository"])
+            or type(record.get("requests")) is not int or record["requests"] < 1
+            or record.get("provider_statuses") != [200] * record["requests"]
+            or m.provider_hold_reason(record) is not None):
+        _fail("operational or provenance failure: " + ident)
+    telemetry = m.ROOT / "results/telemetry" / (ident + ".jsonl")
+    digest = record.get("telemetry_sha256")
+    if (not telemetry.is_file() or telemetry.is_symlink()
+            or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or record.get("telemetry_schema_version") != "agent_eval_v2"
+            or type(record.get("telemetry_event_count")) is not int
+            or sha256(telemetry.read_bytes()).hexdigest() != digest):
+        _fail("missing or altered terminal telemetry: " + ident)
+    events = m.validate_telemetry(telemetry.read_bytes(), {
+        "hash": digest, "events": record["telemetry_event_count"],
+        "llm_attempts": record["requests"], "run_id": str(record["run_id"]),
+        "source_revision": m.V10_RUNNER_REVISION, "provider": "NVIDIA",
+        "requested_model": record["requested_model"],
+    })
+    llm = [e["data"] for e in events if e["event_type"] == "llm"]
+    agent = [e["data"] for e in events if e["event_type"] == "agent"]
+    if ([e["status"] for e in llm] != record["provider_statuses"]
+            or {e["served_model"] for e in llm if e.get("served_model")}
+                != set(record["reported_models"])
+            or not any(e.get("phase") == "execution" and e.get("exit_code") == 0
+                       and e.get("outcome") == "ok" for e in agent)
+            or not any(e.get("phase") == "completion" and e.get("outcome") == "ok"
+                       for e in agent)):
+        _fail("terminal telemetry provenance mismatch: " + ident)
+    if record.get("status") == "graded":
+        _verified_receipt(m, ident, expected, allow_route_alias=True)
+        if not any(e["event_type"] == "grader"
+                   and e["data"].get("receipt_sha256") == record["grade_sha256"]
+                   and e["data"].get("status") == "graded" for e in events):
+            _fail("missing public grader attestation: " + ident)
+        return record
+    count = record.get("non_source_change_count")
+    paths = record.get("non_source_paths")
+    omitted = record.get("non_source_paths_omitted")
+    patch = m.ROOT / "results/patches" / (ident + ".patch")
+    if (record.get("status") != "ungradeable"
+            or record.get("reason") != "non_source_changes"
+            or record.get("failure_categories") != ["source_rejected"]
+            or record.get("workflow_conclusion") != "failure"
+            or any(record.get(k) is not None for k in
+                   ("grade", "grade_sha256", "patch_sha256"))
+            or patch.exists() or patch.is_symlink()
+            or record.get("candidate_telemetry_sha256") != digest
+            or any(e["event_type"] in {"grader", "code_change"} for e in events)
+            or type(count) is not int or count < 1
+            or not isinstance(paths, list) or len(paths) > 30
+            or type(omitted) is not int or omitted < 0 or count != len(paths) + omitted
+            or any(not isinstance(p, str) or len(p) > 160
+                   or (p != "<redacted>" and
+                       (not re.fullmatch(r"[A-Za-z0-9_./-]+", p)
+                        or p.startswith("/") or ".." in p.split("/")
+                        or p.startswith("src/")
+                        or any(token in p.lower() for token in
+                               ("nvapi-", "sk-or-", "github_pat_", "secret", "apikey"))))
+                   for p in paths)):
+        _fail("ambiguous or non-scientific ungradeable receipt: " + ident)
+    return record
+
+
+def _standing_plan(m, chunk_index, requested_max):
+    """Reconcile the immutable 142-cell baseline and contiguous pending suffix."""
+    excluded = m.verified_prior_105_completed_keys()
+    ordered = [(i, c) for i, c in m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+               if m.combination_key(c) not in excluded]
+    prefix = STANDING_ACCEPTED - 105
+    pending = ordered[prefix:]
+    if (len(excluded) != 105 or len(ordered) != 335 or len(pending) != STANDING_COUNT
+            or len({i for i, _ in ordered}) != len(ordered)
+            or sha256(("\n".join(i for i, _ in pending) + "\n").encode()).hexdigest()
+                != STANDING_QUEUE_SHA256):
+        _fail("standing frozen queue mismatch")
+    if type(chunk_index) is not int or not 0 <= chunk_index * MAX_CELLS_PER_RUN < len(pending):
+        _fail("standing chunk index outside manifest")
+    start = chunk_index * MAX_CELLS_PER_RUN
+    end = min(start + MAX_CELLS_PER_RUN, len(pending))
+    if type(requested_max) is not int or requested_max != end - start:
+        _fail("standing chunk size must match the frozen chunk")
+    permitted = frozenset(m.combination_key(c) for _, c in ordered[24:])
+    first = m.verified_v10_first_eight_acceptance(
+        excluded, allow_fourth=True, permitted_later_keys=permitted)
+    second = m.verified_v10_second_eight_acceptance(excluded, first)
+    third = m.verified_v10_third_eight_acceptance(excluded, first, second)
+    if frozenset(m.combination_key(c) for _, c in ordered[:24]) != first | second | third:
+        _fail("accepted v10 24-cell prefix mismatch")
+    if (ordered[32][0] != RECOVERY_STOPPED_ID
+            or ordered[36][0] != "1ad484c55f7b3e91adf50598"):
+        _fail("historic source-rejected cells moved")
+    protected = []
+    for ident, config in ordered[:prefix]:
+        if ident == RECOVERY_STOPPED_ID:
+            _verified_rejected_receipt(m, ident, config)
+        elif ident == "1ad484c55f7b3e91adf50598":
+            _verified_scientific_terminal(m, ident, config)
+        else:
+            _verified_receipt(m, ident, config)
+        protected.extend(f"results/{folder}/{ident}{suffix}" for folder, suffix in (
+            ("attempts", ".json"), ("patches", ".patch"), ("telemetry", ".jsonl")))
+    if (subprocess.run(["git", "merge-base", "--is-ancestor", STANDING_BASELINE, "HEAD"],
+                       cwd=m.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=20).returncode
+            or subprocess.run(["git", "diff", "--quiet", STANDING_BASELINE, "HEAD",
+                               "--", *protected], cwd=m.ROOT, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=20).returncode
+            or subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "results/attempts",
+                               "results/patches", "results/telemetry"], cwd=m.ROOT,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=20).returncode):
+        _fail("standing accepted baseline or evidence changed")
+    ids = {i for i, _ in ordered}
+    used_runs = set()
+    for path in (m.ROOT / "results/attempts").glob("*.json"):
+        record = json.loads(path.read_text())
+        configuration = record.get("configuration")
+        if configuration == m.V10_REMAINING_CONFIGURATION and (
+                path.stem not in ids or record.get("attempt_id") != path.stem):
+            _fail("unexpected v10 receipt filename")
+        if configuration in (m.V7_COMPLETED_CONFIGURATION, m.V9_REMAINING_CONFIGURATION,
+                             m.V10_REMAINING_CONFIGURATION):
+            run_id = record.get("run_id")
+            if type(run_id) is not int or run_id < 1 or run_id in used_runs:
+                _fail("missing or reused first-pass candidate run ID")
+            used_runs.add(run_id)
+    cursor = 0
+    for index, (ident, config) in enumerate(pending):
+        path = m.ROOT / "results/attempts" / (ident + ".json")
+        if path.exists() or path.is_symlink():
+            if index != cursor:
+                _fail("noncontiguous standing attempt prefix")
+            _verified_scientific_terminal(m, ident, config)
+            cursor += 1
+        elif any((m.ROOT / folder / (ident + suffix)).exists()
+                 or (m.ROOT / folder / (ident + suffix)).is_symlink()
+                 for folder, suffix in (("results/patches", ".patch"),
+                                        ("results/telemetry", ".jsonl"))):
+            _fail("orphan evidence without receipt: " + ident)
+    if not start <= cursor <= end:
+        _fail("standing chunk is not the next reconciled chunk")
+    return {"digest": STANDING_QUEUE_SHA256, "batch_id": "standing-298-after142",
+            "accepted": STANDING_ACCEPTED, "total": len(pending), "chunk": chunk_index,
+            "chunk_count": (len(pending) + MAX_CELLS_PER_RUN - 1) // MAX_CELLS_PER_RUN,
+            "selected": pending[start:end], "used_runs": used_runs}
+
+
 def execute(m, args, parser):
     if (m.REF != "standalone-public-v10"
             or args.configuration != m.V10_REMAINING_CONFIGURATION
@@ -316,17 +518,26 @@ def execute(m, args, parser):
         parser.error("HOLD: reviewed v10 manifest requires full immutable grid, no recursion or legacy release flags")
 
     recovery = bool(getattr(args, "v10_recovery_seven", False))
-    if recovery and not args.dry_run and not args.publish:
+    standing = bool(getattr(args, "v10_standing_batch", False))
+    if standing and recovery:
+        parser.error("HOLD: standing and historical seven-cell recovery are mutually exclusive")
+    if (recovery or standing) and not args.dry_run and not args.publish:
         parser.error("HOLD: recovery inference requires durable --publish receipts")
-    plan = verify(m, args.v10_batch_chunk, args.max_cells, args.dry_run,
-                  recovery_seven=recovery)
-    print(f"Reviewed v10 {'seven-cell source-rejection recovery' if recovery else 'manifest'}: "
+    plan = (_standing_plan(m, args.v10_batch_chunk, args.max_cells) if standing else
+            verify(m, args.v10_batch_chunk, args.max_cells, args.dry_run,
+                   recovery_seven=recovery))
+    label = ("standing scientific-terminal manifest" if standing else
+             "seven-cell source-rejection recovery" if recovery else "manifest")
+    print(f"Reviewed v10 {label}: "
           f"{plan['batch_id']}; {plan['total']} fixed cells; "
           f"accepted {plan['accepted']}; chunk {plan['chunk'] + 1}/{plan['chunk_count']}; "
           f"digest {plan['digest']}", flush=True)
     done = 0
     repository = "dry-run/local" if args.dry_run else m.repo()
     sha = m.V10_RUNNER_REVISION if args.dry_run else m.revision(repository)
+    if standing and sha != m.V10_RUNNER_REVISION:
+        _fail("runner revision moved")
+    started = time.monotonic()
     for ident, config in plan["selected"]:
         path = m.ROOT / "results/attempts" / (ident + ".json")
         if path.exists():
@@ -337,6 +548,9 @@ def execute(m, args, parser):
                   config["task"], config["repetition"], flush=True)
             done += 1
             continue
+        if standing and time.monotonic() - started >= STANDING_START_LIMIT_SECONDS:
+            print("Bounded time limit reached; resume this same reconciled chunk only", flush=True)
+            break
         record = {"attempt_id": ident, **config, "status": "planned"}
         m.evaluate(repository, ident, record, sha, path, args.publish)
         done += 1
@@ -345,7 +559,14 @@ def execute(m, args, parser):
             record["status"] = "provider_blocked"
             record["reason"] = reason
             m.save(path, record, args.publish)
-        if record.get("status") != "graded":
-            raise SystemExit("HOLD: reviewed v10 batch stopped after publishing terminal evidence")
-        _verified_receipt(m, ident, config)
+        if standing:
+            terminal = _verified_scientific_terminal(m, ident, config)
+            if terminal["run_id"] in plan["used_runs"]:
+                _fail("reused candidate run ID: " + ident)
+            plan["used_runs"].add(terminal["run_id"])
+            print("Verified scientific terminal", ident, terminal["status"], flush=True)
+        else:
+            if record.get("status") != "graded":
+                raise SystemExit("HOLD: reviewed v10 batch stopped after publishing terminal evidence")
+            _verified_receipt(m, ident, config)
     print(f"Processed {done} selected new attempts; no recursive continuation", flush=True)

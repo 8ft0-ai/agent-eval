@@ -1152,6 +1152,8 @@ def main():
                    help="Zero-based explicit chunk index within the frozen reviewed batch")
     p.add_argument("--v10-recovery-seven", action="store_true",
                    help="Separately reviewed seven unattempted cells after exact ninth source rejection")
+    p.add_argument("--v10-standing-batch", action="store_true",
+                   help="Owner-authorised standing manifest of 298 remaining first passes")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -1167,6 +1169,8 @@ def main():
     tasks = selected(args.tasks, TASKS, "tasks")
     # New manifest-based continuation cannot be reached through any of the
     # historical hard-coded eight-cell stage options.
+    if args.v10_standing_batch and not args.v10_reviewed_batch:
+        p.error("HOLD: standing continuation requires reviewed manifest mode")
     if args.v10_recovery_seven and not args.v10_reviewed_batch:
         p.error("HOLD: seven-cell recovery requires reviewed manifest mode")
     if args.v10_reviewed_batch:

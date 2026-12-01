@@ -69,6 +69,11 @@ on:
         required: true
         default: false
         type: boolean
+      v10_standing_batch:
+        description: Reviewed standing manifest of the remaining 298 first passes
+        required: true
+        default: false
+        type: boolean
 permissions:
   actions: write
   contents: write
@@ -106,6 +111,7 @@ jobs:
           V10_REVIEWED_BATCH: ${{ inputs.v10_reviewed_batch }}
           V10_BATCH_CHUNK: ${{ inputs.v10_batch_chunk }}
           V10_RECOVERY_SEVEN: ${{ inputs.v10_recovery_seven }}
+          V10_STANDING_BATCH: ${{ inputs.v10_standing_batch }}
         run: |
           set -euo pipefail
           # Explicit, fail-closed pin for every full-440-v6 controller continuation.
@@ -114,6 +120,9 @@ jobs:
           fi
           if [[ "$V10_FOURTH_EIGHT" == "true" && ( "$V10_THIRD_EIGHT" != "true" || "$V10_CONTINUATION" != "true" || "$CONFIGURATION" != "full-440-v10-remaining-20261201" ) ]]; then
             echo "HOLD: fourth-eight requires approved third-eight and pinned v10 full-grid continuation"; exit 1
+          fi
+          if [[ "$V10_STANDING_BATCH" == "true" && ( "$V10_REVIEWED_BATCH" != "true" || "$V10_RECOVERY_SEVEN" == "true" || "$CONFIGURATION" != "full-440-v10-remaining-20261201" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_RUN_ATTEMPT" != "1" ) ]]; then
+            echo "HOLD: standing batch requires explicit first-attempt manual reviewed manifest authority"; exit 1
           fi
           if [[ "$V10_RECOVERY_SEVEN" == "true" && ( "$V10_REVIEWED_BATCH" != "true" || "$V10_BATCH_CHUNK" != "0" || "$MAX_CELLS" != "7" || "$AUTO_CONTINUE" != "false" || "$CONFIGURATION" != "full-440-v10-remaining-20261201" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" ) ]]; then
             echo "HOLD: source-rejected recovery requires exactly seven pending cells, zero-based chunk 0, pinned v10, no recursion or legacy authority"; exit 1
@@ -193,6 +202,7 @@ jobs:
             fi
             if [[ "$V10_REVIEWED_BATCH" == "true" ]]; then
               flags+=(--v10-reviewed-batch --v10-batch-chunk "$V10_BATCH_CHUNK")
+              if [[ "$V10_STANDING_BATCH" == "true" ]]; then flags+=(--v10-standing-batch); fi
             fi
             if [[ "$V10_RECOVERY_SEVEN" == "true" ]]; then
               flags+=(--v10-recovery-seven)
