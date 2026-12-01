@@ -6,7 +6,8 @@
   "model": "lightning",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 46553800536,
   "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "diagnostics.ci_failure_investigation_001"
 }
