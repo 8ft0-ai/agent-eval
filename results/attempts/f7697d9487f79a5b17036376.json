@@ -42,6 +42,7 @@
     200,
     200
   ],
+  "reason": "upstream_transport_failure",
   "repetition": 1,
   "reported_models": [
     "nvidia/nemotron-3-ultra-550b-a55b"
@@ -51,7 +52,7 @@
   "requests": 9,
   "run_id": 46548996987,
   "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
-  "status": "graded",
+  "status": "provider_blocked",
   "task": "performance.incremental_regression_001",
   "telemetry_event_count": 17,
   "telemetry_metrics": {
