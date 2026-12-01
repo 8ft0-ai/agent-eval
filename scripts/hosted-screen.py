@@ -119,16 +119,20 @@ ULTRA_PACED = PHASE == "score" and PROFILE == "ultra"
 ULTRA_REQUEST_SPACING_SECONDS = 5.0
 ULTRA_429_RETRY_SECONDS = (30.0, 60.0)
 ULTRA_MAX_RETRY_WAIT_SECONDS = 120
-# Socket inactivity timeouts, not whole-agent deadlines. Only scored NVIDIA
-# Ultra gets the extended response-read window; diagnostics and other routes
-# retain the historical 35s setting.
+# Candidate v10: bound socket inactivity, never the whole request. Scored
+# NVIDIA Ultra (unchanged from v9) and scored Lightning each get 90s; other
+# models and all diagnostic/probe calls keep 35s. Frozen v9 tag is untouched.
 UPSTREAM_SOCKET_TIMEOUT_SECONDS = 35
 ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
+LIGHTNING_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
 
 
-def upstream_socket_timeout(ultra_paced):
-    return (ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
-            if ultra_paced else UPSTREAM_SOCKET_TIMEOUT_SECONDS)
+def upstream_socket_timeout(ultra_paced, lightning_scored=False):
+    if ultra_paced:
+        return ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
+    if lightning_scored:
+        return LIGHTNING_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
+    return UPSTREAM_SOCKET_TIMEOUT_SECONDS
 
 
 def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False):
@@ -206,6 +210,8 @@ class ProviderRelay(socketserver.UnixStreamServer):
         self.telemetry_events = []
         self.logical_requests = 0
         self.ultra_paced = ULTRA_PACED and provider == "NVIDIA"
+        self.lightning_scored_timeout = (
+            PHASE == "score" and PROFILE == "lightning" and provider == "NVIDIA")
         self.request_spacing = ULTRA_REQUEST_SPACING_SECONDS if self.ultra_paced else 0.0
         self.next_upstream_at = 0.0
         self.run_id = os.environ.get("GITHUB_RUN_ID", "")
@@ -270,7 +276,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     time.sleep(remaining)
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(
-                self.server.host, timeout=upstream_socket_timeout(self.server.ultra_paced))
+                self.server.host, timeout=upstream_socket_timeout(
+                    self.server.ultra_paced, self.server.lightning_scored_timeout))
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()
