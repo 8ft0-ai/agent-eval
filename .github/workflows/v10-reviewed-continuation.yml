@@ -31,8 +31,16 @@ jobs:
       - name: Verify immutable v10 runner and accepted 113 first-pass receipts without inference
         env:
           AGENT_EVAL_RUNNER_REF: standalone-public-v10
+          REQUEST_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.authorise_remaining_327 }}
         run: |
           set -euo pipefail
+          # This control-only PR does not authorise live inference.
+          # A distinct owner-approved source release must precede manual dispatch.
+          if [[ "$REQUEST_RELEASE" == "true" ]]; then
+            grep -Fqx 'V10_CONTINUATION_RELEASED = True' scripts/matrix110/standalone.py || {
+              echo "HOLD: separate owner release has not been merged"; exit 1;
+            }
+          fi
           for entry in \
             standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
             standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
