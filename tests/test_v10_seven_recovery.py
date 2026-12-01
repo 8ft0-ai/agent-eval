@@ -61,7 +61,7 @@ class SevenCellRecoveryTests(TestCase):
     def test_original_sixteen_entrypoint_still_stops_on_ninth_rejection(self):
         with mock_git():
             with self.assertRaisesRegex(
-                    RuntimeError, "invalid or unresolved persisted receipt"):
+                    RuntimeError, "invalid or unresolved persisted receipt|HOLD: v10"):
                 b.verify(m, 0, 16, True)
         self.assertIs(m.V10_RECOVERY_SEVEN_RELEASED, True)
 
@@ -93,23 +93,17 @@ class SevenCellRecoveryTests(TestCase):
             sha256((ROOT / "results/telemetry" / (attempt + ".jsonl")).read_bytes()).hexdigest(),
             b.RECOVERY_REJECTED_TELEMETRY_SHA256)
 
-    def test_recovery_dry_run_is_only_next_seven_no_replay_and_no_inference(self):
+    def test_historical_seven_recovery_holds_after_second_source_rejection(self):
+        # The historical gate deliberately remains closed on additional rejected
+        # receipts. The standing mode is a separate, reviewed opt-in.
         with (mock.patch.object(m, "REF", "standalone-public-v10"),
               mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate,
               mock.patch.object(m, "gh") as gh,
               mock.patch.object(sys, "argv", self.options()),
-              mock_git(),
-              redirect_stdout(io.StringIO()) as output):
-            m.main()
-        lines = output.getvalue().splitlines()
-        selected = [line.split()[0] for line in lines if
-                    len(line.split()) == 5 and
-                    len(line.split()[0]) == 24]
-        self.assertEqual(selected, self.seven())
-        self.assertEqual(len(selected), 7)
-        self.assertNotIn(b.RECOVERY_STOPPED_ID, selected)
-        self.assertIn("seven-cell source-rejection recovery", output.getvalue())
+              mock_git()):
+            with self.assertRaisesRegex(RuntimeError, "HOLD"):
+                m.main()
         repo.assert_not_called()
         evaluate.assert_not_called()
         gh.assert_not_called()
@@ -132,8 +126,8 @@ class SevenCellRecoveryTests(TestCase):
         with (mock_git(),
               mock.patch.object(m, "repo") as repo,
               mock.patch.object(m, "evaluate") as evaluate):
-            plan = b.verify(m, 0, 7, False, recovery_seven=True)
-            self.assertEqual([i for i, _ in plan["selected"]], self.seven())
+            with self.assertRaisesRegex(RuntimeError, "HOLD"):
+                b.verify(m, 0, 7, False, recovery_seven=True)
             repo.assert_not_called()
             evaluate.assert_not_called()
 
