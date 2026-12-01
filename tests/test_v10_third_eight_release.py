@@ -61,7 +61,11 @@ class ThirdEightReleaseTests(TestCase):
                          [*m.TASKS[6:8], *m.TASKS[:6]])
         self.assertEqual(set(x[0] for x in third), {"lightning"})
         with self.assertRaisesRegex(RuntimeError, "third-eight Lightning cohort"):
-            m.v10_third_eight_stage_keys(prior - {next(iter(prior))}, first, second)
+            m.v10_third_eight_stage_keys(prior - {next(
+                m.combination_key(config) for _, config in
+                m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                        m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+                if m.combination_key(config) in prior)}, first, second)
 
     def test_real_second_eight_receipts_digests_and_exact_baseline(self):
         prior = self.historical()

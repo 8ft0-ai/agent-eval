@@ -324,7 +324,11 @@ class ReviewedV10ContinuationTests(TestCase):
         self.assertEqual(set(k[0] for k in next_eight), {"lightning"})
         self.assertEqual(m.v10_next_eight_stage_keys(prior), next_eight)
         with self.assertRaisesRegex(RuntimeError, "next-eight Lightning cohort"):
-            m.v10_next_eight_stage_keys(prior - {next(iter(prior))}, first)
+            m.v10_next_eight_stage_keys(prior - {next(
+                m.combination_key(config) for _, config in
+                m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                        m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+                if m.combination_key(config) in prior)}, first)
 
     def test_v10_dry_run_previews_only_genuine_next_eight(self):
         prior = self.historical()
