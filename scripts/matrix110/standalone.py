@@ -961,12 +961,17 @@ def main():
     elif args.exclude_prior_105_completed or args.v10_continuation_approved:
         p.error("v10 exclusions and continuation require the pinned v10 first-pass grid")
     repository = "dry-run/local" if args.dry_run else repo()
-    sha = "0" * 40 if args.dry_run else revision(repository)
+    # Use the immutable v10 runner SHA even in dry-run, so the preview skips
+    # the real accepted eight and displays genuine next-eight attempt IDs.
+    sha = (V10_RUNNER_REVISION if args.dry_run and REF == "standalone-public-v10"
+           else "0" * 40 if args.dry_run else revision(repository))
     done = 0
     blocked = False
     for ident, config in queue(agents, models, tasks, args.repeats, sha, args.configuration):
         key = combination_key(config)
         if key in excluded:
+            continue
+        if args.v10_continuation_approved and key in accepted:
             continue
         if first_stage is not None and key not in first_stage:
             print("v10 authorised eight-cell stage exhausted; further release requires separate approval", flush=True)
@@ -1018,8 +1023,7 @@ def main():
                "-f", "tasks=" + ",".join(tasks), "-f", "repeats=" + str(args.repeats),
                "-f", "max_cells=" + str(args.max_cells),
                "-f", "configuration=" + args.configuration,
-               "-f", "auto_continue=true",
-               * (("-f", "v10_continuation=true") if args.v10_continuation_approved else ()))
+               "-f", "auto_continue=true")
             print(f"Queued next bounded master run ({remaining} cells outstanding)", flush=True)
 
 
