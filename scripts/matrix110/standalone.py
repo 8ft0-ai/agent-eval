@@ -91,8 +91,10 @@ V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 # Separate owner-authorised release is required AFTER this control PR is reviewed.
 # A direct master workflow_dispatch cannot activate broader inference on its own.
-# A later, explicit owner-controlled release change may set this True.
-V10_CONTINUATION_RELEASED = False
+# This reviewed release candidate may be merged only by separate owner decision.
+# Until merge, main retains False; a merge never dispatches inference.
+# After merge, only the explicitly frozen next eight are eligible via manual dispatch.
+V10_CONTINUATION_RELEASED = True
 # A continuation HOLD remains in force across independently started jobs.
 # Recovery requires a separate reviewed decision; a terminal receipt is not
 # permission to advance the deterministic queue.
@@ -225,9 +227,38 @@ def v10_first_stage_keys(excluded):
     return frozenset(first)
 
 
+
+# Explicit second-stage cohort frozen independently of any newly persisted receipts.
+# A later stage must have a separately reviewed source-level authorisation.
+V10_NEXT_EIGHT_COHORT = (
+    ("lightning", "cline", TASKS[6], 1),
+    ("lightning", "cline", TASKS[7], 1),
+    *(("lightning", "goose", task, 1) for task in TASKS[:6]),
+)
+
+
+def v10_next_eight_stage_keys(excluded, first=None):
+    """Return exactly the next eight original v10 first-pass keys, never a shifting window."""
+    first = v10_first_stage_keys(excluded) if first is None else first
+    eligible = []
+    for _, config in queue(AGENTS, MODELS, TASKS, 1,
+                           V10_RUNNER_REVISION, V10_REMAINING_CONFIGURATION):
+        key = combination_key(config)
+        if key not in excluded:
+            eligible.append(key)
+            if len(eligible) == 2 * V10_FIRST_STAGE_CELLS:
+                break
+    if (len(eligible) != 2 * V10_FIRST_STAGE_CELLS
+            or frozenset(eligible[:V10_FIRST_STAGE_CELLS]) != first
+            or tuple(eligible[V10_FIRST_STAGE_CELLS:]) != V10_NEXT_EIGHT_COHORT):
+        raise RuntimeError("Frozen v10 next-eight Lightning cohort cannot be established")
+    return frozenset(eligible[V10_FIRST_STAGE_CELLS:])
+
+
 def verified_v10_first_eight_acceptance(excluded):
     """Fail closed on any changed initial v10 evidence before wider continuation."""
     first = v10_first_stage_keys(excluded)
+    next_eight = v10_next_eight_stage_keys(excluded, first)
     records = [json.loads(path.read_text()) for path in
                (ROOT / "results/attempts").glob("*.json")]
     cohort = [r for r in records
@@ -253,6 +284,8 @@ def verified_v10_first_eight_acceptance(excluded):
             raise RuntimeError("v10 continuation receipt identity or uniqueness mismatch")
         observed.add(key)
         if key not in first:
+            if key not in next_eight:
+                raise RuntimeError("HOLD: v10 receipt outside authorised next-eight cohort")
             # Scan every persisted post-first-eight receipt *before* any
             # candidate dispatch, including when this is a new workflow run.
             # Also reject graded interim receipts containing transport failures:
@@ -859,7 +892,7 @@ def main():
     p.add_argument("--exclude-prior-105-completed", action="store_true",
                    help="For pinned v10 first-pass continuation, exclude all verified v7 and v9 cells")
     p.add_argument("--v10-continuation-approved", action="store_true",
-                   help="Explicit separately reviewed remaining-327 v10 continuation only")
+                   help="Explicit separately reviewed next-eight v10 Lightning release only")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -905,13 +938,21 @@ def main():
         if not args.v10_continuation_approved:
             if args.max_cells != V10_FIRST_STAGE_CELLS or args.auto_continue:
                 p.error("v10 first-stage requires exactly eight cells and auto_continue=false")
+        elif args.auto_continue:
+            p.error("HOLD: v10 next-eight release forbids recursive continuation")
         if args.v10_continuation_approved and not args.dry_run and not V10_CONTINUATION_RELEASED:
-            p.error("HOLD: v10 wider continuation requires separate owner release change")
+            p.error("HOLD: v10 next-eight requires separate owner merge decision")
         excluded = verified_prior_105_completed_keys()
         if args.v10_continuation_approved:
             accepted = verified_v10_first_eight_acceptance(excluded)
+            next_eight = v10_next_eight_stage_keys(excluded, accepted)
+            # The shared controller (not merely the manual gate) enforces the
+            # frozen scope even on a direct workflow_dispatch or repeated run.
+            first_stage = frozenset(accepted | next_eight)
             print(f"Accepted v10 first-eight verified: {len(accepted)}; "
                   "113 historical+v10 first passes; 327 initially remaining", flush=True)
+            print("Frozen v10 next-eight Lightning cohort: 2 Cline, 6 Goose; "
+                  "single batch; no recursion", flush=True)
         else:
             first_stage = v10_first_stage_keys(excluded)
             print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
@@ -928,7 +969,7 @@ def main():
         if key in excluded:
             continue
         if first_stage is not None and key not in first_stage:
-            print("v10 first-eight stage exhausted; broader continuation requires separate approval", flush=True)
+            print("v10 authorised eight-cell stage exhausted; further release requires separate approval", flush=True)
             break
         path = ROOT / "results/attempts" / f"{ident}.json"
         if path.exists():
