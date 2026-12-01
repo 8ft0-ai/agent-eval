@@ -59,7 +59,7 @@ jobs:
             --exclude-prior-105-completed --v10-continuation-approved --v10-third-eight-approved --v10-fourth-eight-approved)"
           printf '%s\n' "$output"
           grep -Fq 'Accepted v10 first 24 verified: 24; 129 historical+v10 first passes; 311 initially remaining' <<< "$output" || {
-            echo "HOLD: accepted 121-cell evidence did not reconcile"; exit 1;
+            echo "HOLD: accepted 129-cell evidence did not reconcile"; exit 1;
           }
           grep -Fq 'Frozen v10 fourth-eight Lightning cohort: 2 Pi, 6 Copilot; single batch; no recursion' <<< "$output" || {
             echo "HOLD: fourth-eight Lightning cohort did not reconcile"; exit 1;
