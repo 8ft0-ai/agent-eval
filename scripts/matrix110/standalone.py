@@ -88,6 +88,7 @@ V9_COMPLETED_BASELINE = "bfe8a83314ff261e372cf5ab54cd612bdaa4a56e"
 V10_REMAINING_CONFIGURATION = "full-440-v10-remaining-20261201"
 V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
 V10_FIRST_STAGE_CELLS = 8
+V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 
 
 def combination_key(record):
@@ -211,6 +212,87 @@ def v10_first_stage_keys(excluded):
     if len(first) != V10_FIRST_STAGE_CELLS or len(set(first)) != len(first):
         raise RuntimeError("Frozen v10 first-eight cohort cannot be established")
     return frozenset(first)
+
+
+def verified_v10_first_eight_acceptance(excluded):
+    """Fail closed on any changed initial v10 evidence before wider continuation."""
+    first = v10_first_stage_keys(excluded)
+    records = [json.loads(path.read_text()) for path in
+               (ROOT / "results/attempts").glob("*.json")]
+    cohort = [r for r in records
+              if r.get("configuration") == V10_REMAINING_CONFIGURATION]
+    if len(cohort) < V10_FIRST_STAGE_CELLS:
+        raise RuntimeError("Accepted v10 first-eight receipts missing")
+    observed = set()
+    accepted_ids = []
+    for record in cohort:
+        if (record.get("model") not in MODELS
+                or record.get("agent") not in AGENTS
+                or record.get("task") not in TASKS
+                or type(record.get("repetition")) is not int
+                or record["repetition"] != 1):
+            raise RuntimeError("Invalid v10 continuation receipt")
+        ident, expected = next(queue(
+            [record["agent"]], [record["model"]], [record["task"]], 1,
+            V10_RUNNER_REVISION, V10_REMAINING_CONFIGURATION))
+        key = combination_key(record)
+        if (record.get("attempt_id") != ident
+                or any(record.get(k) != v for k, v in expected.items())
+                or key in excluded or key in observed):
+            raise RuntimeError("v10 continuation receipt identity or uniqueness mismatch")
+        observed.add(key)
+        if key not in first:
+            continue
+        grade = record.get("grade")
+        patch_digest = record.get("patch_sha256")
+        if (record.get("status") != "graded"
+                or record.get("clean_exit") is not True
+                or record.get("agent_exit") != 0
+                or record.get("model_identity_qualification") != "provider_response_exact"
+                or record.get("reported_models") != [record.get("requested_model")]
+                or record.get("model") != "lightning"
+                or record.get("failure_categories")
+                or not isinstance(record.get("run_id"), int)
+                or record["run_id"] <= 0
+                or not isinstance(record.get("requests"), int)
+                or record["requests"] < 1
+                or record.get("provider_statuses") != [200] * record["requests"]
+                or not isinstance(grade, dict)
+                or grade.get("score_percent") != 100
+                or type(grade.get("visible_total")) is not int
+                or grade["visible_total"] < 1
+                or grade.get("visible_passed") != grade["visible_total"]
+                or not isinstance(record.get("grade_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["grade_sha256"])
+                or not isinstance(record.get("telemetry_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["telemetry_sha256"])):
+            raise RuntimeError("Accepted v10 first-eight outcome or provenance mismatch")
+        verified_public_grade(grade, record["task"], patch_digest)
+        patch_path = ROOT / "results/patches" / (ident + ".patch")
+        telemetry_path = ROOT / "results/telemetry" / (ident + ".jsonl")
+        if (not patch_path.is_file() or not telemetry_path.is_file()
+                or sha256(patch_path.read_bytes()).hexdigest() != patch_digest
+                or sha256(telemetry_path.read_bytes()).hexdigest() != record["telemetry_sha256"]):
+            raise RuntimeError("Accepted v10 first-eight source or telemetry digest mismatch")
+        accepted_ids.append(ident)
+    if observed.intersection(first) != first or len(accepted_ids) != V10_FIRST_STAGE_CELLS:
+        raise RuntimeError("Accepted v10 first-eight set incomplete")
+    if subprocess.run(["git", "merge-base", "--is-ancestor",
+                       V10_FIRST_EIGHT_ACCEPTED_BASELINE, "HEAD"], cwd=ROOT,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      timeout=20).returncode:
+        raise RuntimeError("Accepted v10 113-result baseline not an ancestor")
+    paths = []
+    for ident in accepted_ids:
+        paths.extend((f"results/attempts/{ident}.json",
+                      f"results/patches/{ident}.patch",
+                      f"results/telemetry/{ident}.jsonl"))
+    if subprocess.run(["git", "diff", "--quiet",
+                       V10_FIRST_EIGHT_ACCEPTED_BASELINE, "HEAD", "--", *paths],
+                      cwd=ROOT, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL, timeout=20).returncode:
+        raise RuntimeError("Accepted v10 first-eight evidence paths changed")
+    return first
 
 
 def runs(repository):
@@ -755,6 +837,8 @@ def main():
                    help="For pinned v9 continuation only, exclude exactly 77 verified v7 first-pass cells")
     p.add_argument("--exclude-prior-105-completed", action="store_true",
                    help="For pinned v10 first-pass continuation, exclude all verified v7 and v9 cells")
+    p.add_argument("--v10-continuation-approved", action="store_true",
+                   help="Explicit separately reviewed remaining-327 v10 continuation only")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -795,15 +879,23 @@ def main():
                 or set(models) != set(MODELS)
                 or set(tasks) != set(TASKS)):
             p.error("v10 first-stage requires complete pinned first-pass grid and 105 exclusions")
-        if args.max_cells != V10_FIRST_STAGE_CELLS or args.auto_continue:
-            p.error("v10 first-stage requires exactly eight cells and auto_continue=false")
+        if args.max_cells != V10_FIRST_STAGE_CELLS:
+            p.error("v10 permits only serial eight-cell controller invocations")
+        if not args.v10_continuation_approved:
+            if args.max_cells != V10_FIRST_STAGE_CELLS or args.auto_continue:
+                p.error("v10 first-stage requires exactly eight cells and auto_continue=false")
         excluded = verified_prior_105_completed_keys()
-        first_stage = v10_first_stage_keys(excluded)
-        print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
-              f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}; "
-              f"first-stage ceiling: {len(first_stage)}", flush=True)
-    elif args.exclude_prior_105_completed:
-        p.error("105-cell exclusion is restricted to the pinned v10 first stage")
+        if args.v10_continuation_approved:
+            accepted = verified_v10_first_eight_acceptance(excluded)
+            print(f"Accepted v10 first-eight verified: {len(accepted)}; "
+                  "113 historical+v10 first passes; 327 initially remaining", flush=True)
+        else:
+            first_stage = v10_first_stage_keys(excluded)
+            print(f"Frozen v7/v9 exclusions verified: {len(excluded)}; eligible v10 first-pass cells: "
+                  f"{len(AGENTS) * len(MODELS) * len(TASKS) - len(excluded)}; "
+                  f"first-stage ceiling: {len(first_stage)}", flush=True)
+    elif args.exclude_prior_105_completed or args.v10_continuation_approved:
+        p.error("v10 exclusions and continuation require the pinned v10 first-pass grid")
     repository = "dry-run/local" if args.dry_run else repo()
     sha = "0" * 40 if args.dry_run else revision(repository)
     done = 0
@@ -862,7 +954,8 @@ def main():
                "-f", "tasks=" + ",".join(tasks), "-f", "repeats=" + str(args.repeats),
                "-f", "max_cells=" + str(args.max_cells),
                "-f", "configuration=" + args.configuration,
-               "-f", "auto_continue=true")
+               "-f", "auto_continue=true",
+               * (("-f", "v10_continuation=true") if args.v10_continuation_approved else ()))
             print(f"Queued next bounded master run ({remaining} cells outstanding)", flush=True)
 
 
