@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "32274e5a0194cfa4f1a589f7",
+  "configuration": "full-440-v9-remaining-20261201",
+  "dispatch_baseline": 46553800536,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "fcfe616f129650984fff1a6abaee3569476a039b",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
