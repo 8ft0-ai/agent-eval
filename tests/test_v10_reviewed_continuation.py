@@ -90,6 +90,23 @@ class ReviewedV10ContinuationTests(TestCase):
                     repo.assert_not_called()
                     evaluate.assert_not_called()
 
+    def test_direct_dispatch_cannot_enable_live_inference_before_owner_release(self):
+        prior = self.historical()
+        self.assertIs(m.V10_CONTINUATION_RELEASED, False)
+        with (mock.patch.object(m, "REF", "standalone-public-v10"),
+              mock.patch.object(m, "verified_prior_105_completed_keys",
+                                return_value=prior) as verifier,
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate,
+              mock.patch.object(sys, "argv",
+                                self.argv(continuation=True, auto=True))):
+            with self.assertRaises(SystemExit) as err:
+                m.main()
+            self.assertNotEqual(err.exception.code, 0)
+            verifier.assert_not_called()
+            repo.assert_not_called()
+            evaluate.assert_not_called()
+
     def test_scope_mismatch_cannot_enable_continuation(self):
         for runner, exclusion in (
                 ("standalone-public-v4", True),
@@ -139,6 +156,7 @@ class ReviewedV10ContinuationTests(TestCase):
             frozen = [p.read_bytes() for p in original_paths]
             with (mock.patch.object(m, "ROOT", Path(d)),
                   mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "V10_CONTINUATION_RELEASED", True),
                   mock.patch.object(m, "verified_prior_105_completed_keys",
                                     return_value=prior),
                   mock.patch.object(m, "verified_v10_first_eight_acceptance",
@@ -165,6 +183,8 @@ class ReviewedV10ContinuationTests(TestCase):
         self.assertIn('if [[ "$MAX_CELLS" != "8" ]]', master)
         self.assertIn("flags+=(--v10-continuation-approved)", master)
         self.assertIn("args.v10_continuation_approved", source)
+        self.assertIn("V10_CONTINUATION_RELEASED = False", source)
+        self.assertIn("not args.dry_run and not V10_CONTINUATION_RELEASED", source)
         self.assertIn('"-f", "v10_continuation=true"', source)
         self.assertIn("authorise_remaining_327:", gate)
         self.assertIn("default: false", gate)
