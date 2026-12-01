@@ -2,6 +2,8 @@
 import json
 import sys
 import tempfile
+import io
+from contextlib import redirect_stdout
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,7 +75,8 @@ class ReviewedV10ContinuationTests(TestCase):
         prior = self.historical()
         for maximum, continuation, auto in (
                 ("32", True, True), ("32", True, False),
-                ("9", True, False), ("8", False, True)):
+                ("9", True, False), ("8", False, True),
+                ("8", True, True)):
             with self.subTest(maximum=maximum, continuation=continuation, auto=auto):
                 with (mock.patch.object(m, "REF", "standalone-public-v10"),
                       mock.patch.object(m, "verified_prior_105_completed_keys",
@@ -91,9 +94,9 @@ class ReviewedV10ContinuationTests(TestCase):
                     repo.assert_not_called()
                     evaluate.assert_not_called()
 
-    def test_direct_dispatch_cannot_enable_live_inference_before_owner_release(self):
+    def test_direct_dispatch_never_enables_recursive_next_eight(self):
         prior = self.historical()
-        self.assertIs(m.V10_CONTINUATION_RELEASED, False)
+        self.assertIs(m.V10_CONTINUATION_RELEASED, True)
         with (mock.patch.object(m, "REF", "standalone-public-v10"),
               mock.patch.object(m, "verified_prior_105_completed_keys",
                                 return_value=prior) as verifier,
@@ -221,7 +224,7 @@ class ReviewedV10ContinuationTests(TestCase):
                           mock.patch.object(m, "evaluate") as evaluate,
                           mock.patch.object(m, "gh") as gh,
                           mock.patch.object(sys, "argv",
-                                            self.argv(continuation=True, auto=True))):
+                                            self.argv(continuation=True))):
                         with self.assertRaisesRegex(
                                 RuntimeError, "unresolved prior v10 continuation"):
                             m.main()
@@ -286,7 +289,7 @@ class ReviewedV10ContinuationTests(TestCase):
                   mock.patch.object(m, "save", side_effect=persist),
                   mock.patch.object(m, "gh") as gh,
                   mock.patch.object(sys, "argv",
-                                    self.argv(continuation=True, auto=True))):
+                                    self.argv(continuation=True))):
                 # First authorised call records a durable provider HOLD, and
                 # stops without scheduling the next master invocation.
                 with self.assertRaises(SystemExit) as first:
@@ -305,6 +308,119 @@ class ReviewedV10ContinuationTests(TestCase):
                 self.assertEqual(evaluate.call_count, 1)
                 gh.assert_not_called()
 
+
+    def test_next_eight_fixed_cohort_and_no_moving_window(self):
+        prior = self.historical()
+        first = m.v10_first_stage_keys(prior)
+        next_eight = m.v10_next_eight_stage_keys(prior, first)
+        self.assertEqual(len(next_eight), 8)
+        self.assertFalse(next_eight & first)
+        self.assertFalse(next_eight & prior)
+        self.assertEqual(next_eight, frozenset(m.V10_NEXT_EIGHT_COHORT))
+        self.assertEqual([k[1] for k in m.V10_NEXT_EIGHT_COHORT],
+                         ["cline", "cline", *["goose"] * 6])
+        self.assertEqual([k[2] for k in m.V10_NEXT_EIGHT_COHORT],
+                         [*m.TASKS[6:8], *m.TASKS[:6]])
+        self.assertEqual(set(k[0] for k in next_eight), {"lightning"})
+        self.assertEqual(m.v10_next_eight_stage_keys(prior), next_eight)
+        with self.assertRaisesRegex(RuntimeError, "next-eight Lightning cohort"):
+            m.v10_next_eight_stage_keys(prior - {next(iter(prior))}, first)
+
+    def test_v10_dry_run_previews_only_genuine_next_eight(self):
+        prior = self.historical()
+        with tempfile.TemporaryDirectory() as d:
+            location = Path(d)
+            self.prepare_accepted_first_eight(location, prior)
+            output = io.StringIO()
+            with (mock.patch.object(m, "ROOT", location),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m.subprocess, "run",
+                                    return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(m, "repo") as repo,
+                  mock.patch.object(m, "evaluate") as evaluate,
+                  mock.patch.object(m, "gh") as gh,
+                  mock.patch.object(sys, "argv",
+                                    self.argv(continuation=True) + ["--dry-run"]),
+                  redirect_stdout(output)):
+                m.main()
+            rows = [line.split() for line in output.getvalue().splitlines()
+                    if len(line.split()) == 5 and line.split()[1] in ("cline", "goose")]
+            self.assertEqual(len(rows), 8)
+            self.assertEqual(
+                [(row[2], row[1], row[3], int(row[4])) for row in rows],
+                list(m.V10_NEXT_EIGHT_COHORT))
+            frozen_ids = {
+                ident for ident, config in
+                m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                        m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+                if m.combination_key(config) in m.V10_NEXT_EIGHT_COHORT
+            }
+            self.assertEqual(set(row[0] for row in rows), frozen_ids)
+            repo.assert_not_called()
+            evaluate.assert_not_called()
+            gh.assert_not_called()
+
+    def test_repeated_next_eight_cannot_advance_to_seventeenth(self):
+        prior = self.historical()
+        stage = m.v10_next_eight_stage_keys(prior)
+        with tempfile.TemporaryDirectory() as d:
+            location = Path(d)
+            self.prepare_accepted_first_eight(location, prior)
+            for ident, config in m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                                         m.V10_RUNNER_REVISION,
+                                         m.V10_REMAINING_CONFIGURATION):
+                if m.combination_key(config) in stage:
+                    path = location / "results/attempts" / (ident + ".json")
+                    path.write_text(json.dumps({"attempt_id": ident, **config,
+                                                "status": "graded"}))
+            with (mock.patch.object(m, "ROOT", location),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m.subprocess, "run",
+                                    return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(m, "revision",
+                                    return_value=m.V10_RUNNER_REVISION),
+                  mock.patch.object(m, "repo", return_value="8ft0-ai/agent-eval"),
+                  mock.patch.object(m, "evaluate") as evaluate,
+                  mock.patch.object(m, "gh") as gh,
+                  mock.patch.object(sys, "argv", self.argv(continuation=True))):
+                m.main()
+                m.main()
+                evaluate.assert_not_called()
+                gh.assert_not_called()
+            self.assertEqual(len(list((location / "results/attempts").glob("*.json"))), 16)
+
+    def test_unexpected_post_next_eight_receipt_is_fail_closed(self):
+        prior = self.historical()
+        first = m.v10_first_stage_keys(prior)
+        approved = m.v10_next_eight_stage_keys(prior, first)
+        with tempfile.TemporaryDirectory() as d:
+            location = Path(d)
+            self.prepare_accepted_first_eight(location, prior)
+            ident, config = next(
+                (ident, config) for ident, config in
+                m.queue(m.AGENTS, m.MODELS, m.TASKS, 1,
+                        m.V10_RUNNER_REVISION, m.V10_REMAINING_CONFIGURATION)
+                if m.combination_key(config) not in prior | first | approved
+            )
+            path = location / "results/attempts" / (ident + ".json")
+            path.write_text(json.dumps({"attempt_id": ident, **config,
+                                        "status": "graded"}))
+            with (mock.patch.object(m, "ROOT", location),
+                  mock.patch.object(m, "REF", "standalone-public-v10"),
+                  mock.patch.object(m, "verified_prior_105_completed_keys",
+                                    return_value=prior),
+                  mock.patch.object(m, "repo") as repo,
+                  mock.patch.object(m, "evaluate") as evaluate,
+                  mock.patch.object(sys, "argv", self.argv(continuation=True))):
+                with self.assertRaisesRegex(RuntimeError, "outside authorised next-eight"):
+                    m.main()
+                repo.assert_not_called()
+                evaluate.assert_not_called()
+
     def test_manual_gate_and_master_defend_direct_dispatch(self):
         master = MASTER.read_text()
         gate = GATE.read_text()
@@ -312,16 +428,16 @@ class ReviewedV10ContinuationTests(TestCase):
         source = (ROOT / "scripts/matrix110/standalone.py").read_text()
         self.assertIn("v10_continuation:", master)
         self.assertIn('if [[ "$V10_CONTINUATION" == "true" ]]', master)
-        self.assertIn('if [[ "$MAX_CELLS" != "8" ]]', master)
+        self.assertIn('if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]', master)
         self.assertIn("flags+=(--v10-continuation-approved)", master)
         self.assertIn("args.v10_continuation_approved", source)
-        self.assertIn("V10_CONTINUATION_RELEASED = False", source)
+        self.assertIn("V10_CONTINUATION_RELEASED = True", source)
         self.assertIn("not args.dry_run and not V10_CONTINUATION_RELEASED", source)
-        self.assertIn('"-f", "v10_continuation=true"', source)
-        self.assertIn("authorise_remaining_327:", gate)
+        self.assertNotIn('"-f", "v10_continuation=true"', source)
+        self.assertIn("authorise_next_eight:", gate)
         self.assertIn("default: false", gate)
         self.assertIn("V10_CONTINUATION_RELEASED = True", gate)
-        self.assertIn("separate owner release has not been merged", gate)
+        self.assertIn("next-eight source release has not been merged", gate)
         self.assertIn("github.run_attempt == 1", gate)
         self.assertIn("fetch-depth: 0", gate)
         self.assertIn("group: standalone-master", gate)
@@ -330,10 +446,10 @@ class ReviewedV10ContinuationTests(TestCase):
         self.assertIn("--dry-run", before)
         self.assertIn("--v10-continuation-approved", before)
         self.assertIn("github.event_name == 'workflow_dispatch'", dispatch)
-        self.assertIn("inputs.authorise_remaining_327 == true", dispatch)
+        self.assertIn("inputs.authorise_next_eight == true", dispatch)
         self.assertEqual(dispatch.count("gh workflow run matrix-controller.yml"), 1)
         self.assertIn("-f max_cells=8", dispatch)
-        self.assertIn("-f auto_continue=true", dispatch)
+        self.assertIn("-f auto_continue=false", dispatch)
         self.assertIn("-f v10_continuation=true", dispatch)
         self.assertNotIn("NVIDIA_API_KEY", gate)
         self.assertIn("-f auto_continue=false", old)
