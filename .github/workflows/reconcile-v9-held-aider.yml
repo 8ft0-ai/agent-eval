@@ -47,7 +47,7 @@ jobs:
               ["aider"], ["ultra"], ["refactor.backwards_compatible_api_001"],
               1, runner_sha, config_name))
           assert attempt_id == ident, "HOLD: attempt identity changed"
-          path = Path("results/attempts") / (ident + ".json")
+          path = m.ROOT / "results/attempts" / (ident + ".json")
           record = json.loads(path.read_text())
           assert record.get("attempt_id") == ident, "HOLD: wrong receipt"
           assert all(record.get(k) == v for k, v in config.items()), "HOLD: provenance mismatch"
