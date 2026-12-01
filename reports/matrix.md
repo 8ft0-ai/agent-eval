@@ -507,7 +507,7 @@ Known output token subtotal across graded tasks: 914441 (coverage: 151/202 compl
 | efdd1164d1051f70db65ca1c | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210489619) |
 | f12642f83d52b09a7bffad77 | mini | lightning | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46555385718) |
 | f210dcab0e73a6dd723df321 | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46367697500) |
-| f2baa6880a446655226d2fa3 | pi | lightning | performance.incremental_regression_001 | 1 | dispatch_intent | — | — | — | — | — |
+| f2baa6880a446655226d2fa3 | pi | lightning | performance.incremental_regression_001 | 1 | running | — | — | — | — | — |
 | f4598fdfd4969c6dea49839f | pi | ultra | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46411647403) |
 | f6321f7d590f0b089f0faf2c | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219232971) |
 | f6b3a95237a87abb4a5eba57 | opencode | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218354131) |
