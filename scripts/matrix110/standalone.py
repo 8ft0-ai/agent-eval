@@ -318,7 +318,8 @@ def verified_v10_first_eight_acceptance(excluded, *, allow_third=False):
         observed.add(key)
         if key not in first:
             if key not in next_eight and key not in third_eight:
-                raise RuntimeError("HOLD: v10 receipt outside authorised release cohort")
+                raise RuntimeError("HOLD: v10 receipt outside authorised " +
+                                   ("third-eight" if allow_third else "next-eight") + " cohort")
             # Scan every persisted post-first-eight receipt *before* any
             # candidate dispatch, including when this is a new workflow run.
             # Also reject graded interim receipts containing transport failures:
