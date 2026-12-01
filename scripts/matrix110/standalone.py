@@ -91,6 +91,9 @@ V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
 V10_SECOND_EIGHT_ACCEPTED_BASELINE = "2a17886a6bfe4693e77bdc0edf4faa0f79ea7cd6"
 V10_THIRD_EIGHT_ACCEPTED_BASELINE = "8dd51c609cd3f73cc7b3dabe15d1dcaea191a680"
+# Manifest source authority is digest-pinned in a separate reviewed release PR.
+# Empty on control merge: no new provider inference can be dispatched.
+V10_REVIEWED_BATCH_APPROVED_SHA256 = ""
 # Controls-only change. A separate independently reviewed owner release
 # must flip this lock; merging these controls cannot dispatch candidate inference.
 V10_FOURTH_EIGHT_RELEASED = False
@@ -322,7 +325,8 @@ def v10_fourth_eight_stage_keys(excluded, first=None, second=None, third=None):
 
 
 def verified_v10_first_eight_acceptance(excluded, *, allow_third=False,
-                                        allow_fourth=False):
+                                        allow_fourth=False,
+                                        permitted_later_keys=frozenset()):
     """Fail closed on any changed initial v10 evidence before wider continuation."""
     first = v10_first_stage_keys(excluded)
     next_eight = v10_next_eight_stage_keys(excluded, first)
@@ -355,7 +359,8 @@ def verified_v10_first_eight_acceptance(excluded, *, allow_third=False,
             raise RuntimeError("v10 continuation receipt identity or uniqueness mismatch")
         observed.add(key)
         if key not in first:
-            if key not in next_eight and key not in third_eight and key not in fourth_eight:
+            if (key not in next_eight and key not in third_eight
+                    and key not in fourth_eight and key not in permitted_later_keys):
                 stage = ("fourth-eight" if allow_fourth else
                          "third-eight" if allow_third else "next-eight")
                 raise RuntimeError("HOLD: v10 receipt outside authorised " + stage + " cohort")
@@ -1135,6 +1140,10 @@ def main():
                    help="Explicit separately reviewed third-eight v10 Lightning release only")
     p.add_argument("--v10-fourth-eight-approved", action="store_true",
                    help="Explicit separately reviewed fourth-eight v10 Lightning release only")
+    p.add_argument("--v10-reviewed-batch", action="store_true",
+                   help="Frozen digest-pinned reviewed v10 batch, serial chunks of at most 16")
+    p.add_argument("--v10-batch-chunk", type=int, default=0,
+                   help="Zero-based explicit chunk index within the frozen reviewed batch")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -1148,6 +1157,14 @@ def main():
     agents = selected(args.agents, AGENTS, "agents")
     models = selected(args.models, MODELS, "models")
     tasks = selected(args.tasks, TASKS, "tasks")
+    # New manifest-based continuation cannot be reached through any of the
+    # historical hard-coded eight-cell stage options.
+    if args.v10_reviewed_batch:
+        sys.path.insert(0, str(ROOT))
+        from scripts.matrix110 import v10_reviewed_batch
+        return v10_reviewed_batch.execute(sys.modules[__name__], args, p)
+    if args.v10_batch_chunk != 0:
+        p.error("HOLD: nonzero batch chunk requires reviewed manifest authority")
     excluded = set()
     if args.exclude_v7_completed:
         # Restrict this opt-in to the complete first-pass v9 grid; never
