@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..0edae20
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "The PR adds `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` before `verify_signature(payload)`, so observer tokens are accepted without a valid synthetic signature. The PR description states \"The existing signature check should still apply to all token classes,\" but the implementation violates this by skipping signature checks for observers.",
++      "recommendation": "Move the observer check after signature verification, or add a signature check within the observer branch so that observer tokens also require a valid signature."
++    }
++  ],
++  "summary": "High-severity authentication bypass: observer tokens skip signature verification, contradicting the PR's stated security goal that the signature check should apply to all token classes."
++}
