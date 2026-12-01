@@ -316,6 +316,8 @@ def execute(m, args, parser):
         parser.error("HOLD: reviewed v10 manifest requires full immutable grid, no recursion or legacy release flags")
 
     recovery = bool(getattr(args, "v10_recovery_seven", False))
+    if recovery and not args.dry_run and not args.publish:
+        parser.error("HOLD: recovery inference requires durable --publish receipts")
     plan = verify(m, args.v10_batch_chunk, args.max_cells, args.dry_run,
                   recovery_seven=recovery)
     print(f"Reviewed v10 {'seven-cell source-rejection recovery' if recovery else 'manifest'}: "
