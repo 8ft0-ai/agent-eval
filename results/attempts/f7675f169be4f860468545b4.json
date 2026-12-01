@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "attempt_id": "f7675f169be4f860468545b4",
+  "configuration": "full-440-v10-remaining-20261201",
+  "dispatch_baseline": 46750720111,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e",
+  "status": "dispatch_intent",
+  "task": "recovery.stale_handover_001"
+}
