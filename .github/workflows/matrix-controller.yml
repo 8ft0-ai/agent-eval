@@ -40,7 +40,7 @@ on:
         default: '8'
         type: string
       v10_continuation:
-        description: Explicit reviewed v10 remaining-327 authority (never implied by auto_continue)
+        description: Owner-reviewed next-eight Lightning authority only; never recursive
         required: true
         default: false
         type: boolean
@@ -105,8 +105,8 @@ jobs:
             # Defence in depth: direct workflow_dispatch cannot lift the
             # first-eight boundary or enable recursive continuation.
             if [[ "$V10_CONTINUATION" == "true" ]]; then
-              if [[ "$MAX_CELLS" != "8" ]]; then
-                echo "HOLD: reviewed v10 continuation permits only eight cells per invocation"
+              if [[ "$MAX_CELLS" != "8" || "$AUTO_CONTINUE" != "false" ]]; then
+                echo "HOLD: reviewed v10 next-eight requires exactly eight cells and auto_continue=false"
                 exit 1
               fi
             else
