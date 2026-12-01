@@ -89,6 +89,10 @@ V10_REMAINING_CONFIGURATION = "full-440-v10-remaining-20261201"
 V10_RUNNER_REVISION = "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e"
 V10_FIRST_STAGE_CELLS = 8
 V10_FIRST_EIGHT_ACCEPTED_BASELINE = "6c8a13a53624b93cb839d48596fb76d2bfbda35c"
+# Separate owner-authorised release is required AFTER this control PR is reviewed.
+# A direct master workflow_dispatch cannot activate broader inference on its own.
+# A later, explicit owner-controlled release change may set this True.
+V10_CONTINUATION_RELEASED = False
 
 
 def combination_key(record):
@@ -884,6 +888,8 @@ def main():
         if not args.v10_continuation_approved:
             if args.max_cells != V10_FIRST_STAGE_CELLS or args.auto_continue:
                 p.error("v10 first-stage requires exactly eight cells and auto_continue=false")
+        if args.v10_continuation_approved and not args.dry_run and not V10_CONTINUATION_RELEASED:
+            p.error("HOLD: v10 wider continuation requires separate owner release change")
         excluded = verified_prior_105_completed_keys()
         if args.v10_continuation_approved:
             accepted = verified_v10_first_eight_acceptance(excluded)
