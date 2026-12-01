@@ -234,11 +234,15 @@ def verified_public_grade(grade, task, patch_sha256):
                 or grade.get("source_patch_sha256") != patch_sha256):
             raise RuntimeError("Grading receipt provenance mismatch")
     elif status == "ungradeable":
-        if (grade.get("reason") not in PUBLIC_GRADER_REJECTION_REASONS
+        reason = grade.get("reason")
+        if (not isinstance(reason, str)
+                or reason not in PUBLIC_GRADER_REJECTION_REASONS
                 or any(k in grade for k in (
                     "visible_passed", "visible_total", "score_percent", "test_outcomes"))
                 or ("source_patch_sha256" in grade
-                    and grade["source_patch_sha256"] != patch_sha256)):
+                    and (not isinstance(patch_sha256, str)
+                         or not re.fullmatch(r"[0-9a-f]{64}", patch_sha256)
+                         or grade["source_patch_sha256"] != patch_sha256))):
             raise RuntimeError("Invalid ungradeable grading receipt")
     else:
         raise RuntimeError("Invalid grading status")
