@@ -1,0 +1,100 @@
+name: Resume final 348 first-pass cells after v9 provider investigation
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/resume-v9-after-92.yml
+
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  resume-once:
+    # Merge triggers one dispatch. Re-running this launcher must never replay inference.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exactly 92 accepted first-pass outcomes and frozen runner
+        env:
+          AGENT_EVAL_RUNNER_REF: standalone-public-v9
+        run: |
+          set -euo pipefail
+          baseline=84c1d5a7cae6d09affffe3ee0e75ad1c26dd1d5b
+          git merge-base --is-ancestor "$baseline" HEAD || { echo "HOLD: accepted 92-outcome baseline not an ancestor"; exit 1; }
+          git diff --quiet "$baseline" HEAD -- results/attempts results/patches results/telemetry || { echo "HOLD: accepted evidence changed"; exit 1; }
+          for entry in \
+            standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+            standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+            standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b; do
+            tag="${entry%%:*}"; expected="${entry#*:}"
+            current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+            test "$current" = "$expected" || { echo "HOLD: $tag tag moved"; exit 1; }
+          done
+          python3 - <<'PY'
+          from collections import Counter
+          import json
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+
+          frozen = m.verified_v7_completed_keys()
+          assert len(frozen) == 77, "HOLD: v7 manifest does not reconcile"
+          sha = "fcfe616f129650984fff1a6abaee3569476a039b"
+          records = [json.loads(p.read_text()) for p in (m.ROOT / "results/attempts").glob("*.json")]
+          cohort = [r for r in records if r.get("configuration") == m.V9_REMAINING_CONFIGURATION]
+          assert len(cohort) == 15, "HOLD: unexpected v9 receipt count"
+          keys = set()
+          for r in cohort:
+              ident, expected = next(m.queue(
+                  [r["agent"]], [r["model"]], [r["task"]], 1, sha, m.V9_REMAINING_CONFIGURATION))
+              assert r.get("attempt_id") == ident, "HOLD: attempt identifier mismatch"
+              assert all(r.get(k) == v for k, v in expected.items()), "HOLD: attempt provenance mismatch"
+              assert r.get("status") in m.TERMINAL, "HOLD: unresolved prior attempt"
+              key = m.combination_key(r)
+              assert key not in frozen and key not in keys, "HOLD: duplicated first-pass cell"
+              keys.add(key)
+          assert Counter(r["status"] for r in cohort) == {
+              "graded": 11, "ungradeable": 3, "provider_blocked": 1
+          }, "HOLD: terminal status census changed"
+          blocked = [r for r in cohort if r["status"] == "provider_blocked"]
+          assert len(blocked) == 1
+          r = blocked[0]
+          assert r["attempt_id"] == "f7697d9487f79a5b17036376"
+          assert r["run_id"] == 46548996987
+          assert r["reason"] == "upstream_transport_failure"
+          assert r["failure_categories"] == ["upstream_transport"]
+          assert r["provider_statuses"] == [200,200,200,200,None,200,200,200,200]
+          assert r["grade"]["status"] == "graded" and r["grade"]["visible_passed"] == 2
+          assert r["grade"]["visible_total"] == 2
+          assert r["grade"]["source_patch_sha256"] == r["patch_sha256"]
+          assert r["model_identity_qualification"] == "provider_response_exact"
+          assert 440 - len(frozen) - len(keys) == 348, "HOLD: remaining grid count mismatch"
+          report = (m.ROOT / "reports/matrix.md").read_text()
+          assert (
+              "| `fcfe616f129650984fff1a6abaee3569476a039b` | "
+              "`full-440-v9-remaining-20261201` | 11 | 15 | 15 |"
+          ) in report, "HOLD: published report census mismatch"
+          print("PASS: 77 v7 + 15 v9 terminal receipts, including preserved provider block; 348 cells eligible")
+          PY
+      - name: Dispatch existing serial fail-stop controller without retrying terminal cells
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run matrix-controller.yml --ref main \
+            -f agents=opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            -f models=ultra,lightning,bolt,super,minimax \
+            -f tasks=root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            -f repeats=1 \
+            -f configuration=full-440-v9-remaining-20261201 \
+            -f max_cells=8 -f auto_continue=true
+          echo "Dispatched frozen-v9 controller: serial batches of eight, fail-stop on provider or infrastructure errors"
