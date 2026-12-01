@@ -1,0 +1,12 @@
+{
+  "agent": "pi",
+  "attempt_id": "49b00f2d67bcceeda0dd6450",
+  "configuration": "full-440-v10-remaining-20261201",
+  "dispatch_baseline": 46603312453,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "2370b8e0646922ee34a0f2fb0a41fcf646c4c29e",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
