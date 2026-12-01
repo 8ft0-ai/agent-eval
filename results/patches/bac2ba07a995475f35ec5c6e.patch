@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..04ce6cd
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "The early-return check `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` executes before `verify_signature(payload)`, allowing any observer payload to be accepted regardless of signature validity.",
++      "recommendation": "Reorder checks so that `verify_signature(payload)` is called before the observer early return, or add signature verification inside the observer branch."
++    }
++  ],
++  "summary": "High-severity: observer tokens skip signature verification, enabling authentication bypass."
++}
+\ No newline at end of file
