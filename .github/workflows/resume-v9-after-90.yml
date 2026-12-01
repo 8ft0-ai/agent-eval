@@ -1,0 +1,154 @@
+name: Resume final 350 verified first-pass cells on frozen v9
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/resume-v9-after-90.yml
+
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+
+jobs:
+  controlled-resume:
+    # Merging starts this launcher once; a manual rerun must never replay inference.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AGENT_EVAL_RUNNER_REF: standalone-public-v9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Fail-closed historical census and immutable v9 tag verification
+        run: |
+          set -euo pipefail
+          baseline=51b179142d1b48e3075edd600da596de0c9b898c
+          git merge-base --is-ancestor "$baseline" HEAD || { echo "HOLD: accepted evidence baseline not an ancestor"; exit 1; }
+          git diff --quiet "$baseline" HEAD -- results/attempts || { echo "HOLD: accepted receipts modified since reconciliation"; exit 1; }
+          for entry in \
+            standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+            standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+            standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b; do
+            tag="${entry%%:*}"; expected="${entry#*:}"
+            current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+            test "$current" = "$expected" || { echo "HOLD: $tag tag moved"; exit 1; }
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+          frozen = m.verified_v7_completed_keys()
+          assert len(frozen) == 77
+          sha = "fcfe616f129650984fff1a6abaee3569476a039b"
+          records = [json.loads(p.read_text()) for p in Path("results/attempts").glob("*.json")]
+          cohort = [r for r in records if r.get("configuration") == m.V9_REMAINING_CONFIGURATION]
+          keys = set()
+          for r in cohort:
+              expected_id, expected = next(m.queue(
+                  [r["agent"]], [r["model"]], [r["task"]], 1, sha, m.V9_REMAINING_CONFIGURATION))
+              assert r["attempt_id"] == expected_id
+              assert all(r.get(k) == v for k, v in expected.items())
+              assert r["status"] in {"graded", "ungradeable"}
+              key = m.combination_key(r)
+              assert key not in frozen and key not in keys
+              keys.add(key)
+          assert len(cohort) == len(keys) == 13, "HOLD: baseline v9 census is not 13"
+          assert sum(r["status"] == "graded" for r in cohort) == 11, "HOLD: baseline grade census changed"
+          assert sum(r["status"] == "ungradeable" for r in cohort) == 2
+          assert 440 - len(frozen) - len(cohort) == 350
+          print("PASS: original 77 + 13 terminal receipts unchanged; 350 first-pass cells available")
+          PY
+      - name: Configure trusted publisher
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Execute exactly one serial eight-cell gate (no automatic continuation)
+        run: |
+          set -euo pipefail
+          python3 scripts/matrix110/standalone.py \
+            --agents opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            --models ultra,lightning,bolt,super,minimax \
+            --tasks root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            --repeats 1 \
+            --configuration full-440-v9-remaining-20261201 \
+            --exclude-v7-completed --max-cells 8 --publish
+      - name: Verify eight new independent outcomes before continuing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+          from scripts.matrix110 import standalone as m
+          baseline = "51b179142d1b48e3075edd600da596de0c9b898c"
+          sha = "fcfe616f129650984fff1a6abaee3569476a039b"
+          before = json.loads(m.command(
+              "git", "show", baseline + ":results/attempts/4f903b7b30b1fbcb0d61f896.json"))
+          assert before["status"] == "ungradeable"
+          cohort = {}
+          for p in (m.ROOT / "results/attempts").glob("*.json"):
+              r = json.loads(p.read_text())
+              if r.get("configuration") == m.V9_REMAINING_CONFIGURATION:
+                  cohort[r["attempt_id"]] = r
+          assert len(cohort) == 21, "HOLD: eight-cell gate did not complete"
+          old = set()
+          new = []
+          for ident, r in cohort.items():
+              expected_id, expected = next(m.queue(
+                  [r["agent"]], [r["model"]], [r["task"]], 1, sha, m.V9_REMAINING_CONFIGURATION))
+              assert ident == expected_id and all(r.get(k) == v for k, v in expected.items())
+              historic_path = "results/attempts/" + ident + ".json"
+              import subprocess
+              previously = subprocess.run(
+                  ["git", "show", baseline + ":" + historic_path], cwd=m.ROOT,
+                  capture_output=True, text=True)
+              if previously.returncode == 0:
+                  assert json.loads(previously.stdout) == r, "HOLD: historical receipt mutated"
+                  old.add(ident)
+              else:
+                  new.append(r)
+          assert len(old) == 13 and len(new) == 8, "HOLD: pre-existing receipts or batch size changed"
+          assert all(r["status"] in {"graded", "ungradeable"} for r in new), (
+              "HOLD: first batch contains an infrastructure or provenance failure")
+          for r in new:
+              assert r.get("run_id", 0) > 0 and r.get("requests", 0) >= 1
+              assert r.get("model_identity_qualification") not in (None, "model_identity_unverified")
+              assert r.get("clean_exit") is True, "HOLD: unclean agent run needs review"
+              assert m.provider_hold_reason(r) is None, "HOLD: provider route needs review"
+              assert r.get("telemetry_schema_version") == "agent_eval_v2"
+              assert r.get("telemetry_sha256") and r.get("telemetry_event_count", 0) > 0
+              if r["status"] == "graded":
+                  assert r.get("grade", {}).get("status") == "graded"
+                  assert r["grade"]["source_patch_sha256"] == r["patch_sha256"]
+                  assert r.get("grade_sha256")
+              else:
+                  assert isinstance(r.get("reason"), str) and r["reason"]
+          with (m.ROOT / "reports/attempts.csv").open(newline="") as f:
+              rows = list(csv.DictReader(f))
+          csv_rows = {r["attempt_id"]: r for r in rows}
+          assert all(csv_rows.get(i, {}).get("status") == r["status"] for i, r in cohort.items())
+          grades = sum(r["status"] == "graded" for r in cohort.values())
+          expected_line = (
+              f"| `{sha}` | `{m.V9_REMAINING_CONFIGURATION}` | {grades} | 21 | 21 |")
+          assert expected_line in (m.ROOT / "reports/matrix.md").read_text(), (
+              "HOLD: published reports do not reconcile")
+          print("PASS: 8 new terminal first-pass cells; 13 unchanged; report/identity/telemetry gates PASS")
+          PY
+      - name: Authorised serial continuation of the remaining first-pass cells
+        run: |
+          set -euo pipefail
+          gh workflow run matrix-controller.yml --ref main \
+            -f agents=opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider \
+            -f models=ultra,lightning,bolt,super,minimax \
+            -f tasks=root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001 \
+            -f repeats=1 \
+            -f configuration=full-440-v9-remaining-20261201 \
+            -f max_cells=8 -f auto_continue=true
+          echo "Queued one serial v9 controller; future batches fail closed on provider or infrastructure hold"
