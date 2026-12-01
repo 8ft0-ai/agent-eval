@@ -55,6 +55,7 @@ jobs:
         with:
           persist-credentials: true
           ref: main
+          fetch-depth: 0
       - name: Configure Git author
         run: |
           git config user.name "github-actions[bot]"
@@ -94,10 +95,25 @@ jobs:
               test "$current" = "$expected" || { echo "HOLD: $tag tag missing or moved"; exit 1; }
             done
             export AGENT_EVAL_RUNNER_REF=standalone-public-v9
+          elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
+            # Only immutable v10 first-pass continuation; 105 earlier cells
+            # stay frozen under the original v7 and v9 tags.
+            for entry in \
+              standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+              standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+              standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b \
+              standalone-public-v10:2370b8e0646922ee34a0f2fb0a41fcf646c4c29e; do
+              tag="${entry%%:*}"; expected="${entry#*:}"
+              current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+              test "$current" = "$expected" || { echo "HOLD: $tag missing or moved"; exit 1; }
+            done
+            export AGENT_EVAL_RUNNER_REF=standalone-public-v10
           fi
           flags=()
           if [[ "$CONFIGURATION" == "full-440-v9-remaining-20261201" ]]; then
             flags+=(--exclude-v7-completed)
+          elif [[ "$CONFIGURATION" == "full-440-v10-remaining-20261201" ]]; then
+            flags+=(--exclude-prior-105-completed)
           fi
           if [ "$AUTO_CONTINUE" = "true" ]; then flags+=(--auto-continue); fi
           python3 scripts/matrix110/standalone.py \
