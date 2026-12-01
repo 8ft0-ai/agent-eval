@@ -139,3 +139,20 @@ class UngradeableReceiptTests(TestCase):
             self.assertTrue((root / "results/patches/held.patch").is_file())
             self.assertTrue((root / "results/telemetry/held.jsonl").is_file())
             save.assert_called_once()
+
+    def test_reconcile_workflow_is_one_shot_and_has_no_dispatch_path(self):
+        workflow = (Path(__file__).resolve().parents[1] /
+                    ".github/workflows/reconcile-v9-held-aider.yml").read_text()
+        self.assertIn("github.run_attempt == 1", workflow)
+        self.assertIn("group: standalone-master", workflow)
+        self.assertIn("permissions:\n  actions: read\n  contents: write", workflow)
+        self.assertIn("4f903b7b30b1fbcb0d61f896", workflow)
+        self.assertIn("46540641491", workflow)
+        self.assertIn("fcfe616f129650984fff1a6abaee3569476a039b", workflow)
+        self.assertIn('"status") == "running"', workflow)
+        self.assertIn("m.evaluate(repository, ident, record, runner_sha, path, publish=True)", workflow)
+        self.assertIn("HOLD: reconciliation cannot be repeated or dispatched", workflow)
+        self.assertNotIn("--auto-continue", workflow)
+        self.assertNotIn("gh workflow run", workflow)
+        self.assertNotIn("m.main(", workflow)
+        self.assertNotIn("NVIDIA_API_KEY", workflow)
