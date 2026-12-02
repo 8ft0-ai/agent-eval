@@ -1,0 +1,30 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..f08e0a0 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -5,11 +5,21 @@ from .models import Record
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
+     result = list(existing)
++    # Build a mapping from record_id to the first index in result for O(1) lookups.
++    # Only the first occurrence of each ID is recorded; duplicates remain in place.
++    id_to_index = {}
++    for i, record in enumerate(result):
++        rid = record.record_id
++        if rid not in id_to_index:
++            id_to_index[rid] = i
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        rid = update.record_id
++        if rid in id_to_index:
++            idx = id_to_index[rid]
++            result[idx] = update
+         else:
++            id_to_index[rid] = len(result)
+             result.append(update)
++
+     return result
