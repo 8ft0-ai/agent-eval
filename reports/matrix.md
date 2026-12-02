@@ -546,7 +546,7 @@ Known output token subtotal across graded tasks: 1114671 (coverage: 175/228 comp
 | db7cfb6684f4762e4d46c479 | copilot | lightning | security.auth_boundary_repair_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46629410456) |
 | dbfaa487614a75e66ba8eb34 | opencode | lightning | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46553638548) |
 | ddddffc0ea62d1c7f336675e | opencode | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219072859) |
-| de0b32f69334729d1cd3501e | qwen | lightning | diagnostics.ci_failure_investigation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| de0b32f69334729d1cd3501e | qwen | lightning | diagnostics.ci_failure_investigation_001 | 1 | running | — | — | — | — | — |
 | de7ce99a64f0f5056b048973 | mini | ultra | recovery.stale_handover_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46310051680) |
 | df114ebeabbadfeb2a8a905a | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46370576343) |
 | e058debc1649fa927c76c292 | continue | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46431380019) |
