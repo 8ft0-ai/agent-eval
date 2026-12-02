@@ -44,6 +44,8 @@ class RelayTests(TestCase):
             retry_wait_seconds=[], transport_error_types=[],
             logical_requests=0, telemetry_events=[], run_id="synthetic",
             ultra_paced=False, lightning_scored_timeout=False,
+            scored_paced=False, provider_hold=threading.Event(),
+            stop_requested=threading.Event(),
             request_spacing=0.0, next_upstream_at=0.0,
             source_revision="a"*40, provider="NVIDIA",
             observe=mock.Mock(),
@@ -347,6 +349,123 @@ class RelayTests(TestCase):
             "SCREEN_PHASE": "diagnostic", "PILOT_MODEL_PROFILE": "ultra",
         }):
             self.assertFalse(runpy.run_path(str(SCRIPT))["ULTRA_PACED"])
+
+    def test_v11_pacing_is_scored_nvidia_only_all_profiles(self):
+        for phase, profile, paced in (
+            *((phase, profile, phase == "score")
+              for phase in ("score", "diagnostic", "probe")
+              for profile in ("ultra", "lightning", "bolt", "super", "minimax")),
+        ):
+            with self.subTest(phase=phase, profile=profile):
+                with mock.patch.dict(os.environ, {
+                    "SCREEN_PHASE": phase, "PILOT_MODEL_PROFILE": profile
+                }):
+                    scope = runpy.run_path(str(SCRIPT))
+                with tempfile.TemporaryDirectory() as directory:
+                    with scope["ProviderRelay"](Path(directory) / "relay", "NVIDIA", "synthetic") as relay:
+                        self.assertIs(relay.scored_paced, paced)
+                        self.assertEqual(relay.request_spacing, 5.0 if paced else 0.0)
+                        self.assertFalse(relay.provider_hold.is_set())
+                        self.assertEqual(relay.request_limit, 128 if paced else scope["REQUEST_LIMIT"])
+                        self.assertEqual(scope["upstream_socket_timeout"](
+                            relay.ultra_paced, relay.lightning_scored_timeout),
+                            90 if paced and profile in ("ultra", "lightning") else 35)
+
+    def test_v11_conservative_429_and_503_delays_respect_provider(self):
+        for code in (429, 503):
+            self.assertEqual(module.transient_retry_delay(code, None, 0, scored_paced=True), 30)
+            self.assertEqual(module.transient_retry_delay(code, "0", 1, scored_paced=True), 60)
+            self.assertEqual(module.transient_retry_delay(code, "90", 0, scored_paced=True), 90)
+            self.assertIsNone(module.transient_retry_delay(code, "121", 0, scored_paced=True))
+            self.assertIsNone(module.transient_retry_delay(code, "invalid", 0, scored_paced=True))
+            self.assertIsNone(module.transient_retry_delay(code, None, 2, scored_paced=True))
+        self.assertEqual(module.transient_retry_delay(429, None, 0), 1)
+        self.assertIsNone(module.transient_retry_delay(401, None, 0, scored_paced=True))
+
+    def test_v11_recovered_request_and_next_logical_are_paced(self):
+        handler, connection, queue = self.handler([
+            FakeResponse(429, "0"), FakeResponse(503, "45"),
+            FakeResponse(200), FakeResponse(200)])
+        handler.server.scored_paced = True
+        handler.server.request_spacing = 5.0
+        clock = [100.0]
+        waits = []
+        def wait(seconds):
+            waits.append(seconds)
+            clock[0] += seconds
+            return False
+        with (mock.patch.object(module.http.client, "HTTPSConnection", connection),
+              mock.patch.object(module.time, "monotonic", side_effect=lambda: clock[0]),
+              mock.patch.object(handler.server.stop_requested, "wait", side_effect=wait)):
+            handler.do_POST()
+            body = json.dumps({"model": handler.server.model}).encode()
+            handler.rfile = io.BytesIO(body)
+            handler.do_POST()
+        self.assertEqual(handler.server.statuses, [429, 503, 200, 200])
+        self.assertEqual(waits, [30.0, 60.0, 5.0])
+        self.assertEqual(handler.server.retry_wait_seconds, [30.0, 60.0])
+        self.assertFalse(handler.server.provider_hold.is_set())
+        self.assertEqual([e["logical_request"] for e in handler.server.telemetry_events], [1, 1, 1, 2])
+        self.assertEqual(queue, [])
+
+    def test_v11_unrecovered_transient_latches_and_prevents_new_upstream_calls(self):
+        for responses, expected in (
+            ([FakeResponse(429), FakeResponse(429), FakeResponse(429)], [429, 429, 429]),
+            ([FakeResponse(503, "121")], [503]),
+            ([FakeResponse(429, "invalid")], [429]),
+        ):
+            with self.subTest(expected=expected):
+                handler, connection, queue = self.handler(responses + [FakeResponse(200)])
+                handler.server.scored_paced = True
+                handler.server.request_spacing = 5.0
+                clock = [100.0]
+                def wait(seconds):
+                    clock[0] += seconds
+                    return False
+                with (mock.patch.object(module.http.client, "HTTPSConnection", connection),
+                      mock.patch.object(module.time, "monotonic", side_effect=lambda: clock[0]),
+                      mock.patch.object(handler.server.stop_requested, "wait", side_effect=wait)):
+                    handler.do_POST()
+                    self.assertTrue(handler.server.provider_hold.is_set())
+                    self.assertFalse(handler.server.budget_exhausted.is_set())
+                    # A broken client repeatedly tries again. No new provider call.
+                    for _ in range(20):
+                        handler.do_POST()
+                self.assertEqual(handler.server.statuses, expected)
+                self.assertEqual(len(handler.server.telemetry_events), len(expected))
+                self.assertEqual(handler.server.logical_requests, 1)
+                self.assertEqual(len(queue), 1)
+                self.assertEqual(handler.send_error.call_count, 20)
+                handler.send_error.assert_called_with(503)
+
+    def test_v11_shutdown_interrupts_retry_and_prevents_new_upstream_calls(self):
+        handler, connection, queue = self.handler([FakeResponse(429), FakeResponse(200)])
+        handler.server.scored_paced = True
+        def interrupt(_seconds):
+            handler.server.stop_requested.set()
+            return True
+        with (mock.patch.object(module.http.client, "HTTPSConnection", connection),
+              mock.patch.object(handler.server.stop_requested, "wait", side_effect=interrupt)):
+            handler.do_POST()
+            handler.do_POST()
+        self.assertEqual(handler.server.statuses, [429])
+        self.assertEqual(len(handler.server.telemetry_events), 1)
+        self.assertEqual(len(queue), 1)
+
+    def test_v11_provider_hold_terminates_agent_without_budget_exhaustion(self):
+        held = threading.Event()
+        budget = threading.Event()
+        timer = threading.Timer(0.1, held.set)
+        timer.start()
+        try:
+            exit_code, _, reason = module.run_with_budget(
+                [sys.executable, "-c", "import time;time.sleep(10)"],
+                os.environ.copy(), budget, 4, provider_hold_event=held)
+        finally:
+            timer.join()
+        self.assertEqual(exit_code, 126)
+        self.assertEqual(reason, "provider_transient_exhausted")
+        self.assertFalse(budget.is_set())
 
     def test_scored_limits_are_circuit_breakers_not_sixteen_step_budgets(self):
         with mock.patch.dict(os.environ, {

@@ -58,6 +58,24 @@ class BridgeTimeoutTests(TestCase):
                 constructor.assert_called_once_with("127.0.0.1", 8017, timeout=expected)
                 connection.close.assert_called_once()
 
+    def test_v11_scored_paced_bridge_covers_bounded_cooldowns_all_routes(self):
+        bridge = self.bridge()
+        for model in ("nvidia/nemotron-3.5-lightning-30b-a3b",
+                      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                      "nvidia/nemotron-3.5-bolt-e4b",
+                      "minimaxai/minimax-m3.1-flash", bridge["ULTRA_MODEL"]):
+            with self.subTest(model=model):
+                connection = mock.Mock()
+                connection.getresponse.return_value = SimpleNamespace(
+                    status=200, read=lambda _limit: b'{"ok":true}')
+                with mock.patch.dict("os.environ", {"BENCHMARK_MODEL": model,
+                        "BENCHMARK_SCORED_RELAY_PACED": "1"}):
+                    with mock.patch.object(http.client, "HTTPConnection",
+                                           return_value=connection) as constructor:
+                        self.assertEqual(bridge["chat"]("unused", b"request"), b'{"ok":true}')
+                constructor.assert_called_once_with("127.0.0.1", 8017, timeout=600)
+        self.assertGreater(600, 5 + 2 * 120 + 3 * 90)
+
     def test_bridge_uses_timeout_for_successful_relay_response(self):
         bridge = self.bridge()
         connection = mock.Mock()
@@ -148,6 +166,9 @@ class BridgeTimeoutTests(TestCase):
         server.source_revision = "a" * 40
         server.provider = "NVIDIA"
         server.ultra_paced = True
+        server.scored_paced = False
+        server.provider_hold = threading.Event()
+        server.stop_requested = threading.Event()
         server.lightning_scored_timeout = False
         server.request_spacing = 0.0
         server.next_upstream_at = 0.0
