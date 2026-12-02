@@ -175,6 +175,80 @@ class StandingBatchTests(TestCase):
             gh.assert_not_called()
         self.assertEqual(b._standing_plan(m, 1, 16)["selected"], self.pending[16:32])
 
+    def test_actual_recovered_grade_and_resume_without_replay(self):
+        # Actual committed five-cell prefix, including the exact two recovered
+        # 429s that stopped the first standing invocation. Never edit originals.
+        for ident, _ in self.pending[:5]:
+            for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                                   ("telemetry", ".jsonl")):
+                relative = Path("results") / folder / (ident + suffix)
+                shutil.copyfile(ROOT / relative, self.root / relative)
+        ident, config = self.pending[4]
+        self.assertEqual(ident, "a653d56eb542d2432a9b9b22")
+        original = self.receipt(ident).read_bytes()
+        record = b._verified_scientific_terminal(m, ident, config)
+        self.assertEqual(record["status"], "graded")
+        self.assertEqual(record["grade"]["score_percent"], 100)
+        self.assertEqual(record["requests"], 45)
+        self.assertEqual(record["provider_statuses"].count(429), 2)
+        self.assertEqual(record["failure_categories"], ["upstream_transient"])
+        # Historical receipt verifier remains strict.
+        with self.assertRaisesRegex(RuntimeError, "invalid or unresolved"):
+            b._verified_receipt(m, ident, config)
+        with (mock.patch.object(m, "REF", "standalone-public-v10"),
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate,
+              mock.patch.object(m, "gh") as gh,
+              redirect_stdout(io.StringIO()) as output):
+            args = self.args()
+            args.dry_run = True
+            b.execute(m, args, SimpleNamespace(error=self.fail))
+        selected = [line.split()[0] for line in output.getvalue().splitlines()
+                    if len(line.split()) == 5 and len(line.split()[0]) == 24]
+        self.assertEqual(selected, [i for i, _ in self.pending[5:16]])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+        repo.assert_not_called()
+        evaluate.assert_not_called()
+        gh.assert_not_called()
+
+    def test_transient_recovery_requires_same_logical_request_and_no_transport(self):
+        model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+        def event(logical, retry, status):
+            return {"logical_request": logical, "retry_ordinal": retry,
+                    "status": status, "served_model": model if status == 200 else None,
+                    "error": None if status == 200 else "http"}
+
+        def verify(events, categories=None):
+            statuses = [e["status"] for e in events]
+            return b._verified_provider_recovery({
+                "status": "graded", "provider_statuses": statuses,
+                "reported_models": [model],
+                "failure_categories": (["upstream_transient"] if categories is None
+                                       else categories),
+            }, events, "synthetic")
+
+        recovered = [event(1, 0, 429), event(1, 1, 503), event(1, 2, 200),
+                     event(2, 0, 200)]
+        self.assertEqual(verify(recovered), [429, 503, 200, 200])
+        for invalid in (
+            [event(1, 0, 429), event(2, 0, 200)],
+            [event(1, 0, 200), event(2, 0, 429)],
+            [event(1, 0, 200), event(1, 1, 200)],
+            [event(1, 0, 429), event(1, 2, 200)],
+            [event(1, 0, 500), event(1, 1, 200)],
+            [{**event(1, 0, 429), "error": "transport"}, event(1, 1, 200)],
+            [event(1, 0, 429), {**event(1, 1, 200), "served_model": "wrong"}],
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(RuntimeError, "HOLD"):
+                    verify(invalid)
+        for categories in ([], ["upstream_transient", "upstream_transport"],
+                           ["upstream_transient", "harness_error"]):
+            with self.subTest(categories=categories):
+                with self.assertRaisesRegex(RuntimeError, "HOLD"):
+                    verify(recovered, categories)
+
     def test_operational_failure_stops_before_next_cell(self):
         count = 0
         def evaluate(repo, ident, record, sha, path, publish):
