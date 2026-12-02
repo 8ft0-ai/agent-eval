@@ -249,6 +249,112 @@ class StandingBatchTests(TestCase):
                 with self.assertRaisesRegex(RuntimeError, "HOLD"):
                     verify(recovered, categories)
 
+    def test_actual_nonzero_exit_grade_and_exact_ten_cell_resume(self):
+        # Actual six-cell prefix; the sixth is independently graded despite
+        # Continue's exit 1. Copy to a temporary fixture, never rewrite results.
+        for ident, _ in self.pending[:6]:
+            for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                                   ("telemetry", ".jsonl")):
+                relative = Path("results") / folder / (ident + suffix)
+                shutil.copyfile(ROOT / relative, self.root / relative)
+        ident, config = self.pending[5]
+        self.assertEqual(ident, "ec0b5f73ec2b6981f4cc7fd9")
+        original = self.receipt(ident).read_bytes()
+        record = b._verified_scientific_terminal(m, ident, config)
+        self.assertEqual(record["status"], "graded")
+        self.assertEqual(record["grade"]["score_percent"], 100)
+        self.assertEqual(record["agent_exit"], 1)
+        self.assertIs(record["clean_exit"], False)
+        self.assertEqual(record["failure_categories"], ["agent_nonzero_exit"])
+        with self.assertRaisesRegex(RuntimeError, "invalid or unresolved"):
+            b._verified_receipt(m, ident, config)
+        with (mock.patch.object(m, "REF", "standalone-public-v10"),
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate,
+              mock.patch.object(m, "gh") as gh,
+              redirect_stdout(io.StringIO()) as output):
+            args = self.args()
+            args.dry_run = True
+            b.execute(m, args, SimpleNamespace(error=self.fail))
+        selected = [line.split()[0] for line in output.getvalue().splitlines()
+                    if len(line.split()) == 5 and len(line.split()[0]) == 24]
+        self.assertEqual(selected, [i for i, _ in self.pending[6:16]])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+        repo.assert_not_called()
+        evaluate.assert_not_called()
+        gh.assert_not_called()
+
+    def test_attested_exit_and_budget_are_independent_of_grade(self):
+        ident, config = self.pending[5]
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            relative = Path("results") / folder / (ident + suffix)
+            shutil.copyfile(ROOT / relative, self.root / relative)
+        original = json.loads(self.receipt(ident).read_text())
+        original_events = [json.loads(line) for line in
+                           self.telemetry(ident).read_text().splitlines()]
+
+        def fixture(exit_code, termination, categories):
+            # Synthetic variants of a valid, independently graded source patch.
+            record = {**original, "agent_exit": exit_code, "clean_exit": False,
+                      "termination_reason": termination, "failure_categories": categories}
+            events = json.loads(json.dumps(original_events))
+            for event in events:
+                if event["event_type"] == "agent":
+                    data = event["data"]
+                    if data["phase"] == "execution":
+                        data["exit_code"] = exit_code
+                    elif data["phase"] == "termination":
+                        data["termination"] = termination
+            raw = m.telemetry_encode(events)
+            record["telemetry_sha256"] = sha256(raw).hexdigest()
+            self.telemetry(ident).write_bytes(raw)
+            self.receipt(ident).write_text(json.dumps(record))
+            return record
+
+        for code, reason, categories in (
+            (2, None, ["agent_nonzero_exit"]),
+            (-9, None, ["agent_nonzero_exit"]),
+            (124, "agent_timeout", ["agent_nonzero_exit"]),
+            (125, "request_budget_exhausted", ["local_budget_exhausted"]),
+        ):
+            with self.subTest(code=code, reason=reason):
+                fixture(code, reason, categories)
+                verified = b._verified_scientific_terminal(m, ident, config)
+                self.assertEqual(verified["grade"]["score_percent"], 100)
+                self.assertEqual(verified["agent_exit"], code)
+
+        for code, reason, categories in (
+            (1, None, ["harness_error"]),
+            (1, None, ["upstream_transport"]),
+            (1, None, []),
+            (1, "agent_timeout", ["agent_nonzero_exit"]),
+            (125, "unknown_limit", ["local_budget_exhausted"]),
+        ):
+            with self.subTest(code=code, reason=reason, categories=categories):
+                fixture(code, reason, categories)
+                with self.assertRaises(RuntimeError):
+                    b._verified_scientific_terminal(m, ident, config)
+        record = fixture(1, None, ["agent_nonzero_exit"])
+        for changes in (
+            {"agent_exit": 2},  # disagrees with attested lifecycle
+            {"clean_exit": True},
+            {"workflow_conclusion": "success"},
+            {"grade": {**record["grade"], "score_percent": 0}},
+            {"grade_sha256": "0"*64},
+            {"grade": None},
+            {"status": "ungradeable"},
+        ):
+            with self.subTest(changes=changes):
+                self.receipt(ident).write_text(json.dumps({**record, **changes}))
+                with self.assertRaises(RuntimeError):
+                    b._verified_scientific_terminal(m, ident, config)
+        self.receipt(ident).write_text(json.dumps(record))
+        patch = self.root / "results/patches" / (ident + ".patch")
+        patch.write_bytes(patch.read_bytes()+b"altered")
+        with self.assertRaisesRegex(RuntimeError, "patch evidence"):
+            b._verified_scientific_terminal(m, ident, config)
+
     def test_operational_failure_stops_before_next_cell(self):
         count = 0
         def evaluate(repo, ident, record, sha, path, publish):
