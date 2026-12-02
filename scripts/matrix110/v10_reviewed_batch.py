@@ -393,6 +393,8 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     # scientific outcome, not a general exemption for integrity failures.
     adjudicated = (runner_ref == "standalone-public-v11"
                    and ident == "732d785664b9f8c84bd592e1")
+    if adjudicated and record.get("status") != "ungradeable":
+        _fail("adjudicated collection status changed: " + ident)
     if adjudicated and sha256(raw).hexdigest() != (
             "e3cd29af479d44ddfa241ee69d099949ef41639de81a786af9a7c6c03b387bff"):
         _fail("adjudicated collection receipt changed: " + ident)
@@ -467,7 +469,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
                 if (ordinal not in (0, 1) or type(e["backoff_ms"]) is not int
                         or not (30000, 60000)[ordinal] <= e["backoff_ms"] <= 120000):
                     _fail("v11 retry pacing evidence mismatch: " + ident)
-    if record.get("status") == "graded":
+    if not adjudicated and record.get("status") == "graded":
         # The independent public grader, not agent exit, determines gradeability.
         # Validate all evidence here, rather than loosening historical checks
         # or accepting caller-supplied recovery flags in the strict verifier.

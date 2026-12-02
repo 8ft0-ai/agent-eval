@@ -185,6 +185,19 @@ class ContinuationTests(TestCase):
                 v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
             path.write_bytes(before)
 
+    def test_adjudicated_status_substitution_rejected_before_grading(self):
+        ident = "732d785664b9f8c84bd592e1"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_text())
+        record.update(status="graded", grade={"status": "graded",
+                      "visible_passed": 4, "visible_total": 4, "score_percent": 100},
+                      clean_exit=True, agent_exit=0, failure_categories=[])
+        self.receipt(ident).write_text(json.dumps(record))
+        with mock.patch.object(m, "verified_public_grade") as grade:
+            with self.assertRaisesRegex(RuntimeError, "adjudicated collection status changed"):
+                v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            grade.assert_not_called()
+
     def test_unknown_integrity_failure_not_adjudicated(self):
         ident, config, record = self.synthetic_grade()
         record.update(status="ungradeable", reason="test_integrity_failure")
