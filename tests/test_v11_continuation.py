@@ -1,0 +1,165 @@
+"""Credential-free v11 continuation acceptance tests."""
+import argparse
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import shutil
+import tempfile
+from types import SimpleNamespace
+from unittest import TestCase, mock
+from contextlib import redirect_stdout
+
+from scripts.matrix110 import standalone as m
+from scripts.matrix110 import v11_registration as reg
+from scripts.matrix110 import v11_continuation as c
+from scripts.matrix110 import v10_reviewed_batch as v10
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ContinuationTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # CI checkout can be shallow. Full-history preflight is additionally
+        # executed in a fresh full clone with unmocked git operations.
+        with mock.patch.object(reg.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+            cls.pending = reg.frozen_queue()
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        shutil.copytree(ROOT / "results/attempts", self.root / "results/attempts")
+        for folder in ("patches", "telemetry"):
+            (self.root / "results" / folder).mkdir()
+        path = self.root / c.QUALIFICATION_PATH
+        path.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / c.QUALIFICATION_PATH, path)
+        for patch in (mock.patch.object(m, "ROOT", self.root),
+                      mock.patch.object(reg, "frozen_queue", return_value=self.pending),
+                      mock.patch.object(c, "git", return_value="")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def receipt(self, ident):
+        return self.root / "results/attempts" / (ident + ".json")
+
+    def synthetic_grade(self):
+        ident, config = self.pending[0]
+        # Use the genuine historical refactor grade format and patch; only
+        # synthetic fixture copies are modified, never repository evidence.
+        old = "caf6c8fb103e93c6f9e3db07"
+        record = json.loads((ROOT / "results/attempts" / (old + ".json")).read_text())
+        record.update(config, attempt_id=ident, run_id=999999999999,
+                      dispatch_baseline=999999999998, relay_pacing_policy="scored_nvidia_paced_v2")
+        patch = (ROOT / "results/patches" / (old + ".patch")).read_bytes()
+        (self.root / "results/patches" / (ident + ".patch")).write_bytes(patch)
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (old + ".jsonl")).read_text().splitlines()]
+        for event in events:
+            data = event["data"]
+            if event["event_type"] == "llm":
+                data["run_id"] = str(record["run_id"])
+                data["source_revision"] = reg.RUNNER
+            if event["event_type"] == "grader" and "revision" in data:
+                data["revision"] = reg.RUNNER
+        raw = m.telemetry_encode(events)
+        record["telemetry_sha256"] = sha256(raw).hexdigest()
+        (self.root / "results/telemetry" / (ident + ".jsonl")).write_bytes(raw)
+        self.receipt(ident).write_text(json.dumps(record))
+        return ident, config, record
+
+    def args(self, **changes):
+        values = dict(v11_reviewed_batch=True, configuration=reg.CONFIGURATION,
+                      repeats=1, max_cells=16, auto_continue=False,
+                      exclude_v7_completed=False, exclude_prior_105_completed=False,
+                      v10_continuation_approved=False, v10_third_eight_approved=False,
+                      v10_fourth_eight_approved=False, v10_reviewed_batch=False,
+                      v10_standing_batch=False, v10_recovery_seven=False, v10_batch_chunk=0,
+                      agents=",".join(m.AGENTS), models=",".join(m.MODELS),
+                      tasks=",".join(m.TASKS), dry_run=True, publish=False)
+        return SimpleNamespace(**{**values, **changes})
+
+    def test_actual_qualification_bundle_and_first_batch(self):
+        c.verify_qualification(m)
+        state = c.plan(m)
+        self.assertEqual(state["cursor"], 0)
+        self.assertEqual(state["selected"], self.pending[:16])
+        self.assertEqual(len(state["used_runs"]), 152)
+        evidence = self.root / c.QUALIFICATION_PATH
+        evidence.write_bytes(evidence.read_bytes() + b" ")
+        with self.assertRaisesRegex(RuntimeError, "bundle digest"):
+            c.plan(m)
+
+    def test_verified_grade_advances_without_replay(self):
+        ident, config, record = self.synthetic_grade()
+        original = self.receipt(ident).read_bytes()
+        self.assertEqual(v10._verified_scientific_terminal(
+            m, ident, config, runner_ref=reg.TAG)["grade"]["score_percent"], 100)
+        state = c.plan(m)
+        self.assertEqual(state["cursor"], 1)
+        self.assertEqual(state["selected"], self.pending[1:16])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+
+    def test_provider_hold_with_valid_grade_blocks_without_mutation(self):
+        ident, _, record = self.synthetic_grade()
+        record.update(clean_exit=False, agent_exit=126,
+                      termination_reason="provider_transient_exhausted",
+                      failure_categories=["upstream_transient"], workflow_conclusion="failure")
+        self.receipt(ident).write_text(json.dumps(record))
+        before = self.receipt(ident).read_bytes()
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+        self.assertEqual(self.receipt(ident).read_bytes(), before)
+
+    def test_missing_pacing_attestation_blocks_grade(self):
+        ident, _, record = self.synthetic_grade()
+        record.pop("relay_pacing_policy")
+        self.receipt(ident).write_text(json.dumps(record))
+        with self.assertRaisesRegex(RuntimeError, "operational or provenance"):
+            c.plan(m)
+
+    def test_ambiguous_intent_and_orphans_fail_closed(self):
+        ident, config = self.pending[0]
+        self.receipt(ident).write_text(json.dumps({"attempt_id": ident, **config,
+                                                  "status": "dispatch_intent"}))
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+        self.receipt(ident).unlink()
+        (self.root / "results/patches" / (ident + ".patch")).write_bytes(b"orphan")
+        with self.assertRaisesRegex(RuntimeError, "orphan"):
+            c.plan(m)
+
+    def test_historical_and_unregistered_evidence_changes_block(self):
+        for change in ("M\tresults/attempts/old.json\n",
+                       "A\tresults/telemetry/not-registered.jsonl\n"):
+            with mock.patch.object(c, "git", return_value=change):
+                with self.assertRaisesRegex(RuntimeError, "historical or unregistered"):
+                    c.plan(m)
+
+    def test_authority_and_dry_run_never_dispatch(self):
+        parser = argparse.ArgumentParser()
+        with (mock.patch.object(m, "REF", reg.TAG),
+              mock.patch.object(m, "repo") as repo,
+              mock.patch.object(m, "evaluate") as evaluate,
+              mock.patch.object(m, "gh") as gh,
+              mock.patch.dict("os.environ", {}, clear=True),
+              redirect_stdout(io.StringIO()) as out):
+            c.execute(m, self.args(), parser)
+            self.assertIn(self.pending[0][0], out.getvalue())
+            for changes in ({"v11_reviewed_batch": False}, {"auto_continue": True},
+                            {"max_cells": 32}, {"configuration": "default"},
+                            {"v10_reviewed_batch": True}, {"agents": "continue"},
+                            {"dry_run": False, "publish": True}):
+                with self.subTest(changes=changes):
+                    with self.assertRaises(SystemExit):
+                        c.execute(m, self.args(**changes), parser)
+            repo.assert_not_called()
+            evaluate.assert_not_called()
+            gh.assert_not_called()
+
+    def test_wrong_runner_ref_fails_closed(self):
+        with mock.patch.object(m, "REF", "standalone-public-v10"):
+            with self.assertRaises(SystemExit):
+                c.execute(m, self.args(), argparse.ArgumentParser())
