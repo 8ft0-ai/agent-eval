@@ -638,6 +638,10 @@ def execution_metadata(receipt):
     if code is not None and (type(code) is not int or not -128 <= code <= 255):
         raise RuntimeError("Invalid runner exit code")
     allowed = {"agent_timeout": 124, "request_budget_exhausted": 125}
+    # The explicit relay HOLD termination exists only in the accepted v11
+    # source. Do not reinterpret historical exit codes or older receipts.
+    if receipt.get("source_revision", receipt.get("runner_revision")) == "20525640c5379226e89f4e39feb2ce91114692c6":
+        allowed["provider_transient_exhausted"] = 126
     if reason is not None and (type(reason) is not str or reason not in allowed):
         raise RuntimeError("Invalid runner termination reason")
     if reason is not None and (code != allowed[reason] or receipt.get("clean_exit") is not False):
@@ -662,7 +666,7 @@ def identity_qualification(ref, model, receipt):
         return "model_identity_unverified"
     if served == [requested]:
         return "provider_response_exact"
-    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10"}
+    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11"}
             and receipt.get("model_identity_policy") == IDENTITY_POLICY
             and model == "super"
             and requested == SUPER_REQUESTED
@@ -1118,6 +1122,9 @@ def provider_hold_reason(record):
         return ("upstream_transport_after_provider_retries"
                 if any(s in (429, 503) for s in statuses)
                 else "upstream_transport_failure")
+    if (record.get("runner_revision") == "20525640c5379226e89f4e39feb2ce91114692c6"
+            and record.get("termination_reason") == "provider_transient_exhausted"):
+        return "upstream_transient_exhausted"
     if record.get("status") == "graded":
         return None
     if sum(s in (429, 503) for s in statuses) >= 3:

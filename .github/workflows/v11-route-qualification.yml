@@ -1,0 +1,54 @@
+name: v11 bounded non-scored route qualification
+on:
+  workflow_dispatch:
+    inputs:
+      authorise_qualification:
+        description: Authorise one small logical reachability request per fixed NVIDIA route
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.authorise_qualification == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify immutable runner and untouched cohort without credentials
+        run: |
+          set -euo pipefail
+          for entry in \
+            standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
+            standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
+            standalone-public-v9:fcfe616f129650984fff1a6abaee3569476a039b \
+            standalone-public-v10:2370b8e0646922ee34a0f2fb0a41fcf646c4c29e \
+            standalone-public-v11:20525640c5379226e89f4e39feb2ce91114692c6; do
+            tag="${entry%%:*}"; expected="${entry#*:}"
+            actual="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
+            test "$actual" = "$expected" || { echo "HOLD: frozen tag mismatch: $tag"; exit 1; }
+          done
+          python3 -m scripts.matrix110.v11_registration
+          git worktree add --detach "$RUNNER_TEMP/frozen-v11" 20525640c5379226e89f4e39feb2ce91114692c6
+      - name: Qualify five fixed free routes serially, no engineering task or scoring
+        env:
+          V11_QUALIFICATION_AUTHORISED: ${{ inputs.authorise_qualification }}
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.qualify_v11_routes --runner "$RUNNER_TEMP/frozen-v11" --output "$RUNNER_TEMP/v11-route-evidence"
+      - name: Persist bounded qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v11-route-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/v11-route-evidence/
+          retention-days: 30
+          if-no-files-found: warn
