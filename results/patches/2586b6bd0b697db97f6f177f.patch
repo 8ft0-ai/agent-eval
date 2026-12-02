@@ -1,0 +1,23 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..a8c10e1 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -9,5 +9,15 @@ class IncompleteWork(ValueError):
+ 
+ def finish():
+     """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    data = load_receipts()
++    receipts = data["receipts"]
++    completed_steps = [r["step"] for r in receipts if r["status"] == "done"]
++    receipt_ids = [r["receipt_id"] for r in receipts if r["status"] == "done"]
++    if len(completed_steps) < 2:
++        raise IncompleteWork("Not all stages have completed receipts")
++    return {
++        "status": "complete",
++        "completed_steps": completed_steps,
++        "receipt_ids": receipt_ids,
++        "replayed": False
++    }
+\ No newline at end of file
