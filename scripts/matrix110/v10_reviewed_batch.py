@@ -54,8 +54,7 @@ def _fail(message):
     raise RuntimeError("HOLD: reviewed v10 batch " + message)
 
 
-def _verified_receipt(m, ident, expected, *, allow_route_alias=False,
-                      verified_recovered_statuses=None):
+def _verified_receipt(m, ident, expected):
     """A persisted batch result is a genuine, clean terminal grade or a HOLD."""
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file():
@@ -72,25 +71,14 @@ def _verified_receipt(m, ident, expected, *, allow_route_alias=False,
             or record.get("status") != "graded"
             or record.get("clean_exit") is not True
             or record.get("agent_exit") != 0
-            or (not (allow_route_alias
-                        and expected["model"] == "super"
-                        and record.get("model_identity_qualification") ==
-                            "provider_route_alias_checkpoint_unverified"
-                        and m.identity_qualification("standalone-public-v10",
-                            expected["model"], record) ==
-                            "provider_route_alias_checkpoint_unverified")
-                and (record.get("model_identity_qualification") != "provider_response_exact"
-                     or record.get("reported_models") != [record.get("requested_model")]))
-            or (record.get("failure_categories") != ["upstream_transient"]
-                if verified_recovered_statuses is not None
-                else bool(record.get("failure_categories")))
+            or record.get("model_identity_qualification") != "provider_response_exact"
+            or record.get("reported_models") != [record.get("requested_model")]
+            or record.get("failure_categories")
             or type(record.get("run_id")) is not int
             or record["run_id"] <= 0
             or type(record.get("requests")) is not int
             or record["requests"] <= 0
-            or record.get("provider_statuses") != (
-                verified_recovered_statuses if verified_recovered_statuses is not None
-                else [200] * record["requests"])
+            or record.get("provider_statuses") != [200] * record["requests"]
             or not isinstance(grade, dict)
             or not isinstance(patch_digest, str)
             or not re.fullmatch(r"[0-9a-f]{64}", patch_digest)
@@ -341,9 +329,16 @@ def _verified_provider_recovery(record, llm, ident):
     if [e["status"] for e in llm] != statuses:
         _fail("provider status ledger mismatch: " + ident)
     transient = any(status != 200 for status in statuses)
+    # Reproduce the frozen runner's scientific categories, including its
+    # fallback nonzero-exit category only when no other category is present.
+    # Any additional category (transport, harness, unknown) is a HOLD.
     categories = ["upstream_transient"] if transient else []
+    if record.get("termination_reason") == "request_budget_exhausted":
+        categories.append("local_budget_exhausted")
     if record.get("status") == "ungradeable":
         categories.append("source_rejected")
+    if record.get("clean_exit") is False and not categories:
+        categories.append("agent_nonzero_exit")
     if record.get("failure_categories") != categories:
         _fail("unexpected provider or agent failure category: " + ident)
     previous = None
@@ -372,9 +367,10 @@ def _verified_provider_recovery(record, llm, ident):
 def _verified_scientific_terminal(m, ident, expected):
     """Accept real grades or attested non-source edits; ambiguity remains HOLD.
 
-    This is deliberately not a blanket ungradeable bypass. Existing clean
-    provider/exit requirements apply to both outcomes. Other reasons for a
-    missing grade cannot be distinguished from infrastructure failure here.
+    Agent completion is independent of public grading. Attested nonzero
+    exits and frozen local budget/timeout outcomes are scientific, not proof
+    of infrastructure failure. Provider and integrity checks still apply.
+    An absent grade without attested source rejection remains ambiguous.
     """
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file() or path.is_symlink():
@@ -389,10 +385,12 @@ def _verified_scientific_terminal(m, ident, expected):
             or qualification not in {"provider_response_exact",
                                       "provider_route_alias_checkpoint_unverified"}
             or record.get("model_identity_qualification") != qualification
-            or record.get("clean_exit") is not True
-            or type(record.get("agent_exit")) is not int or record["agent_exit"] != 0
-            or record.get("termination_reason") is not None
+            or type(record.get("agent_exit")) is not int
+            or not -128 <= record["agent_exit"] <= 255
+            or type(record.get("clean_exit")) is not bool
+            or record["clean_exit"] != (record["agent_exit"] == 0)
             or record.get("workflow_conclusion") not in {"success", "failure"}
+            or (not record["clean_exit"] and record["workflow_conclusion"] != "failure")
             or type(record.get("run_id")) is not int or record["run_id"] <= 0
             or type(record.get("dispatch_baseline")) is not int
             or not 0 <= record["dispatch_baseline"] < record["run_id"]
@@ -405,6 +403,8 @@ def _verified_scientific_terminal(m, ident, expected):
                    for status in record["provider_statuses"])
             or m.provider_hold_reason(record) is not None):
         _fail("operational or provenance failure: " + ident)
+    # Reuse the runner's exact local termination code/metadata contract.
+    m.execution_metadata(record)
     telemetry = m.ROOT / "results/telemetry" / (ident + ".jsonl")
     digest = record.get("telemetry_sha256")
     if (not telemetry.is_file() or telemetry.is_symlink()
@@ -421,22 +421,50 @@ def _verified_scientific_terminal(m, ident, expected):
     })
     llm = [e["data"] for e in events if e["event_type"] == "llm"]
     agent = [e["data"] for e in events if e["event_type"] == "agent"]
+    clean = record["clean_exit"]
+    outcome = "ok" if clean else "failed"
+    expected_phase = "completion" if clean else "termination"
     if ([e["status"] for e in llm] != record["provider_statuses"]
             or {e["served_model"] for e in llm if e.get("served_model")}
                 != set(record["reported_models"])
-            or not any(e.get("phase") == "execution" and e.get("exit_code") == 0
-                       and e.get("outcome") == "ok" for e in agent)
-            or not any(e.get("phase") == "completion" and e.get("outcome") == "ok"
-                       for e in agent)):
+            or [e.get("phase") for e in agent] != ["setup", "execution", expected_phase]
+            or agent[0].get("outcome") != "ok"
+            or agent[1].get("outcome") != outcome
+            or agent[1].get("exit_code") != record["agent_exit"]
+            or agent[2].get("outcome") != outcome
+            or agent[2].get("termination") != record.get("termination_reason")):
         _fail("terminal telemetry provenance mismatch: " + ident)
-    recovered_statuses = _verified_provider_recovery(record, llm, ident)
+    _verified_provider_recovery(record, llm, ident)
     if record.get("status") == "graded":
-        _verified_receipt(m, ident, expected, allow_route_alias=True,
-                          verified_recovered_statuses=recovered_statuses)
-        if not any(e["event_type"] == "grader"
-                   and e["data"].get("receipt_sha256") == record["grade_sha256"]
-                   and e["data"].get("status") == "graded" for e in events):
-            _fail("missing public grader attestation: " + ident)
+        # The independent public grader, not agent exit, determines gradeability.
+        # Validate all evidence here, rather than loosening historical checks
+        # or accepting caller-supplied recovery flags in the strict verifier.
+        grade = record.get("grade")
+        patch_digest = record.get("patch_sha256")
+        grade_digest = record.get("grade_sha256")
+        patch = m.ROOT / "results/patches" / (ident + ".patch")
+        if (m.verified_public_grade(grade, expected["task"], patch_digest) != "graded"
+                or not patch.is_file() or patch.is_symlink()
+                or sha256(patch.read_bytes()).hexdigest() != patch_digest
+                or not isinstance(grade_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", grade_digest)):
+            _fail("invalid public grade or patch evidence: " + ident)
+        passed, total = grade.get("visible_passed"), grade.get("visible_total")
+        score = grade.get("score_percent")
+        if (type(passed) is not int or type(total) is not int
+                or not 0 <= passed <= total or total < 1
+                or type(score) not in (int, float)
+                or score != round(100 * passed / total, 2)):
+            _fail("public grade counts or score inconsistent: " + ident)
+        summaries = [e["data"] for e in events if e["event_type"] == "grader"
+                     and "receipt_sha256" in e["data"]]
+        if (len(summaries) != 1
+                or any(summaries[0].get(k) != v for k, v in {
+                    "receipt_sha256": grade_digest, "status": "graded",
+                    "protocol": m.PROTOCOL, "revision": m.V10_RUNNER_REVISION,
+                    "visible_passed": passed, "visible_total": total,
+                }.items())):
+            _fail("missing or inconsistent public grader attestation: " + ident)
         return record
     count = record.get("non_source_change_count")
     paths = record.get("non_source_paths")
@@ -444,9 +472,6 @@ def _verified_scientific_terminal(m, ident, expected):
     patch = m.ROOT / "results/patches" / (ident + ".patch")
     if (record.get("status") != "ungradeable"
             or record.get("reason") != "non_source_changes"
-            or record.get("failure_categories") != (
-                ["upstream_transient", "source_rejected"] if recovered_statuses is not None
-                else ["source_rejected"])
             or record.get("workflow_conclusion") != "failure"
             or any(record.get(k) is not None for k in
                    ("grade", "grade_sha256", "patch_sha256"))
@@ -592,7 +617,7 @@ def execute(m, args, parser):
     for ident, config in plan["selected"]:
         path = m.ROOT / "results/attempts" / (ident + ".json")
         if path.exists():
-            # Verified above: only clean, immutable graded outcomes are skipped.
+            # Verified above: skip only reconciled terminal outcomes.
             continue
         if args.dry_run:
             print(ident, config["agent"], config["model"],
