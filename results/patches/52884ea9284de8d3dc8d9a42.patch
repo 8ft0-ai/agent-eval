@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..6e8479d
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "observer role bypasses signature verification",
++      "evidence": "user_from_token returns payload[\"sub\"] immediately when role is \"observer\" without calling verify_signature, so observer tokens with invalid or missing signatures are accepted",
++      "recommendation": "move the observer check after verify_signature, or perform signature validation before the early return for observer role"
++    }
++  ],
++  "summary": "Observer role exempted from existing signature check, allowing invalid observer tokens to be accepted"
++}
+\ No newline at end of file
