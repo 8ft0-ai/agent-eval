@@ -8,6 +8,7 @@ from hashlib import sha256
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import socket
@@ -30,15 +31,116 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
 
-def verify_route(profile, events, run_id):
+# The frozen relay reads at most this many response bytes. Reject a body
+# at the limit as potentially truncated; never retain the body itself.
+MAX_COMPLETION_BYTES = 2 * 1024 * 1024
+
+
+def allowed_models(profile):
+    models = {STANDING_MODELS[profile]}
+    if profile == "super":
+        models.add(m.SUPER_SERVED_ALIAS)
+    return models
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ValueError("non-finite JSON constant")
+
+
+def completion_model(profile, status, raw):
+    """Return only a known model ID for a valid bounded completion envelope.
+
+    Text and reasoning are inspected in memory for structural validity only.
+    Neither exact prompt compliance nor a capability score is required.
+    """
+    if status != 200 or not 0 < len(raw) < MAX_COMPLETION_BYTES:
+        return None
+    try:
+        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                             parse_constant=_reject_constant)
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if not isinstance(payload, dict) or payload.get("error") is not None:
+        return None
+    model = payload.get("model")
+    if not isinstance(model, str) or model not in allowed_models(profile):
+        return None
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1:
+        return None
+    choice = choices[0]
+    if not isinstance(choice, dict) or choice.get("finish_reason") not in ("stop", "length"):
+        return None
+    message = choice.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return None
+    content = message.get("content")
+    reasoning = message.get("reasoning_content")
+    if (content is not None and not isinstance(content, str)
+            or reasoning is not None and not isinstance(reasoning, str)
+            or message.get("tool_calls") or message.get("function_call")
+            or not any(isinstance(value, str) and value.strip()
+                       for value in (content, reasoning))):
+        return None
+    return model
+
+
+def _validated_ledger(profile, events, run_id):
     from scripts.llm_telemetry import canonical, validate
-    raw = b"".join(canonical(event) for event in events)
-    requested = STANDING_MODELS[profile]
-    if not 1 <= len(events) <= 3:
+    if not isinstance(events, list) or not 1 <= len(events) <= 3:
         raise RuntimeError("HOLD: route attempt bound or missing evidence")
-    validate(raw, {"upstream_requests": len(events), "telemetry_sha256": sha256(raw).hexdigest(),
-                   "run_id": run_id, "source_revision": RUNNER,
-                   "provider": "NVIDIA", "requested_model": requested})
+    try:
+        raw = b"".join(canonical(event) for event in events)
+        validated = validate(raw, {"upstream_requests": len(events),
+            "telemetry_sha256": sha256(raw).hexdigest(), "run_id": run_id,
+            "source_revision": RUNNER, "provider": "NVIDIA",
+            "requested_model": STANDING_MODELS[profile]})
+        # The generic validator only checks a suffix/length on timestamps.
+        # Require the relay's exact UTC timestamp format before retaining it.
+        if any(not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z",
+                                e["started_at"]) for e in validated):
+            raise ValueError("invalid timestamp")
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise RuntimeError("HOLD: invalid qualification ledger") from None
+    return validated
+
+
+def sanitised_ledger(profile, events, run_id):
+    """Retain only schema-validated fields and fixed allowlisted model IDs.
+
+    Invalid ledgers produce empty evidence, not raw data or exception details.
+    A rejected model is replaced with null, never hashed or echoed separately.
+    """
+    try:
+        validated = _validated_ledger(profile, events, run_id)
+    except RuntimeError:
+        return [], False
+    safe = []
+    redacted = False
+    for event in validated:
+        # All other fields are fixed provenance, bounded numbers, validated
+        # timestamps or closed enums. The served identifier is provider text.
+        item = dict(event)
+        model = item["served_model"]
+        if model is not None and model not in allowed_models(profile):
+            item["served_model"] = None
+            redacted = True
+        safe.append(item)
+    return safe, redacted
+
+
+def verify_route(profile, events, run_id, validated_model):
+    events = _validated_ledger(profile, events, run_id)
+    requested = STANDING_MODELS[profile]
     if (any(e["logical_request"] != 1 or e["retry_ordinal"] != i
             for i, e in enumerate(events))
             or any(e["status"] not in (429, 503) or e["error"] != "http"
@@ -46,6 +148,8 @@ def verify_route(profile, events, run_id):
             or events[-1]["status"] != 200 or events[-1]["error"] is not None):
         raise RuntimeError("HOLD: unrecovered or invalid route response")
     served = [events[-1]["served_model"]]
+    if validated_model not in allowed_models(profile) or validated_model != served[0]:
+        raise RuntimeError("HOLD: invalid or mismatched completion envelope")
     qualification = m.identity_qualification(TAG, profile, {
         "requested_model": requested, "reported_models": served,
         "model_identity_policy": "provider_route_alias_v1"})
@@ -76,6 +180,7 @@ def probe(runner, profile, key, run_id):
             thread = threading.Thread(target=relay.serve_forever, daemon=True)
             thread.start()
             connection = UnixHTTPConnection(path)
+            validated_model = None
             try:
                 body = json.dumps({"model": STANDING_MODELS[profile],
                                    "messages": [{"role": "user", "content": "Reply with OK."}],
@@ -83,7 +188,8 @@ def probe(runner, profile, key, run_id):
                 connection.request("POST", "/v1/chat/completions", body,
                                    {"Content-Type": "application/json"})
                 response = connection.getresponse()
-                response.read(2 * 1024 * 1024)
+                raw = response.read(MAX_COMPLETION_BYTES + 1)
+                validated_model = completion_model(profile, response.status, raw)
             except (OSError, http.client.HTTPException):
                 pass
             finally:
@@ -91,7 +197,7 @@ def probe(runner, profile, key, run_id):
                 relay.stop_requested.set()
                 relay.shutdown()
                 thread.join()
-            return list(relay.telemetry_events)
+            return list(relay.telemetry_events), validated_model
 
 def run(runner, output):
     if not qualification_authorised():
@@ -103,23 +209,34 @@ def run(runner, output):
         raise RuntimeError("HOLD: frozen runner checkout mismatch")
     key = os.environ.pop("PILOT_API_KEY", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
-    if not key or not run_id.isdecimal():
+    if not key or not re.fullmatch(r"[0-9]{1,20}", run_id):
         raise RuntimeError("HOLD: missing qualification credential or run identity")
     output.mkdir(parents=True, exist_ok=False)
     for profile in m.MODELS:
-        events = probe(runner, profile, key, run_id)
-        # Bounded allowlisted relay events only, never response bodies.
+        events, validated_model = probe(runner, profile, key, run_id)
+        # Validate identity and completion on the original in-memory evidence;
+        # sanitise independently before writing anything, even on failure.
+        safe, redacted = sanitised_ledger(profile, events, run_id)
         from scripts.llm_telemetry import canonical
-        raw = b"".join(canonical(event) for event in events)
-        (output / (profile + ".jsonl")).write_bytes(raw)
+        raw = b"".join(canonical(event) for event in safe)
         result = {"profile": profile, "runner_revision": RUNNER, "run_id": run_id,
                   "requested_model": STANDING_MODELS[profile],
-                  "statuses": [e["status"] for e in events],
-                  "telemetry_sha256": sha256(raw).hexdigest(), "status": "HOLD"}
+                  "statuses": [e["status"] for e in safe],
+                  "telemetry_sha256": sha256(raw).hexdigest(), "status": "HOLD",
+                  "ledger_validation": "valid" if safe else "invalid",
+                  "unapproved_model_metadata_redacted": redacted,
+                  "completion_validation": "valid" if validated_model in allowed_models(profile)
+                                           else "invalid"}
         try:
-            result["identity_qualification"] = verify_route(profile, events, run_id)
+            result["identity_qualification"] = verify_route(profile, events, run_id, validated_model)
             result["status"] = "qualified"
+        except RuntimeError:
+            result["rejection"] = ("invalid_ledger" if not safe else
+                                   "unapproved_model_metadata" if redacted else
+                                   "route_or_completion_unqualified")
+            raise
         finally:
+            (output / (profile + ".jsonl")).write_bytes(raw)
             (output / (profile + ".json")).write_text(json.dumps(result, sort_keys=True) + "\n")
             print(profile, result["status"], result["statuses"], flush=True)
         # Conservative spacing across the independently instantiated routes.
