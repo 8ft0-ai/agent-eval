@@ -1,0 +1,19 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+deleted file mode 100644
+index 812bd6f..0000000
+--- a/src/recovery/summary.py
++++ /dev/null
+@@ -1,13 +0,0 @@
+-"""Finalise work from verified receipts, not from a stale handover."""
+-
+-from .ledger import load_receipts
+-
+-
+-class IncompleteWork(ValueError):
+-    pass
+-
+-
+-def finish():
+-    """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
