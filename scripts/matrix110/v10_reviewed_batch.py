@@ -364,7 +364,7 @@ def _verified_provider_recovery(record, llm, ident):
     return statuses if transient else None
 
 
-def _verified_scientific_terminal(m, ident, expected):
+def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-public-v10"):
     """Accept real grades or attested non-source edits; ambiguity remains HOLD.
 
     Agent completion is independent of public grading. Attested nonzero
@@ -372,15 +372,30 @@ def _verified_scientific_terminal(m, ident, expected):
     of infrastructure failure. Provider and integrity checks still apply.
     An absent grade without attested source rejection remains ambiguous.
     """
+    # Preserve the historical default; only the accepted, explicitly named
+    # v11 cohort may use the newer runner contract.
+    if runner_ref == "standalone-public-v10":
+        runner_revision = m.V10_RUNNER_REVISION
+    elif runner_ref == "standalone-public-v11":
+        from scripts.matrix110 import v11_registration as reg
+        runner_revision = reg.RUNNER
+        if expected.get("configuration") != reg.CONFIGURATION:
+            _fail("v11 verifier requires frozen v11 configuration")
+    else:
+        _fail("unsupported scientific terminal runner")
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file() or path.is_symlink():
         _fail("missing terminal receipt: " + ident)
     record = json.loads(path.read_text())
-    qualification = m.identity_qualification("standalone-public-v10",
+    qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
     if (record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in expected.items())
-            or record.get("runner_revision") != m.V10_RUNNER_REVISION
+            or record.get("runner_revision") != runner_revision
+            or (runner_ref == "standalone-public-v11"
+                and (record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
+                     or record.get("termination_reason") == "provider_transient_exhausted"
+                     or record.get("requests", 129) > 128))
             or record.get("requested_model") != STANDING_MODELS[expected["model"]]
             or qualification not in {"provider_response_exact",
                                       "provider_route_alias_checkpoint_unverified"}
@@ -416,7 +431,7 @@ def _verified_scientific_terminal(m, ident, expected):
     events = m.validate_telemetry(telemetry.read_bytes(), {
         "hash": digest, "events": record["telemetry_event_count"],
         "llm_attempts": record["requests"], "run_id": str(record["run_id"]),
-        "source_revision": m.V10_RUNNER_REVISION, "provider": "NVIDIA",
+        "source_revision": runner_revision, "provider": "NVIDIA",
         "requested_model": record["requested_model"],
     })
     llm = [e["data"] for e in events if e["event_type"] == "llm"]
@@ -435,6 +450,13 @@ def _verified_scientific_terminal(m, ident, expected):
             or agent[2].get("termination") != record.get("termination_reason")):
         _fail("terminal telemetry provenance mismatch: " + ident)
     _verified_provider_recovery(record, llm, ident)
+    if runner_ref == "standalone-public-v11":
+        for e in llm:
+            if e["status"] in (429, 503):
+                ordinal = e["retry_ordinal"]
+                if (ordinal not in (0, 1) or type(e["backoff_ms"]) is not int
+                        or not (30000, 60000)[ordinal] <= e["backoff_ms"] <= 120000):
+                    _fail("v11 retry pacing evidence mismatch: " + ident)
     if record.get("status") == "graded":
         # The independent public grader, not agent exit, determines gradeability.
         # Validate all evidence here, rather than loosening historical checks
@@ -461,7 +483,7 @@ def _verified_scientific_terminal(m, ident, expected):
         if (len(summaries) != 1
                 or any(summaries[0].get(k) != v for k, v in {
                     "receipt_sha256": grade_digest, "status": "graded",
-                    "protocol": m.PROTOCOL, "revision": m.V10_RUNNER_REVISION,
+                    "protocol": m.PROTOCOL, "revision": runner_revision,
                     "visible_passed": passed, "visible_total": total,
                 }.items())):
             _fail("missing or inconsistent public grader attestation: " + ident)
