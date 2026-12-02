@@ -54,7 +54,8 @@ def _fail(message):
     raise RuntimeError("HOLD: reviewed v10 batch " + message)
 
 
-def _verified_receipt(m, ident, expected, *, allow_route_alias=False):
+def _verified_receipt(m, ident, expected, *, allow_route_alias=False,
+                      verified_recovered_statuses=None):
     """A persisted batch result is a genuine, clean terminal grade or a HOLD."""
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file():
@@ -80,12 +81,16 @@ def _verified_receipt(m, ident, expected, *, allow_route_alias=False):
                             "provider_route_alias_checkpoint_unverified")
                 and (record.get("model_identity_qualification") != "provider_response_exact"
                      or record.get("reported_models") != [record.get("requested_model")]))
-            or record.get("failure_categories")
+            or (record.get("failure_categories") != ["upstream_transient"]
+                if verified_recovered_statuses is not None
+                else bool(record.get("failure_categories")))
             or type(record.get("run_id")) is not int
             or record["run_id"] <= 0
             or type(record.get("requests")) is not int
             or record["requests"] <= 0
-            or record.get("provider_statuses") != [200] * record["requests"]
+            or record.get("provider_statuses") != (
+                verified_recovered_statuses if verified_recovered_statuses is not None
+                else [200] * record["requests"])
             or not isinstance(grade, dict)
             or not isinstance(patch_digest, str)
             or not re.fullmatch(r"[0-9a-f]{64}", patch_digest)
@@ -325,6 +330,45 @@ def verify(m, chunk_index, requested_max, dry_run, *, recovery_seven=False):
 
 
 
+def _verified_provider_recovery(record, llm, ident):
+    """Prove that every transient error was recovered within its own logical request.
+
+    The existing telemetry parser verifies contiguous logical IDs, retry ordinals
+    and the frozen runner's retry cap. Never infer recovery merely from a later
+    unrelated HTTP 200, a grade, or a clean agent exit.
+    """
+    statuses = record["provider_statuses"]
+    if [e["status"] for e in llm] != statuses:
+        _fail("provider status ledger mismatch: " + ident)
+    transient = any(status != 200 for status in statuses)
+    categories = ["upstream_transient"] if transient else []
+    if record.get("status") == "ungradeable":
+        categories.append("source_rejected")
+    if record.get("failure_categories") != categories:
+        _fail("unexpected provider or agent failure category: " + ident)
+    previous = None
+    for event in llm:
+        status = event["status"]
+        logical = event["logical_request"]
+        retry = event["retry_ordinal"]
+        if previous is None or logical != previous["logical_request"]:
+            if retry != 0 or (previous is not None and previous["status"] != 200):
+                _fail("unrecovered provider request: " + ident)
+        elif (previous["status"] not in (429, 503)
+                or retry != previous["retry_ordinal"] + 1):
+            _fail("invalid provider retry sequence: " + ident)
+        if status == 200:
+            if event.get("error") is not None or event.get("served_model") not in record["reported_models"]:
+                _fail("invalid successful provider response: " + ident)
+        elif (status not in (429, 503) or event.get("error") != "http"
+              or event.get("served_model") is not None):
+            _fail("unresolved provider or transport failure: " + ident)
+        previous = event
+    if previous is None or previous["status"] != 200:
+        _fail("unrecovered final provider request: " + ident)
+    return statuses if transient else None
+
+
 def _verified_scientific_terminal(m, ident, expected):
     """Accept real grades or attested non-source edits; ambiguity remains HOLD.
 
@@ -355,7 +399,10 @@ def _verified_scientific_terminal(m, ident, expected):
             or not isinstance(record.get("repository"), str)
             or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", record["repository"])
             or type(record.get("requests")) is not int or record["requests"] < 1
-            or record.get("provider_statuses") != [200] * record["requests"]
+            or not isinstance(record.get("provider_statuses"), list)
+            or len(record["provider_statuses"]) != record["requests"]
+            or any(type(status) is not int or status not in (200, 429, 503)
+                   for status in record["provider_statuses"])
             or m.provider_hold_reason(record) is not None):
         _fail("operational or provenance failure: " + ident)
     telemetry = m.ROOT / "results/telemetry" / (ident + ".jsonl")
@@ -382,8 +429,10 @@ def _verified_scientific_terminal(m, ident, expected):
             or not any(e.get("phase") == "completion" and e.get("outcome") == "ok"
                        for e in agent)):
         _fail("terminal telemetry provenance mismatch: " + ident)
+    recovered_statuses = _verified_provider_recovery(record, llm, ident)
     if record.get("status") == "graded":
-        _verified_receipt(m, ident, expected, allow_route_alias=True)
+        _verified_receipt(m, ident, expected, allow_route_alias=True,
+                          verified_recovered_statuses=recovered_statuses)
         if not any(e["event_type"] == "grader"
                    and e["data"].get("receipt_sha256") == record["grade_sha256"]
                    and e["data"].get("status") == "graded" for e in events):
@@ -395,7 +444,9 @@ def _verified_scientific_terminal(m, ident, expected):
     patch = m.ROOT / "results/patches" / (ident + ".patch")
     if (record.get("status") != "ungradeable"
             or record.get("reason") != "non_source_changes"
-            or record.get("failure_categories") != ["source_rejected"]
+            or record.get("failure_categories") != (
+                ["upstream_transient", "source_rejected"] if recovered_statuses is not None
+                else ["source_rejected"])
             or record.get("workflow_conclusion") != "failure"
             or any(record.get(k) is not None for k in
                    ("grade", "grade_sha256", "patch_sha256"))
