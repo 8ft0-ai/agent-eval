@@ -1,0 +1,12 @@
+{
+  "agent": "qwen",
+  "attempt_id": "afed2cfd3fd322f27c3bcbff",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 46838738727,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
