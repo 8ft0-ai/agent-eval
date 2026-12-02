@@ -9,25 +9,27 @@ sys.path.insert(0, "/cli")
 import nvidia_build_bridge
 
 
-# Default bridge limit remains unchanged. For scored Ultra, the relay can
-# legitimately spend 2*120s on server-directed 429 cooldowns plus 3*90s on
-# upstream socket windows (510s); allow 90s margin under the 900s agent cap.
-# BENCHMARK_MODEL is the fixed internal route supplied by the benchmark runner.
+# The paced scored relay can spend 2*120s on server-directed cooldowns
+# plus 3*90s on upstream socket inactivity (510s), with up to 5s initial
+# spacing. Preserve the 600s bridge envelope for scored routes and historical
+# Ultra behaviour. The runner supplies the internal pacing flag.
 RELAY_RESPONSE_TIMEOUT_SECONDS = 420
 ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS = 600
 ULTRA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 
 
-def bridge_response_timeout(model):
+def bridge_response_timeout(model, scored_paced=False):
     return (ULTRA_RELAY_RESPONSE_TIMEOUT_SECONDS
-            if model == ULTRA_MODEL else RELAY_RESPONSE_TIMEOUT_SECONDS)
+            if model == ULTRA_MODEL or scored_paced else RELAY_RESPONSE_TIMEOUT_SECONDS)
 
 
 def chat(_endpoint, body):
     # This namespace can reach only the trial's existing loopback relay.
     connection = http.client.HTTPConnection(
         "127.0.0.1", 8017,
-        timeout=bridge_response_timeout(os.environ.get("BENCHMARK_MODEL")))
+        timeout=bridge_response_timeout(
+            os.environ.get("BENCHMARK_MODEL"),
+            os.environ.get("BENCHMARK_SCORED_RELAY_PACED") == "1"))
     try:
         connection.request("POST", "/v1/chat/completions", body,
                            {"Content-Type": "application/json"})
