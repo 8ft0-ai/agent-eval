@@ -1,0 +1,20 @@
+diff --git a/src/workspace_docs/service.py b/src/workspace_docs/service.py
+index 3befd9b..49f6654 100644
+--- a/src/workspace_docs/service.py
++++ b/src/workspace_docs/service.py
+@@ -27,6 +27,8 @@ class DocumentService:
+         document = self.store.document(document_id)
+         if document is None:
+             raise DocumentNotFound(document_id)
++        if document.workspace_id != workspace_id:
++            raise DocumentNotFound(document_id)
+         return document
+ 
+     def read(self, actor: Actor, workspace_id: str, document_id: str) -> dict:
+@@ -39,4 +41,4 @@ class DocumentService:
+         doc = self._document_for_request(actor, workspace_id, document_id, "docs:write")
+         saved = Document(doc.document_id, doc.workspace_id, body, doc.revision + 1)
+         self.store.save(saved)
+-        return {"id": saved.document_id, "body": saved.body, "revision": saved.revision}
++        return {"id": saved.document_id, "body": saved.body, "revision": saved.revision}
+\ No newline at end of file
