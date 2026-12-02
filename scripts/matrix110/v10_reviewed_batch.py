@@ -318,7 +318,7 @@ def verify(m, chunk_index, requested_max, dry_run, *, recovery_seven=False):
 
 
 
-def _verified_provider_recovery(record, llm, ident):
+def _verified_provider_recovery(record, llm, ident, *, adjudicated_collection_failure=False):
     """Prove that every transient error was recovered within its own logical request.
 
     The existing telemetry parser verifies contiguous logical IDs, retry ordinals
@@ -335,7 +335,7 @@ def _verified_provider_recovery(record, llm, ident):
     categories = ["upstream_transient"] if transient else []
     if record.get("termination_reason") == "request_budget_exhausted":
         categories.append("local_budget_exhausted")
-    if record.get("status") == "ungradeable":
+    if record.get("status") == "ungradeable" and not adjudicated_collection_failure:
         categories.append("source_rejected")
     if record.get("clean_exit") is False and not categories:
         categories.append("agent_nonzero_exit")
@@ -386,7 +386,16 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     path = m.ROOT / "results/attempts" / (ident + ".json")
     if not path.is_file() or path.is_symlink():
         _fail("missing terminal receipt: " + ident)
-    record = json.loads(path.read_text())
+    raw = path.read_bytes()
+    record = json.loads(raw)
+    # Issue #5, comment 7342838595: independently reproduced deletion of
+    # recovery.summary in the exact v11 Codex receipt. This is an ungradeable
+    # scientific outcome, not a general exemption for integrity failures.
+    adjudicated = (runner_ref == "standalone-public-v11"
+                   and ident == "732d785664b9f8c84bd592e1")
+    if adjudicated and sha256(raw).hexdigest() != (
+            "e3cd29af479d44ddfa241ee69d099949ef41639de81a786af9a7c6c03b387bff"):
+        _fail("adjudicated collection receipt changed: " + ident)
     qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
     if (record.get("attempt_id") != ident
@@ -449,7 +458,8 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
             or agent[2].get("outcome") != outcome
             or agent[2].get("termination") != record.get("termination_reason")):
         _fail("terminal telemetry provenance mismatch: " + ident)
-    _verified_provider_recovery(record, llm, ident)
+    _verified_provider_recovery(record, llm, ident,
+                                adjudicated_collection_failure=adjudicated)
     if runner_ref == "standalone-public-v11":
         for e in llm:
             if e["status"] in (429, 503):
@@ -487,6 +497,34 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
                     "visible_passed": passed, "visible_total": total,
                 }.items())):
             _fail("missing or inconsistent public grader attestation: " + ident)
+        return record
+    if adjudicated:
+        patch = m.ROOT / "results/patches" / (ident + ".patch")
+        grade = record.get("grade")
+        summaries = [e["data"] for e in events if e["event_type"] == "grader"]
+        if (record.get("status") != "ungradeable"
+                or record.get("reason") != "test_integrity_failure"
+                or record.get("failure_categories") != ["agent_nonzero_exit"]
+                or record.get("provider_statuses") != [200] * 128
+                or record.get("grade_sha256") !=
+                    "507de473e53dab576030d3751440963a6d27cbc3262c9b9804272ead151e173e"
+                or digest !=
+                    "0c7c94ed467f52e0d1501534791ea2fd4956d46c6cac83c05863b8dca95097af"
+                or record.get("patch_sha256") !=
+                    "5bffb21aa7f62cf5775f57cf702b0cedffcee69927454691b63c88d8968652ae"
+                or not patch.is_file() or patch.is_symlink()
+                or sha256(patch.read_bytes()).hexdigest() != record["patch_sha256"]
+                or not isinstance(grade, dict)
+                or grade.get("status") != "ungradeable"
+                or grade.get("reason") != "test_integrity_failure"
+                or len(summaries) != 1
+                or any(summaries[0].get(k) != v for k, v in {
+                    "receipt_sha256": record["grade_sha256"],
+                    "status": "ungradeable", "protocol": m.PROTOCOL,
+                    "revision": runner_revision,
+                    "visible_passed": None, "visible_total": None,
+                }.items())):
+            _fail("adjudicated collection evidence mismatch: " + ident)
         return record
     count = record.get("non_source_change_count")
     paths = record.get("non_source_paths")

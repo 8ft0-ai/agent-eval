@@ -31,6 +31,11 @@ class ContinuationTests(TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         shutil.copytree(ROOT / "results/attempts", self.root / "results/attempts")
+        # Synthetic first-batch tests use the frozen pre-v11 census, not the
+        # ever-growing live v11 results in the current checkout.
+        for path in (self.root / "results/attempts").glob("*.json"):
+            if json.loads(path.read_text()).get("configuration") == reg.CONFIGURATION:
+                path.unlink()
         for folder in ("patches", "telemetry"):
             (self.root / "results" / folder).mkdir()
         path = self.root / c.QUALIFICATION_PATH
@@ -158,6 +163,34 @@ class ContinuationTests(TestCase):
             repo.assert_not_called()
             evaluate.assert_not_called()
             gh.assert_not_called()
+
+    def test_exact_collection_adjudication_and_tamper_rejection(self):
+        ident = "732d785664b9f8c84bd592e1"
+        config = dict(self.pending)[ident]
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            path = Path("results") / folder / (ident + suffix)
+            shutil.copyfile(ROOT / path, self.root / path)
+        original = self.receipt(ident).read_bytes()
+        record = v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+        self.assertEqual(record["status"], "ungradeable")
+        self.assertEqual(record["reason"], "test_integrity_failure")
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            path = self.root / "results" / folder / (ident + suffix)
+            before = path.read_bytes()
+            path.write_bytes(before + b" ")
+            with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            path.write_bytes(before)
+
+    def test_unknown_integrity_failure_not_adjudicated(self):
+        ident, config, record = self.synthetic_grade()
+        record.update(status="ungradeable", reason="test_integrity_failure")
+        self.receipt(ident).write_text(json.dumps(record))
+        with self.assertRaises(RuntimeError):
+            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):
