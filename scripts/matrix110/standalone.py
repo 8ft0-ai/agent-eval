@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -975,6 +975,10 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "failure_categories": receipt.get("failure_categories"),
         **execution_metadata(receipt),
     })
+    if REF == "standalone-public-v11":
+        if receipt.get("relay_pacing_policy") != "scored_nvidia_paced_v2":
+            raise RuntimeError("HOLD: v11 pacing attestation missing or mismatched")
+        record["relay_pacing_policy"] = "scored_nvidia_paced_v2"
     # Preserve only bounded, content-free scope diagnostics. Older pinned runners
     # do not emit these fields; their historical classification remains unchanged.
     if receipt.get("patch_withheld") == "non_source_changes" and "non_source_paths" in receipt:
@@ -1161,6 +1165,8 @@ def main():
                    help="Separately reviewed seven unattempted cells after exact ninth source rejection")
     p.add_argument("--v10-standing-batch", action="store_true",
                    help="Owner-authorised standing manifest of 298 remaining first passes")
+    p.add_argument("--v11-reviewed-batch", action="store_true",
+                   help="Explicit bounded v11 serial continuation after verified route qualification")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -1174,6 +1180,12 @@ def main():
     agents = selected(args.agents, AGENTS, "agents")
     models = selected(args.models, MODELS, "models")
     tasks = selected(args.tasks, TASKS, "tasks")
+    # A v11 ref, configuration or explicit flag can only enter the v11 gate.
+    if (REF == "standalone-public-v11" or args.v11_reviewed_batch
+            or args.configuration == "full-440-v11-remaining-20261202"):
+        sys.path.insert(0, str(ROOT))
+        from scripts.matrix110 import v11_continuation
+        return v11_continuation.execute(sys.modules[__name__], args, p)
     # New manifest-based continuation cannot be reached through any of the
     # historical hard-coded eight-cell stage options.
     if args.v10_standing_batch and not args.v10_reviewed_batch:

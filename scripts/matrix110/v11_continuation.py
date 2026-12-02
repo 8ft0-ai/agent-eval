@@ -1,0 +1,179 @@
+"""Bounded, non-recursive v11 scored continuation.
+
+Qualification establishes route reachability, not sustained capacity.
+No existing v10 or v11 HOLD is silently advanced or replayed.
+"""
+from hashlib import sha256
+import json
+import os
+import subprocess
+import time
+
+from scripts.matrix110 import v11_registration as reg
+from scripts.matrix110 import v10_reviewed_batch as v10
+from scripts import qualify_v11_routes as qualify
+
+REPOSITORY = "8ft0-ai/agent-eval"
+QUALIFICATION_RUN = "46815397614"
+QUALIFICATION_SHA256 = "65604cfc36b3b8e09c2802dd81e50fd9032d483d42c41dbd77bdae9b2d0c9a1b"
+QUALIFICATION_PATH = "scripts/matrix110/v11_qualification_evidence.json"
+CHUNK_SIZE = 16
+START_LIMIT_SECONDS = 270 * 60
+
+
+def hold(reason):
+    raise RuntimeError("HOLD: reviewed v11 continuation " + reason)
+
+
+def verify_qualification(m):
+    """Check the immutable copy of the successful, independently read-back artifact."""
+    path = m.ROOT / QUALIFICATION_PATH
+    if not path.is_file() or path.is_symlink():
+        hold("qualification evidence missing")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != QUALIFICATION_SHA256:
+        hold("qualification bundle digest mismatch")
+    files = json.loads(raw)
+    if set(files) != {p + ext for p in m.MODELS for ext in (".json", ".jsonl")}:
+        hold("qualification evidence file census mismatch")
+    for profile in m.MODELS:
+        result = json.loads(files[profile + ".json"])
+        ledger = files[profile + ".jsonl"].encode()
+        events = [json.loads(line) for line in ledger.splitlines()]
+        requested = v10.STANDING_MODELS[profile]
+        if (result.get("profile") != profile
+                or result.get("runner_revision") != reg.RUNNER
+                or result.get("run_id") != QUALIFICATION_RUN
+                or result.get("requested_model") != requested
+                or result.get("status") != "qualified"
+                or result.get("ledger_validation") != "valid"
+                or result.get("completion_validation") != "valid"
+                or result.get("unapproved_model_metadata_redacted") is not False
+                or result.get("telemetry_sha256") != sha256(ledger).hexdigest()
+                or not 1 <= len(events) <= 3
+                or result.get("statuses") != [e["status"] for e in events]):
+            hold("qualification receipt invalid")
+        identity = qualify.verify_route(profile, events, QUALIFICATION_RUN,
+                                        events[-1]["served_model"])
+        if result.get("identity_qualification") != identity:
+            hold("qualification route identity mismatch")
+        for event in events[:-1]:
+            ordinal = event["retry_ordinal"]
+            if (ordinal not in (0, 1) or type(event["backoff_ms"]) is not int
+                    or not (30000, 60000)[ordinal] <= event["backoff_ms"] <= 120000):
+                hold("qualification retry pacing mismatch")
+
+
+def git(m, *args):
+    result = subprocess.run(["git", *args], cwd=m.ROOT, capture_output=True,
+                            text=True, timeout=30)
+    if result.returncode:
+        hold("repository evidence inspection failed")
+    return result.stdout
+
+
+def plan(m):
+    verify_qualification(m)
+    pending = reg.frozen_queue()
+    evidence_paths = ("results/attempts", "results/patches", "results/telemetry")
+    permitted = {f"results/{folder}/{ident}{suffix}" for ident, _ in pending
+                 for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                                        ("telemetry", ".jsonl"))}
+    # Every difference against the original accepted baseline must be a new
+    # evidence file for one of the registered v11 cells; no historical edit.
+    for line in git(m, "diff", "--name-status", "--no-renames", reg.RUNNER,
+                    "HEAD", "--", *evidence_paths).splitlines():
+        fields = line.split("\t")
+        if len(fields) != 2 or fields[0] != "A" or fields[1] not in permitted:
+            hold("historical or unregistered evidence changed")
+    if git(m, "status", "--porcelain", "--untracked-files=all", "--", *evidence_paths):
+        hold("working evidence is not committed")
+    cursor = 0
+    used_runs = set()
+    seen = set()
+    configurations = {m.V7_COMPLETED_CONFIGURATION, m.V9_REMAINING_CONFIGURATION,
+                      m.V10_REMAINING_CONFIGURATION, reg.CONFIGURATION}
+    for path in (m.ROOT / "results/attempts").glob("*.json"):
+        record = json.loads(path.read_text())
+        if record.get("configuration") not in configurations:
+            continue
+        if path.is_symlink() or record.get("attempt_id") != path.stem:
+            hold("attempt identity mismatch")
+        run_id = record.get("run_id")
+        if type(run_id) is not int or run_id <= 0 or run_id in used_runs:
+            hold("missing or reused candidate run ID")
+        used_runs.add(run_id)
+        key = m.combination_key(record)
+        if key in seen:
+            hold("duplicate first-pass combination")
+        seen.add(key)
+    for index, (ident, config) in enumerate(pending):
+        path = m.ROOT / "results/attempts" / (ident + ".json")
+        if path.exists() or path.is_symlink():
+            if index != cursor:
+                hold("noncontiguous v11 receipt prefix")
+            # Unresolved intents and provider/infrastructure failures stop here.
+            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            cursor += 1
+        elif any(p.exists() or p.is_symlink() for p in (
+                m.ROOT / "results/patches" / (ident + ".patch"),
+                m.ROOT / "results/telemetry" / (ident + ".jsonl"))):
+            hold("orphan v11 evidence")
+    if len(seen) != reg.ATTEMPTED + cursor:
+        hold("first-pass census mismatch")
+    end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE, len(pending))
+    return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs}
+
+
+def execute(m, args, parser):
+    if (not args.v11_reviewed_batch or m.REF != reg.TAG
+            or args.configuration != reg.CONFIGURATION or args.repeats != 1
+            or args.max_cells != CHUNK_SIZE or args.auto_continue
+            or args.exclude_v7_completed or args.exclude_prior_105_completed
+            or args.v10_continuation_approved or args.v10_third_eight_approved
+            or args.v10_fourth_eight_approved or args.v10_reviewed_batch
+            or args.v10_standing_batch or args.v10_recovery_seven or args.v10_batch_chunk != 0
+            or tuple(m.selected(args.agents, m.AGENTS, "agents")) != m.AGENTS
+            or tuple(m.selected(args.models, m.MODELS, "models")) != m.MODELS
+            or tuple(m.selected(args.tasks, m.TASKS, "tasks")) != m.TASKS):
+        parser.error("HOLD: v11 requires explicit full ordered grid, 16-cell bound and no legacy/recursive flags")
+    if not args.dry_run and (not args.publish
+            or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+            or os.environ.get("V11_REVIEWED_AUTHORISED") != "true"):
+        parser.error("HOLD: v11 requires explicit first-attempt main workflow authority")
+    state = plan(m)
+    print(f"Verified v11 prefix {state['cursor']}/{reg.PENDING}; "
+          f"next bounded cells {len(state['selected'])}; queue {reg.QUEUE_SHA256}", flush=True)
+    if args.dry_run:
+        for ident, config in state["selected"]:
+            print(ident, config["agent"], config["model"], config["task"],
+                  config["repetition"], flush=True)
+        return
+    repository = m.repo()
+    if repository != REPOSITORY or m.revision(repository) != reg.RUNNER:
+        hold("repository or immutable runner mismatch")
+    started = time.monotonic()
+    for ident, config in state["selected"]:
+        if time.monotonic() - started >= START_LIMIT_SECONDS:
+            print("Bounded time limit reached; next invocation reconciles this same chunk", flush=True)
+            break
+        path = m.ROOT / "results/attempts" / (ident + ".json")
+        if path.exists() or path.is_symlink():
+            hold("new cell receipt appeared before dispatch")
+        record = {"attempt_id": ident, **config, "status": "planned"}
+        m.evaluate(repository, ident, record, reg.RUNNER, path, True)
+        # The existing evaluator publishes the original receipt and grade.
+        # A provider HOLD must never erase or reinterpret its grade.
+        if m.provider_hold_reason(record):
+            hold("provider failure; original receipt preserved")
+        terminal = v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+        if terminal["run_id"] in state["used_runs"]:
+            hold("reused candidate run ID")
+        state["used_runs"].add(terminal["run_id"])
+        print("Verified v11 scientific terminal", ident, terminal["status"], flush=True)
+    final = plan(m)
+    print(f"Verified durable v11 prefix {final['cursor']}/{reg.PENDING}; "
+          "no recursive dispatch", flush=True)
