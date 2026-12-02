@@ -116,6 +116,9 @@ MAX_TRANSIENT_RETRIES = 2
 MAX_RETRY_WAIT_SECONDS = 8
 # The immutable v4 runner is unchanged; this is for the next runner revision.
 ULTRA_PACED = PHASE == "score" and PROFILE == "ultra"
+# v11: apply the conservative pacing policy to every scored NVIDIA route.
+# Keep Ultra/Lightning socket inactivity policies independent of pacing.
+SCORED_NVIDIA_PACED = PHASE == "score"
 ULTRA_REQUEST_SPACING_SECONDS = 5.0
 ULTRA_429_RETRY_SECONDS = (30.0, 60.0)
 ULTRA_MAX_RETRY_WAIT_SECONDS = 120
@@ -135,14 +138,15 @@ def upstream_socket_timeout(ultra_paced, lightning_scored=False):
     return UPSTREAM_SOCKET_TIMEOUT_SECONDS
 
 
-def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False):
+def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False,
+                          *, scored_paced=False):
     """Bounded server-directed backoff; None means do not retry."""
     if status not in TRANSIENT_STATUSES or attempt_index >= MAX_TRANSIENT_RETRIES:
         return None
-    ultra_429 = ultra_paced and status == 429
-    minimum = (ULTRA_429_RETRY_SECONDS[attempt_index] if ultra_429
+    conservative = scored_paced or (ultra_paced and status == 429)
+    minimum = (ULTRA_429_RETRY_SECONDS[attempt_index] if conservative
                else float(2 ** attempt_index))
-    ceiling = ULTRA_MAX_RETRY_WAIT_SECONDS if ultra_429 else MAX_RETRY_WAIT_SECONDS
+    ceiling = ULTRA_MAX_RETRY_WAIT_SECONDS if conservative else MAX_RETRY_WAIT_SECONDS
     if retry_after is None:
         return minimum
     if retry_after.isdecimal():
@@ -156,19 +160,21 @@ def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False)
         except (TypeError, ValueError, OverflowError):
             return None
     # Never shorten a provider-directed delay beyond the bounded ceiling.
-    return ((max(minimum, float(seconds)) if ultra_429 else float(seconds))
+    return ((max(minimum, float(seconds)) if conservative else float(seconds))
             if seconds <= ceiling else None)
 
 
-def run_with_budget(args, env, budget_event, timeout):
-    """Stop an agent process group after its first attempted over-budget call."""
+def run_with_budget(args, env, budget_event, timeout, *, provider_hold_event=None):
+    """Stop the agent on provider HOLD, request ceiling or wall-clock ceiling."""
     with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           start_new_session=True) as process:
         started = time.monotonic()
         while True:
             remaining = timeout - (time.monotonic() - started)
-            reason = ("request_budget_exhausted" if budget_event.is_set()
+            reason = ("provider_transient_exhausted"
+                      if provider_hold_event is not None and provider_hold_event.is_set()
+                      else "request_budget_exhausted" if budget_event.is_set()
                       else "agent_timeout" if remaining <= 0 else None)
             if reason is None:
                 try:
@@ -189,7 +195,9 @@ def run_with_budget(args, env, budget_event, timeout):
                 except ProcessLookupError:
                     pass
                 output, _ = process.communicate()
-            return (125 if reason == "request_budget_exhausted" else 124), output, reason
+            return ({"provider_transient_exhausted": 126,
+                     "request_budget_exhausted": 125, "agent_timeout": 124}[reason],
+                    output, reason)
 
 
 class ProviderRelay(socketserver.UnixStreamServer):
@@ -210,9 +218,12 @@ class ProviderRelay(socketserver.UnixStreamServer):
         self.telemetry_events = []
         self.logical_requests = 0
         self.ultra_paced = ULTRA_PACED and provider == "NVIDIA"
+        self.scored_paced = SCORED_NVIDIA_PACED and provider == "NVIDIA"
+        self.provider_hold = threading.Event()
+        self.stop_requested = threading.Event()
         self.lightning_scored_timeout = (
             PHASE == "score" and PROFILE == "lightning" and provider == "NVIDIA")
-        self.request_spacing = ULTRA_REQUEST_SPACING_SECONDS if self.ultra_paced else 0.0
+        self.request_spacing = ULTRA_REQUEST_SPACING_SECONDS if self.scored_paced else 0.0
         self.next_upstream_at = 0.0
         self.run_id = os.environ.get("GITHUB_RUN_ID", "")
         self.source_revision = os.environ.get("GITHUB_SHA", "")
@@ -245,6 +256,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
         if self.path != "/v1/chat/completions":
             self.send_error(404)
             return
+        if self.server.scored_paced and (self.server.provider_hold.is_set()
+                                         or self.server.stop_requested.is_set()):
+            self.send_error(503)
+            return
         if len(self.server.statuses) >= self.server.request_limit:
             self.server.local_budget_rejections += 1
             self.server.budget_exhausted.set()
@@ -265,6 +280,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
         self.server.logical_requests += 1
         logical = self.server.logical_requests
         for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+            if self.server.scored_paced and (self.server.provider_hold.is_set()
+                                             or self.server.stop_requested.is_set()):
+                self.close_connection = True
+                return
             if len(self.server.statuses) >= self.server.request_limit:
                 self.server.local_budget_rejections += 1
                 self.server.budget_exhausted.set()
@@ -273,7 +292,12 @@ class ProviderRequest(BaseHTTPRequestHandler):
             if self.server.request_spacing:
                 remaining = self.server.next_upstream_at - time.monotonic()
                 if remaining > 0:
-                    time.sleep(remaining)
+                    if self.server.scored_paced:
+                        if self.server.stop_requested.wait(remaining):
+                            self.close_connection = True
+                            return
+                    else:
+                        time.sleep(remaining)
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(
                 self.server.host, timeout=upstream_socket_timeout(
@@ -281,6 +305,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()
+            terminal_transient = False
             event = {
                 "schema_version": SCHEMA, "run_id": self.server.run_id,
                 "source_revision": self.server.source_revision,
@@ -303,7 +328,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.server.statuses[sequence - 1] = response.status
                 retry_after = response.getheader("Retry-After")
                 delay = transient_retry_delay(
-                    response.status, retry_after, attempt, self.server.ultra_paced)
+                    response.status, retry_after, attempt, self.server.ultra_paced,
+                    scored_paced=self.server.scored_paced)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
                     response.read(2 * 1024 * 1024)
                     self.server.transient_retries += 1
@@ -311,8 +337,18 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     event["error"] = "http"
                     event["backoff_ms"] = int(delay * 1000)
                     event["latency_ms"] = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
-                    time.sleep(delay)
+                    if self.server.scored_paced:
+                        if self.server.stop_requested.wait(delay):
+                            self.close_connection = True
+                            return
+                    else:
+                        time.sleep(delay)
                     continue
+                # No further upstream requests after an unrecovered transient.
+                # Latch after recording/forwarding the terminal response so the
+                # agent termination cannot truncate the provider ledger.
+                terminal_transient = (self.server.scored_paced and
+                                      response.status in TRANSIENT_STATUSES)
                 content_type = response.getheader("Content-Type", "")
                 self.send_response(response.status)
                 self.send_header("Content-Type", content_type)
@@ -365,6 +401,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     raise RuntimeError("nonsequential_telemetry")
                 self.server.telemetry_events.append(event)
                 connection.close()
+                if terminal_transient:
+                    self.server.provider_hold.set()
 
 def configure(agent, model, settings, prompt, task):
     env = {"PATH": "/cli/bin:/usr/bin:/bin", "HOME": "/tmp/home",
@@ -531,6 +569,8 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
     if agent in {"claude", "codex"}:
         shutil.copyfile(ROOT / "scripts/screen-protocol-bridge.py", settings / "start-bridge.py")
     env["PATH"] = "/settings:" + env["PATH"]
+    if SCORED_NVIDIA_PACED and provider == "NVIDIA":
+        env["BENCHMARK_SCORED_RELAY_PACED"] = "1"
     if task:
         env["PYTHONPATH"] = "/task/src"
     socket = root / "upstream"
@@ -543,21 +583,29 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
             exit_code, output, termination = run_with_budget(
-                args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90)
+                args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90,
+                provider_hold_event=relay.provider_hold)
             record["agent_exit"] = exit_code
             record["agent_duration_seconds"] = round(time.monotonic() - start, 2)
             record["_agent_finished_at"] = telemetry_stamp()
             if termination:
                 record["termination_reason"] = termination
         finally:
+            relay.stop_requested.set()
             relay.shutdown()
             thread.join()
+        # A client can exit before the polling loop sees the terminal 429.
+        # Reconcile the latched relay outcome after its ledger is complete.
+        if relay.provider_hold.is_set():
+            exit_code = 126
+            record["agent_exit"] = exit_code
+            record["termination_reason"] = "provider_transient_exhausted"
         record["provider_statuses"] = relay.statuses
         record["upstream_requests"] = len(relay.statuses)
         record["local_budget_rejections"] = relay.local_budget_rejections
         record["transient_retries"] = relay.transient_retries
         record["retry_wait_seconds"] = relay.retry_wait_seconds
-        record["relay_pacing_policy"] = "ultra_paced_v1" if relay.ultra_paced else "legacy"
+        record["relay_pacing_policy"] = "scored_nvidia_paced_v2" if relay.scored_paced else "legacy"
         record["transport_failure_types"] = relay.transport_error_types[:16]
         record["reported_models"] = sorted(relay.models)
         record["usage_by_request"] = relay.usage or None
