@@ -126,6 +126,10 @@ def verify_timeout(m, ident, config, record):
 def disposition(m, ident, config, index, quarantines, chunk_size):
     """Advance a dispatch cursor only; quarantine does not resolve the science."""
     record = read_receipt(m, ident)
+    if ident in v10.COLLECTION_FAILURES:
+        if index >= nochange.FIRST_FUTURE_INDEX:
+            nochange.verify_publication(m, ident, config, record)
+        return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"
     if ident == patch_rejection.KNOWN:
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
