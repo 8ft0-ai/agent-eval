@@ -1113,6 +1113,9 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     record["model_identity_qualification"] = qualification
     if qualification == "model_identity_unverified":
         record["status"] = "model_identity_unverified"
+    if REF == "standalone-public-v11":
+        from scripts.matrix110 import v11_nochange
+        v11_nochange.capture(record, receipt, candidate, grade_artifact)
     save(path, record, publish)
 
 
