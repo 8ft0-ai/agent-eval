@@ -1,0 +1,26 @@
+diff --git a/src/app/The project README suggests running b/src/app/The project README suggests running
+new file mode 100644
+index 0000000..9e46a79
+--- /dev/null
++++ b/src/app/The project README suggests running	
+@@ -0,0 +1 @@
++PYTHONPATH=src python3 -m unittest discover -s tests -v
+diff --git a/src/app/src/review.json b/src/app/src/review.json
+new file mode 100644
+index 0000000..b683aaa
+--- /dev/null
++++ b/src/app/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification",
++      "evidence": "In src/app/auth.py, user_from_token returns payload['sub'] immediately when payload.get('role') == 'observer', without calling verify_signature(). This allows observer tokens to be accepted without cryptographic signature validation, contradicting the PR description's requirement that 'The existing signature check should still apply to all token classes.'",
++      "recommendation": "Remove the early return for observer role, or reposition the verify_signature() call to execute before the observer check, ensuring all roles including observer undergo signature validation."
++    }
++  ],
++  "summary": "Observer role in src/app/auth.py bypasses signature verification, violating the PR's security requirement that all token classes must be signed."
++}
