@@ -13,6 +13,7 @@ from contextlib import redirect_stdout
 from scripts.matrix110 import standalone as m
 from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v11_continuation as c
+from scripts.matrix110 import v11_quarantine as q
 from scripts.matrix110 import v10_reviewed_batch as v10
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,6 +205,150 @@ class ContinuationTests(TestCase):
         self.receipt(ident).write_text(json.dumps(record))
         with self.assertRaises(RuntimeError):
             v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+
+    def copy_genuine_prefix(self):
+        # Fixed incident prefix; do not depend on subsequently executed cells.
+        for ident, _ in self.pending[:19]:
+            for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                                   ("telemetry", ".jsonl")):
+                path = Path("results") / folder / (ident + suffix)
+                if (ROOT / path).is_file():
+                    shutil.copyfile(ROOT / path, self.root / path)
+
+    def synthetic_timeout(self, index=19):
+        ident, config = self.pending[index]
+        record = json.loads((ROOT / "results/attempts" /
+                             (q.KNOWN_TIMEOUT + ".json")).read_text())
+        record.update(config, attempt_id=ident, run_id=999999999999,
+                      dispatch_baseline=999999999998)
+        model = v10.STANDING_MODELS[config["model"]]
+        record.update(requested_model=model, reported_models=[model])
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" /
+                   (q.KNOWN_TIMEOUT + ".jsonl")).read_text().splitlines()]
+        for event in events:
+            if event["event_type"] == "llm":
+                data = event["data"]
+                data.update(run_id=str(record["run_id"]), requested_model=model)
+                if data["status"] == 200:
+                    data["served_model"] = model
+        raw = m.telemetry_encode(events)
+        record.update(telemetry_sha256=sha256(raw).hexdigest(),
+                      candidate_telemetry_sha256=sha256(raw).hexdigest())
+        path = self.root / "results/telemetry" / (ident + ".jsonl")
+        path.write_bytes(raw)
+        self.receipt(ident).write_text(json.dumps(record))
+        return ident, config, record, path
+
+    def test_actual_quarantine_reconciles_without_scientific_resolution(self):
+        self.copy_genuine_prefix()
+        before = self.receipt(q.KNOWN_TIMEOUT).read_bytes()
+        state = c.plan(m)
+        self.assertEqual(state["cursor"], 19)
+        self.assertEqual(state["scientific_count"], 18)
+        self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"], self.pending[19:32])
+        self.assertEqual(self.receipt(q.KNOWN_TIMEOUT).read_bytes(), before)
+        self.assertNotIn("grade", json.loads(before))
+
+    def test_known_timeout_receipt_and_telemetry_are_pinned(self):
+        self.copy_genuine_prefix()
+        for folder, suffix in (("attempts", ".json"), ("telemetry", ".jsonl")):
+            path = self.root / "results" / folder / (q.KNOWN_TIMEOUT + suffix)
+            raw = path.read_bytes()
+            path.write_bytes(raw + b" ")
+            with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                c.plan(m)
+            path.write_bytes(raw)
+
+    def test_second_timeout_in_same_chunk_holds_on_restart(self):
+        self.copy_genuine_prefix()
+        ident, _, _, _ = self.synthetic_timeout()
+        before = self.receipt(ident).read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "second operational failure"):
+            c.plan(m)
+        self.assertEqual(self.receipt(ident).read_bytes(), before)
+        # Repeated invocations cannot reset the allowance.
+        with self.assertRaisesRegex(RuntimeError, "second operational failure"):
+            c.plan(m)
+
+    def test_second_timeout_during_execution_stops_before_next_dispatch(self):
+        self.copy_genuine_prefix()
+        ident = self.pending[19][0]
+        def evaluate(repository, attempt, record, runner, path, publish):
+            self.assertEqual(attempt, ident)
+            self.synthetic_timeout()
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "V11_REVIEWED_AUTHORISED": "true"}
+        with (mock.patch.object(m, "REF", reg.TAG),
+              mock.patch.object(m, "repo", return_value=c.REPOSITORY),
+              mock.patch.object(m, "revision", return_value=reg.RUNNER),
+              mock.patch.object(m, "evaluate", side_effect=evaluate) as run,
+              mock.patch.dict("os.environ", env, clear=True)):
+            with self.assertRaisesRegex(RuntimeError, "second operational failure"):
+                c.execute(m, self.args(dry_run=False, publish=True), argparse.ArgumentParser())
+            self.assertEqual(run.call_count, 1)
+        self.assertTrue(self.receipt(ident).exists())
+
+    def test_first_timeout_in_new_chunk_has_separate_allowance(self):
+        ident, config, _, _ = self.synthetic_timeout(index=32)
+        quarantines = {1: [q.KNOWN_TIMEOUT]}
+        _, kind = q.disposition(m, ident, config, 32, quarantines, 16)
+        self.assertEqual(kind, "operational_quarantine")
+        self.assertEqual(quarantines, {1: [q.KNOWN_TIMEOUT], 2: [ident]})
+
+    def test_timeout_rejects_ambiguous_or_scientifically_graded_receipts(self):
+        ident, config, record, telemetry = self.synthetic_timeout()
+        changes = [
+            {"status": "graded", "grade": {"score_percent": 100}},
+            {"grade_sha256": "0" * 64},
+            {"patch_sha256": "0" * 64},
+            {"reason": "test_integrity_failure"},
+            {"failure_categories": ["upstream_transport", "source_rejected"]},
+            {"provider_statuses": [200] * 7 + [429, None]},
+            {"provider_statuses": [200] * 9},
+            {"requests": 1, "provider_statuses": [None]},
+            {"reported_models": ["other"]},
+            {"model_identity_qualification": "model_identity_unverified"},
+            {"runner_revision": "0" * 40},
+            {"relay_pacing_policy": "legacy"},
+            {"workflow_conclusion": "success"},
+            {"clean_exit": True},
+            {"termination_reason": "agent_timeout"},
+            {"candidate_telemetry_sha256": "0" * 64},
+            {"non_source_change_count": 1},
+            {"score_percent": 0},
+            {"run_id": record["dispatch_baseline"]},
+        ]
+        for change in changes:
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                q.verify_timeout(m, ident, config, {**record, **change})
+        patch = self.root / "results/patches" / (ident + ".patch")
+        patch.write_bytes(b"unexpected")
+        with self.assertRaises(RuntimeError):
+            q.verify_timeout(m, ident, config, record)
+        patch.unlink()
+        telemetry.write_bytes(telemetry.read_bytes() + b" ")
+        with self.assertRaises(RuntimeError):
+            q.verify_timeout(m, ident, config, record)
+
+    def test_timeout_requires_final_timeout_and_clean_success_prefix(self):
+        ident, config, record, path = self.synthetic_timeout()
+        original = [json.loads(line) for line in path.read_text().splitlines()]
+        for logical, change in (
+            (9, {"error": "transport"}), (9, {"latency_ms": 10}),
+            (9, {"retry_ordinal": 1}), (8, {"error": "stream_incomplete"}),
+        ):
+            events = json.loads(json.dumps(original))
+            next(e["data"] for e in events if e["event_type"] == "llm"
+                 and e["data"]["logical_request"] == logical).update(change)
+            raw = m.telemetry_encode(events)
+            path.write_bytes(raw)
+            changed = {**record, "telemetry_sha256": sha256(raw).hexdigest(),
+                       "candidate_telemetry_sha256": sha256(raw).hexdigest()}
+            with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
+                q.verify_timeout(m, ident, config, changed)
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):
