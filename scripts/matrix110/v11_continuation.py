@@ -92,6 +92,7 @@ def plan(m):
     cursor = 0
     quarantines = {}
     no_changes = []
+    patch_rejections = []
     used_runs = set()
     seen = set()
     configurations = {m.V7_COMPLETED_CONFIGURATION, m.V9_REMAINING_CONFIGURATION,
@@ -119,6 +120,8 @@ def plan(m):
             _, kind = quarantine.disposition(m, ident, config, index, quarantines, CHUNK_SIZE)
             if kind == "scientific_no_change":
                 no_changes.append(ident)
+            if kind == "scientific_patch_rejection":
+                patch_rejections.append(ident)
             cursor += 1
         elif any(p.exists() or p.is_symlink() for p in (
                 m.ROOT / "results/patches" / (ident + ".patch"),
@@ -129,6 +132,7 @@ def plan(m):
     end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE, len(pending))
     return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs,
             "quarantines": quarantines, "no_changes": no_changes,
+            "patch_rejections": patch_rejections,
             "scientific_count": cursor - sum(len(ids) for ids in quarantines.values())}
 
 
@@ -155,7 +159,7 @@ def execute(m, args, parser):
     print(f"Verified v11 dispatch prefix {state['cursor']}/{reg.PENDING}; "
           f"scientific terminals {state['scientific_count']}; "
           f"operational quarantines {state['quarantines']}; no-change {state['no_changes']}; "
-          f"next bounded cells {len(state['selected'])}; queue {reg.QUEUE_SHA256}", flush=True)
+          f"patch rejections {state['patch_rejections']}; next bounded cells {len(state['selected'])}; queue {reg.QUEUE_SHA256}", flush=True)
     if args.dry_run:
         for ident, config in state["selected"]:
             print(ident, config["agent"], config["model"], config["task"],
@@ -186,4 +190,4 @@ def execute(m, args, parser):
     print(f"Verified durable v11 dispatch prefix {final['cursor']}/{reg.PENDING}; "
           f"scientific terminals {final['scientific_count']}; "
           f"operational quarantines {final['quarantines']}; no-change {final['no_changes']}; "
-          "no recursive dispatch", flush=True)
+          f"patch rejections {final['patch_rejections']}; no recursive dispatch", flush=True)

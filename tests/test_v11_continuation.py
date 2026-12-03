@@ -16,6 +16,7 @@ from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v11_continuation as c
 from scripts.matrix110 import v11_quarantine as q
 from scripts.matrix110 import v11_nochange as nc
+from scripts.matrix110 import v11_patch_rejection as pr
 from scripts.matrix110 import v10_reviewed_batch as v10
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -578,6 +579,145 @@ class ContinuationTests(TestCase):
             c.execute(m,self.args(dry_run=False,publish=True),argparse.ArgumentParser())
             self.assertEqual(run.call_count,1)
         self.assertEqual(c.plan(m)["no_changes"],[nc.KNOWN,ident])
+
+    def copy_patch_rejection_prefix(self):
+        self.copy_known_nochange()
+        for ident, config in self.pending[20:22]:
+            for folder, suffix in (("patches", ".patch"), ("telemetry", ".jsonl")):
+                path = Path("results") / folder / (ident + suffix)
+                shutil.copyfile(ROOT / path, self.root / path)
+            record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+            self.publish_test_receipt(ident, config, record)
+            # Genuine incident is byte-pinned, including canonical formatting.
+            path = self.receipt(ident)
+            actual = (ROOT / "results/attempts" / (ident + ".json")).read_bytes()
+            # Match publication serialization, not a later receipt rewrite.
+            path.write_bytes(actual)
+            self.history_git("add","--",str(path.relative_to(self.root)))
+            self.history_git("commit","--amend","--no-edit","-q")
+
+    def synthetic_patch_rejection(self, index=22, raw=None, reason=None):
+        ident, config = self.pending[index]
+        record = json.loads((ROOT / "results/attempts" / (pr.KNOWN + ".json")).read_bytes())
+        record.update(config, attempt_id=ident, run_id=999999999995,
+                      dispatch_baseline=999999999994)
+        model = v10.STANDING_MODELS[config["model"]]
+        record.update(requested_model=model, reported_models=[model])
+        if raw is None:
+            raw=(ROOT / "results/patches" / (pr.KNOWN + ".patch")).read_bytes()
+        record["patch_sha256"]=sha256(raw).hexdigest()
+        if reason is None:
+            reason=pr.prevalidation_reason(raw)
+        record["reason"]=reason
+        record["grade"].update(task=config["task"],reason=reason)
+        record["grade_sha256"]=sha256((json.dumps(record["grade"],indent=2,sort_keys=True)+"\n").encode()).hexdigest()
+        events=[json.loads(x) for x in (ROOT / "results/telemetry" / (pr.KNOWN+".jsonl")).read_bytes().splitlines()]
+        for event in events:
+            if event["event_type"]=="llm":
+                event["data"].update(run_id=str(record["run_id"]),requested_model=model,served_model=model)
+            elif event["event_type"]=="code_change":
+                event["data"]=m.patch_stats(raw)
+            elif event["event_type"]=="grader":
+                event["data"]["receipt_sha256"]=record["grade_sha256"]
+        ledger=m.telemetry_encode(events)
+        record["telemetry_sha256"]=sha256(ledger).hexdigest()
+        record["candidate_telemetry_sha256"]=sha256(m.telemetry_encode(
+            [e for e in events if e["event_type"] not in {"grader","code_change"}])).hexdigest()
+        record["telemetry_metrics"]=m.aggregate_telemetry(events)
+        (self.root/"results/patches"/(ident+".patch")).write_bytes(raw)
+        (self.root/"results/telemetry"/(ident+".jsonl")).write_bytes(ledger)
+        self.publish_test_receipt(ident,config,record)
+        return ident,config,record
+
+    def test_actual_patch_rejection_reconciles_without_score(self):
+        self.copy_patch_rejection_prefix()
+        before=self.receipt(pr.KNOWN).read_bytes()
+        state=c.plan(m)
+        self.assertEqual(state["cursor"],22)
+        self.assertEqual(state["scientific_count"],21)
+        self.assertEqual(state["patch_rejections"],[pr.KNOWN])
+        self.assertEqual(state["no_changes"],[nc.KNOWN])
+        self.assertEqual(state["quarantines"],{1:[q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"],self.pending[22:32])
+        self.assertEqual(self.receipt(pr.KNOWN).read_bytes(),before)
+        self.assertNotIn("score_percent",json.loads(before)["grade"])
+
+    def test_future_patch_rejection_reconciles_without_quarantine(self):
+        self.copy_patch_rejection_prefix()
+        ident,_,_=self.synthetic_patch_rejection()
+        state=c.plan(m)
+        self.assertEqual(state["cursor"],23)
+        self.assertEqual(state["scientific_count"],22)
+        self.assertEqual(state["patch_rejections"],[pr.KNOWN,ident])
+        self.assertEqual(state["quarantines"],{1:[q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"],self.pending[23:32])
+
+    def test_frozen_prevalidation_order_and_unsupported_reasons(self):
+        prefix=b"diff --git a/src/x.py b/src/x.py\n"
+        cases=[
+            (b"", "invalid_patch_size_or_encoding"),
+            (b"\xff","invalid_utf8"),
+            (b"not a patch","invalid_patch_header"),
+            (b"diff --git a/src/a b.py b/src/a b.py\n","invalid_patch_paths"),
+            (b"diff --git a/tests/x.py b/tests/x.py\n","non_source_patch"),
+            (prefix+b"new file mode 100755\n","unsafe_patch_operation"),
+            (prefix+b"--- a/src/x.py\n+++ b/src/y.py\n","mismatched_patch_file"),
+            (prefix+b"--- a/src/x.py\n+++ b/src/x.py\n",None),
+        ]
+        for raw,expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(pr.prevalidation_reason(raw),expected)
+        self.assertNotIn("invalid_patch_header",pr.REASONS)
+        self.assertNotIn("patch_does_not_apply",pr.REASONS)
+        self.assertNotIn("test_integrity_failure",pr.REASONS)
+        self.assertNotIn("grader_execution_error",pr.REASONS)
+
+    def test_future_patch_rejection_reason_mismatch_holds(self):
+        self.copy_patch_rejection_prefix()
+        self.synthetic_patch_rejection(reason="unsafe_patch_operation")
+        with self.assertRaisesRegex(RuntimeError,"frozen rejection mismatch"):
+            c.plan(m)
+
+    def test_future_patch_rejection_ambiguous_grade_holds(self):
+        self.copy_patch_rejection_prefix()
+        self.synthetic_patch_rejection(reason="grader_execution_error")
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+
+    def test_patch_rejection_pinned_receipt_and_evidence(self):
+        self.copy_patch_rejection_prefix()
+        for folder,suffix in (("attempts",".json"),("patches",".patch"),("telemetry",".jsonl")):
+            path=self.root/"results"/folder/(pr.KNOWN+suffix)
+            raw=path.read_bytes()
+            path.write_bytes(raw+b" ")
+            with self.assertRaises(RuntimeError):
+                c.plan(m)
+            path.write_bytes(raw)
+        self.assertEqual(c.plan(m)["cursor"],22)
+
+    def test_patch_rejection_future_receipt_rewrite_holds(self):
+        self.copy_patch_rejection_prefix()
+        ident,_,record=self.synthetic_patch_rejection()
+        path=self.receipt(ident)
+        record["grade"]["score_percent"]=100
+        path.write_text(json.dumps(record))
+        self.history_git("add","--",str(path.relative_to(self.root)))
+        self.history_git("commit","-qm","substituted grade")
+        with self.assertRaisesRegex(RuntimeError,"terminal publication history changed"):
+            c.plan(m)
+
+    def test_patch_rejection_noncanonical_grade_digest_holds(self):
+        self.copy_patch_rejection_prefix()
+        ident,config,record=self.synthetic_patch_rejection()
+        # An internally changed first publication cannot masquerade as the
+        # original grade artifact just by retaining its old digest.
+        record["grade"]["grader_elapsed_ms"]+=1
+        path=self.receipt(ident)
+        path.write_text(json.dumps(record))
+        self.history_git("add","--",str(path.relative_to(self.root)))
+        self.history_git("commit","--amend","--no-edit","-q")
+        with self.assertRaisesRegex(RuntimeError,"original grade digest mismatch"):
+            pr.verify(m,ident,config,record)
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):

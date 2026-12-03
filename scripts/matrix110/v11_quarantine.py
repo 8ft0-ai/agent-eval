@@ -6,6 +6,7 @@ import re
 from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v10_reviewed_batch as v10
 from scripts.matrix110 import v11_nochange as nochange
+from scripts.matrix110 import v11_patch_rejection as patch_rejection
 
 # Issue #5 comment 7366784026: independently retrieved original timeout receipt.
 KNOWN_TIMEOUT = "94b6be5fd4453ee62148687d"
@@ -125,6 +126,8 @@ def verify_timeout(m, ident, config, record):
 def disposition(m, ident, config, index, quarantines, chunk_size):
     """Advance a dispatch cursor only; quarantine does not resolve the science."""
     record = read_receipt(m, ident)
+    if ident == patch_rejection.KNOWN:
+        return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
         return nochange.verify(m, ident, config, record), "scientific_no_change"
     if index >= nochange.FIRST_FUTURE_INDEX:
@@ -137,4 +140,6 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
             reject(ident, "second operational failure in frozen chunk")
         bucket.append(ident)
         return record, "operational_quarantine"
+    if index >= nochange.FIRST_FUTURE_INDEX and record.get("reason") in patch_rejection.REASONS:
+        return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"
