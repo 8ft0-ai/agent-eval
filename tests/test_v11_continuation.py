@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace
 from unittest import TestCase, mock
@@ -51,6 +52,26 @@ class ContinuationTests(TestCase):
 
     def receipt(self, ident):
         return self.root / "results/attempts" / (ident + ".json")
+
+    def history_git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Offline test", "-c",
+             "user.email=offline@example.invalid", *args], cwd=self.root,
+            stderr=subprocess.STDOUT)
+
+    def publish_test_receipt(self, ident, config, record):
+        # Real disposable Git history, matching the three controller saves.
+        if not (self.root / ".git").exists():
+            self.history_git("init", "-q")
+            self.history_git("commit", "-qm", "baseline", "--allow-empty")
+        path = self.receipt(ident)
+        intent = {**config, "attempt_id": ident, "status": "dispatch_intent",
+                  "dispatch_baseline": record["dispatch_baseline"]}
+        running = {**intent, "status": "running", "run_id": record["run_id"]}
+        for snapshot in (intent, running, record):
+            path.write_text(json.dumps(snapshot))
+            self.history_git("add", "--", str(path.relative_to(self.root)))
+            self.history_git("commit", "-qm", "results: record " + ident)
 
     def synthetic_grade(self):
         ident, config = self.pending[0]
@@ -238,7 +259,10 @@ class ContinuationTests(TestCase):
                       candidate_telemetry_sha256=sha256(raw).hexdigest())
         path = self.root / "results/telemetry" / (ident + ".jsonl")
         path.write_bytes(raw)
-        self.receipt(ident).write_text(json.dumps(record))
+        if index >= nc.FIRST_FUTURE_INDEX:
+            self.publish_test_receipt(ident, config, record)
+        else:
+            self.receipt(ident).write_text(json.dumps(record))
         return ident, config, record, path
 
     def test_actual_quarantine_reconciles_without_scientific_resolution(self):
@@ -386,7 +410,7 @@ class ContinuationTests(TestCase):
         if capture:
             nc.capture(record, original, candidate, None)
         (self.root / "results/telemetry" / (ident + ".jsonl")).write_bytes(raw)
-        self.receipt(ident).write_text(json.dumps(record))
+        self.publish_test_receipt(ident, config, record)
         return ident, config, record, original, candidate
 
     def test_nochange_actual_prefix_preserves_original_dispositions(self):
@@ -443,6 +467,8 @@ class ContinuationTests(TestCase):
             {"run_attempt":"2"},{"run_id":"1"},{"source_revision":"wrong"},
             {"provider":"other"},{"task":"other"},{"reported_models":["other"]},
             {"telemetry_sha256":"0"*64},{"transient_retries":1},
+            {"provider_statuses":[200.0]*4},{"telemetry_event_count":8.0},
+            {"upstream_requests":4.0},
         ):
             changed = {**original,**change}
             copy = dict(record)
@@ -460,12 +486,16 @@ class ContinuationTests(TestCase):
         for change in ({"candidate":True},{"candidate":0},
                        {"run_id":"1"},{"task":"other"},{"schema":"wrong"},
                        {"check_exit_codes":{"unit":0,"visible":0}},
+                       {"check_exit_codes":{"unit":0,"visible":1}},
+                       {"original_receipt_sha256":"0"*64},
                        {"telemetry_sha256":"0"*64}):
             with self.assertRaises(RuntimeError):
                 nc.verify(m,ident,config,{**record,nc.FIELD:{**att,**change}})
         for change in ({"status":"graded"},{"grade":{"score_percent":100}},
                        {"failure_categories":["upstream_transport"]},
                        {"provider_statuses":[200,200,200,None]},
+                       {"provider_statuses":[200.0]*4},
+                       {"telemetry_event_count":8.0},
                        {"clean_exit":False},{"requested_model":"other"}):
             with self.assertRaises(RuntimeError):
                 nc.verify(m,ident,config,{**record,**change})
@@ -477,6 +507,56 @@ class ContinuationTests(TestCase):
         telemetry=self.root/"results/telemetry"/(ident+".jsonl")
         telemetry.write_bytes(telemetry.read_bytes()+b" ")
         with self.assertRaises(RuntimeError):
+            nc.verify(m,ident,config,record)
+
+    def test_capture_rejects_malformed_published_numeric_fields(self):
+        _, _, record, original, candidate = self.synthetic_nochange(capture=False)
+        for change in ({"provider_statuses":[200.0]*4},
+                       {"telemetry_event_count":8.0},{"requests":4.0}):
+            copy = {**record,**change}
+            nc.capture(copy,original,candidate,None)
+            self.assertNotIn(nc.FIELD,copy)
+
+    def test_terminal_publication_rejects_later_committed_substitution(self):
+        self.copy_known_nochange()
+        ident, config, record, _, _ = self.synthetic_nochange()
+        self.assertEqual(c.plan(m)["cursor"],21)
+        path = self.receipt(ident)
+        head = self.history_git("rev-parse","HEAD").decode().strip()
+        for change in ({"original_receipt_sha256":"0"*64},
+                       {"check_exit_codes":{"unit":0,"visible":1}}):
+            changed = {**record,nc.FIELD:{**record[nc.FIELD],**change}}
+            path.write_text(json.dumps(changed))
+            self.history_git("add","--",str(path.relative_to(self.root)))
+            self.history_git("commit","-qm","substitution after publication")
+            with self.assertRaisesRegex(RuntimeError,"terminal publication history changed"):
+                c.plan(m)
+            self.history_git("reset","--hard",head)
+        changed = dict(record)
+        changed.pop(nc.FIELD)
+        changed.update(status="graded",grade={"score_percent":100})
+        path.write_text(json.dumps(changed))
+        self.history_git("add","--",str(path.relative_to(self.root)))
+        self.history_git("commit","-qm","classification substitution")
+        with self.assertRaisesRegex(RuntimeError,"terminal publication history changed"):
+            c.plan(m)
+        # A later restoration of the original bytes is not a valid history.
+        path.write_text(json.dumps(record))
+        self.history_git("add","--",str(path.relative_to(self.root)))
+        self.history_git("commit","-qm","restore original bytes")
+        with self.assertRaisesRegex(RuntimeError,"terminal publication history changed"):
+            c.plan(m)
+
+    def test_terminal_publication_rejects_uncommitted_and_missing_history(self):
+        ident, config, record, _, _ = self.synthetic_nochange()
+        path = self.receipt(ident)
+        raw = path.read_bytes()
+        path.write_bytes(raw+b" ")
+        with self.assertRaisesRegex(RuntimeError,"terminal publication receipt changed"):
+            nc.verify(m,ident,config,record)
+        path.write_bytes(raw)
+        self.history_git("reset","--soft","HEAD~1")
+        with self.assertRaisesRegex(RuntimeError,"terminal publication history changed"):
             nc.verify(m,ident,config,record)
 
     def test_future_capture_survives_controller_execution(self):

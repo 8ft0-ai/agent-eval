@@ -127,6 +127,8 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
     record = read_receipt(m, ident)
     if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
         return nochange.verify(m, ident, config, record), "scientific_no_change"
+    if index >= nochange.FIRST_FUTURE_INDEX:
+        nochange.verify_publication(m, ident, config, record)
     if ident == KNOWN_TIMEOUT or m.provider_hold_reason(record) == "upstream_transport_failure":
         record = verify_timeout(m, ident, config, record)
         chunk = index // chunk_size
