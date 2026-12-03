@@ -5,6 +5,7 @@ import re
 
 from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v10_reviewed_batch as v10
+from scripts.matrix110 import v11_nochange as nochange
 
 # Issue #5 comment 7366784026: independently retrieved original timeout receipt.
 KNOWN_TIMEOUT = "94b6be5fd4453ee62148687d"
@@ -124,6 +125,8 @@ def verify_timeout(m, ident, config, record):
 def disposition(m, ident, config, index, quarantines, chunk_size):
     """Advance a dispatch cursor only; quarantine does not resolve the science."""
     record = read_receipt(m, ident)
+    if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
+        return nochange.verify(m, ident, config, record), "scientific_no_change"
     if ident == KNOWN_TIMEOUT or m.provider_hold_reason(record) == "upstream_transport_failure":
         record = verify_timeout(m, ident, config, record)
         chunk = index // chunk_size

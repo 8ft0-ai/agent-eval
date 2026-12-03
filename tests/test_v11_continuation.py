@@ -14,6 +14,7 @@ from scripts.matrix110 import standalone as m
 from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v11_continuation as c
 from scripts.matrix110 import v11_quarantine as q
+from scripts.matrix110 import v11_nochange as nc
 from scripts.matrix110 import v10_reviewed_batch as v10
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -262,8 +263,8 @@ class ContinuationTests(TestCase):
             path.write_bytes(raw)
 
     def test_second_timeout_in_same_chunk_holds_on_restart(self):
-        self.copy_genuine_prefix()
-        ident, _, _, _ = self.synthetic_timeout()
+        self.copy_known_nochange()
+        ident, _, _, _ = self.synthetic_timeout(index=20)
         before = self.receipt(ident).read_bytes()
         with self.assertRaisesRegex(RuntimeError, "second operational failure"):
             c.plan(m)
@@ -273,11 +274,11 @@ class ContinuationTests(TestCase):
             c.plan(m)
 
     def test_second_timeout_during_execution_stops_before_next_dispatch(self):
-        self.copy_genuine_prefix()
-        ident = self.pending[19][0]
+        self.copy_known_nochange()
+        ident = self.pending[20][0]
         def evaluate(repository, attempt, record, runner, path, publish):
             self.assertEqual(attempt, ident)
-            self.synthetic_timeout()
+            self.synthetic_timeout(index=20)
         env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
                "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
                "V11_REVIEWED_AUTHORISED": "true"}
@@ -349,6 +350,154 @@ class ContinuationTests(TestCase):
                        "candidate_telemetry_sha256": sha256(raw).hexdigest()}
             with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
                 q.verify_timeout(m, ident, config, changed)
+
+    def copy_known_nochange(self):
+        self.copy_genuine_prefix()
+        ident = nc.KNOWN
+        for folder, suffix in (("attempts", ".json"), ("telemetry", ".jsonl")):
+            path = Path("results") / folder / (ident + suffix)
+            shutil.copyfile(ROOT / path, self.root / path)
+        path = self.root / nc.INCIDENT
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / nc.INCIDENT, path)
+
+    def synthetic_nochange(self, index=20, capture=True):
+        ident, config = self.pending[index]
+        original = json.loads((ROOT / nc.INCIDENT).read_bytes())
+        record = json.loads((ROOT / "results/attempts" / (nc.KNOWN + ".json")).read_bytes())
+        record.update(config, attempt_id=ident, run_id=999999999997,
+                      dispatch_baseline=999999999996)
+        model = v10.STANDING_MODELS[config["model"]]
+        record.update(requested_model=model, reported_models=[model])
+        original.update(run_id=str(record["run_id"]), agent=config["agent"],
+                        model_profile=config["model"], task=config["task"],
+                        requested_model=model, reported_models=[model])
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (nc.KNOWN + ".jsonl")).read_text().splitlines()]
+        for event in events:
+            if event["event_type"] == "llm":
+                event["data"].update(run_id=str(record["run_id"]),
+                                     requested_model=model, served_model=model)
+        raw = m.telemetry_encode(events)
+        sha = sha256(raw).hexdigest()
+        original["telemetry_sha256"] = sha
+        record.update(telemetry_sha256=sha, candidate_telemetry_sha256=sha)
+        candidate = {"run.json": json.dumps(original).encode(), "telemetry.jsonl": raw}
+        if capture:
+            nc.capture(record, original, candidate, None)
+        (self.root / "results/telemetry" / (ident + ".jsonl")).write_bytes(raw)
+        self.receipt(ident).write_text(json.dumps(record))
+        return ident, config, record, original, candidate
+
+    def test_nochange_actual_prefix_preserves_original_dispositions(self):
+        self.copy_known_nochange()
+        before = self.receipt(nc.KNOWN).read_bytes()
+        state = c.plan(m)
+        self.assertEqual(state["cursor"],20)
+        self.assertEqual(state["scientific_count"],19)
+        self.assertEqual(state["no_changes"],[nc.KNOWN])
+        self.assertEqual(state["quarantines"],{1:[q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"],self.pending[20:32])
+        self.assertEqual(self.receipt(nc.KNOWN).read_bytes(),before)
+        self.assertNotIn("grade",json.loads(before))
+
+    def test_known_nochange_pinned_artifact_and_receipt(self):
+        self.copy_known_nochange()
+        for path in (self.root / nc.INCIDENT,self.receipt(nc.KNOWN)):
+            raw = path.read_bytes()
+            path.write_bytes(raw+b" ")
+            with self.assertRaisesRegex(RuntimeError,"pinned incident changed"):
+                c.plan(m)
+            path.write_bytes(raw)
+
+    def test_future_capture_and_restart(self):
+        self.copy_known_nochange()
+        ident, config, record, _, _ = self.synthetic_nochange()
+        self.assertIn(nc.FIELD,record)
+        state = c.plan(m)
+        self.assertEqual(state["cursor"],21)
+        self.assertEqual(state["scientific_count"],20)
+        self.assertEqual(state["no_changes"],[nc.KNOWN,ident])
+        self.assertEqual(state["quarantines"],{1:[q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"],self.pending[21:32])
+
+    def test_future_missing_attestation_remains_hold(self):
+        self.copy_known_nochange()
+        ident, _, record, _, _ = self.synthetic_nochange(capture=False)
+        self.assertNotIn(nc.FIELD,record)
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+
+    def test_capture_rejects_ambiguous_originals(self):
+        ident, config, record, original, candidate = self.synthetic_nochange(capture=False)
+        for change in (
+            {"candidate":True},{"candidate":0},{"candidate":None},
+            {"patch_withheld":"output_validation"},{"harness_error":"OSError"},
+            {"telemetry_error":"ValueError"},{"agent_error":"unknown_option"},
+            {"check_exit_codes":{"unit":0,"visible":0}},
+            {"check_exit_codes":{"unit":125,"visible":1}},
+            {"check_exit_codes":{"unit":True,"visible":1}},
+            {"check_exit_codes":{"unit":1}},
+            {"transport_failure_types":["TimeoutError"]},{"failure_categories":["upstream_transport"]},
+            {"agent_exit":1},{"clean_exit":False},{"passed":True},
+            {"run_attempt":"2"},{"run_id":"1"},{"source_revision":"wrong"},
+            {"provider":"other"},{"task":"other"},{"reported_models":["other"]},
+            {"telemetry_sha256":"0"*64},{"transient_retries":1},
+        ):
+            changed = {**original,**change}
+            copy = dict(record)
+            nc.capture(copy,changed,{**candidate,"run.json":json.dumps(changed).encode()},None)
+            self.assertNotIn(nc.FIELD,copy,change)
+        for files, grade in (({**candidate,"result.patch":b"x"},None),
+                             (candidate,{"grade.json":b"{}"})):
+            copy=dict(record)
+            nc.capture(copy,original,files,grade)
+            self.assertNotIn(nc.FIELD,copy)
+
+    def test_future_verifier_rejects_substitution(self):
+        ident, config, record, _, _ = self.synthetic_nochange()
+        att = record[nc.FIELD]
+        for change in ({"candidate":True},{"candidate":0},
+                       {"run_id":"1"},{"task":"other"},{"schema":"wrong"},
+                       {"check_exit_codes":{"unit":0,"visible":0}},
+                       {"telemetry_sha256":"0"*64}):
+            with self.assertRaises(RuntimeError):
+                nc.verify(m,ident,config,{**record,nc.FIELD:{**att,**change}})
+        for change in ({"status":"graded"},{"grade":{"score_percent":100}},
+                       {"failure_categories":["upstream_transport"]},
+                       {"provider_statuses":[200,200,200,None]},
+                       {"clean_exit":False},{"requested_model":"other"}):
+            with self.assertRaises(RuntimeError):
+                nc.verify(m,ident,config,{**record,**change})
+        patch=self.root/"results/patches"/(ident+".patch")
+        patch.write_bytes(b"unexpected")
+        with self.assertRaises(RuntimeError):
+            nc.verify(m,ident,config,record)
+        patch.unlink()
+        telemetry=self.root/"results/telemetry"/(ident+".jsonl")
+        telemetry.write_bytes(telemetry.read_bytes()+b" ")
+        with self.assertRaises(RuntimeError):
+            nc.verify(m,ident,config,record)
+
+    def test_future_capture_survives_controller_execution(self):
+        self.copy_known_nochange()
+        ident = self.pending[20][0]
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "V11_REVIEWED_AUTHORISED": "true"}
+        def evaluate(repository, attempt, record, runner, path, publish):
+            self.assertEqual(attempt,ident)
+            self.synthetic_nochange()
+        # Stop on the time bound after exactly one new attempt, then reconcile.
+        with (mock.patch.object(m,"REF",reg.TAG),
+              mock.patch.object(m,"repo",return_value=c.REPOSITORY),
+              mock.patch.object(m,"revision",return_value=reg.RUNNER),
+              mock.patch.object(m,"evaluate",side_effect=evaluate) as run,
+              mock.patch.object(c.time,"monotonic",side_effect=[0,0,c.START_LIMIT_SECONDS]),
+              mock.patch.dict("os.environ",env,clear=True)):
+            c.execute(m,self.args(dry_run=False,publish=True),argparse.ArgumentParser())
+            self.assertEqual(run.call_count,1)
+        self.assertEqual(c.plan(m)["no_changes"],[nc.KNOWN,ident])
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):
