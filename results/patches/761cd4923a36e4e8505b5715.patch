@@ -1,0 +1,81 @@
+diff --git "a/src/ledger/\"\"\"Ledger activity package.\"\"\"" "b/src/ledger/\"\"\"Ledger activity package.\"\"\""
+new file mode 100644
+index 0000000..e69de29
+diff --git "a/src/ledger/\"\"\"Synthetic ledger package with two consumer entry points.\"\"\"" "b/src/ledger/\"\"\"Synthetic ledger package with two consumer entry points.\"\"\""
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ledger/__init__.py b/src/ledger/__init__.py
+index b097a0b..e69de29 100644
+--- a/src/ledger/__init__.py
++++ b/src/ledger/__init__.py
+@@ -1 +0,0 @@
+-"""Synthetic ledger package with two consumer entry points."""
+diff --git a/src/ledger/api.py b/src/ledger/api.py
+index df98ae8..e69de29 100644
+--- a/src/ledger/api.py
++++ b/src/ledger/api.py
+@@ -1,17 +0,0 @@
+-"""Public in-process activity API. Keep its signature and return schema."""
+-
+-
+-def list_activity(events, account_id):
+-    """Select activity records in stable chronological order."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
+-    return selected
+diff --git a/src/ledger/csv_export.py b/src/ledger/csv_export.py
+index 7664a1b..e69de29 100644
+--- a/src/ledger/csv_export.py
++++ b/src/ledger/csv_export.py
+@@ -1,27 +0,0 @@
+-"""Public CSV export API. Keep CSV formatting and output contracts here."""
+-import csv
+-from io import StringIO
+-
+-
+-def export_activity_csv(events, account_id):
+-    """Export matching activity using the stable public CSV schema."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
+-    output = StringIO()
+-    writer = csv.writer(output, lineterminator="\n")
+-    writer.writerow(("reference", "occurred_at", "amount_cents", "memo"))
+-    for record in selected:
+-        writer.writerow((
+-            record["reference"], record["occurred_at"],
+-            record["amount_cents"], record["memo"],
+-        ))
+-    return output.getvalue()
+diff --git a/src/ledger/ledger/activity.py b/src/ledger/ledger/activity.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ledger/list_activity = select_entries b/src/ledger/list_activity = select_entries
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ledger/return output.getvalue() b/src/ledger/return output.getvalue()
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ledger/return select_entries(events, account_id) b/src/ledger/return select_entries(events, account_id)
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ledger/return selected b/src/ledger/return selected
+new file mode 100644
+index 0000000..e69de29
