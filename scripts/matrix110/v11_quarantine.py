@@ -140,6 +140,4 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
             reject(ident, "second operational failure in frozen chunk")
         bucket.append(ident)
         return record, "operational_quarantine"
-    if index >= nochange.FIRST_FUTURE_INDEX and record.get("reason") in patch_rejection.REASONS:
-        return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"

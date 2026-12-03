@@ -1,8 +1,9 @@
-"""Scientific dispositions for reproducible frozen grader prevalidation rejections.
+"""Evidence-bound disposition for the independently adjudicated Aider incident.
 
 Pure byte inspection only: never apply a patch, execute candidate code, award
 a score, or waive the independently published grader decision.
 """
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
@@ -13,10 +14,10 @@ from scripts.matrix110 import v11_nochange as nc
 
 KNOWN = "b82700f230ec8b137e06c302"
 KNOWN_RECEIPT = "fd6994cdd9bea9f6ae0b1a0f7c626f3895e901ab108f1b93f3999bcc78b41028"
-# Only deterministic, pre-application structural rejections compatible with
-# a source patch emitted by the frozen runner. Other errors remain HOLD.
-REASONS = frozenset({"invalid_patch_paths", "non_source_patch",
-                     "unsafe_patch_operation", "mismatched_patch_file"})
+# Reproducing a parser rejection does not prove agent fault. The sole
+# authorised incident also independently violates its task output contract.
+# Every future patch rejection requires separate scientific adjudication.
+REASONS = frozenset({"mismatched_patch_file"})
 MAX_PATCH = 256 * 1024
 
 
@@ -63,12 +64,26 @@ def prevalidation_reason(raw):
     return None
 
 
+def valid_utc_timestamp(value):
+    # Match the frozen grader's UTC ISO 8601 millisecond format, then validate
+    # calendar/time semantics rather than trusting a trailing Z.
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", value):
+        return False
+    try:
+        return datetime.fromisoformat(value[:-1] + "+00:00").tzinfo == timezone.utc
+    except ValueError:
+        return False
+
+
 def verify(m, ident, config, record):
     """Accept only the original ungradeable result and independently match
     its deterministic rejection; publication history is checked on entry.
     """
+    if ident != KNOWN:
+        reject(ident, "scientific attribution not independently established")
     path = m.ROOT / "results/attempts" / (ident + ".json")
-    if ident == KNOWN and digest(path.read_bytes()) != KNOWN_RECEIPT:
+    if digest(path.read_bytes()) != KNOWN_RECEIPT:
         reject(ident, "pinned incident receipt changed")
     nc.verify_publication(m, ident, config, record)
     model = v10.STANDING_MODELS[config["model"]]
@@ -106,6 +121,7 @@ def verify(m, ident, config, record):
             or set(grade) != {"protocol", "status", "task", "reason",
                               "grader_started_at", "grader_elapsed_ms"}
             or grade.get("status") != "ungradeable" or grade.get("reason") != reason
+            or not valid_utc_timestamp(grade.get("grader_started_at"))
             or type(grade.get("grader_elapsed_ms")) is not int or grade["grader_elapsed_ms"] < 0):
         reject(ident, "invalid scientific rejection receipt")
     m.execution_metadata(record)

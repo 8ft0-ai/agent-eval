@@ -642,15 +642,77 @@ class ContinuationTests(TestCase):
         self.assertEqual(self.receipt(pr.KNOWN).read_bytes(),before)
         self.assertNotIn("score_percent",json.loads(before)["grade"])
 
-    def test_future_patch_rejection_reconciles_without_quarantine(self):
+    def test_future_patch_rejection_remains_hold(self):
         self.copy_patch_rejection_prefix()
-        ident,_,_=self.synthetic_patch_rejection()
-        state=c.plan(m)
-        self.assertEqual(state["cursor"],23)
-        self.assertEqual(state["scientific_count"],22)
-        self.assertEqual(state["patch_rejections"],[pr.KNOWN,ident])
-        self.assertEqual(state["quarantines"],{1:[q.KNOWN_TIMEOUT]})
-        self.assertEqual(state["selected"],self.pending[23:32])
+        ident,config,record=self.synthetic_patch_rejection()
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+        with self.assertRaisesRegex(RuntimeError,"attribution not independently established"):
+            pr.verify(m,ident,config,record)
+
+    def test_valid_source_parser_false_positive_remains_hold(self):
+        self.copy_patch_rejection_prefix()
+        raw=(b"diff --git a/src/x.py b/src/x.py\n"
+             b"--- a/src/x.py\n+++ b/src/x.py\n"
+             b"@@ -1,3 +1,3 @@\n text = \"\"\"\n-old\n"
+             b"+++ legitimate text\n \"\"\"\n")
+        self.assertEqual(pr.prevalidation_reason(raw),"mismatched_patch_file")
+        with tempfile.TemporaryDirectory() as tmp:
+            work=Path(tmp)
+            (work/"src").mkdir()
+            (work/"src/x.py").write_text('text = """\nold\n"""\n')
+            subprocess.run(["git","apply","--check","-"],input=raw,
+                           cwd=work,check=True,capture_output=True)
+        self.synthetic_patch_rejection(raw=raw)
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+
+    def test_all_future_structural_rejection_reasons_hold(self):
+        for index,(reason,raw) in enumerate((
+            ("invalid_patch_paths",b"diff --git a/src/a b.py b/src/a b.py\n"),
+            ("non_source_patch",b"diff --git a/tests/x.py b/tests/x.py\n"),
+            ("unsafe_patch_operation",b"diff --git a/src/x.py b/src/x.py\nnew file mode 100755\n"),
+        ),22):
+            with self.subTest(reason=reason):
+                self.assertEqual(pr.prevalidation_reason(raw),reason)
+                self.assertNotIn(reason,pr.REASONS)
+                ident,config,_=self.synthetic_patch_rejection(index=index,raw=raw)
+                with self.assertRaises(RuntimeError):
+                    q.disposition(m,ident,config,index,{},16)
+        self.assertEqual(pr.REASONS,{"mismatched_patch_file"})
+
+    def test_patch_rejection_grader_timestamp(self):
+        self.copy_patch_rejection_prefix()
+        ident=pr.KNOWN
+        config=dict(self.pending)[ident]
+        record=json.loads(self.receipt(ident).read_bytes())
+        self.assertTrue(pr.valid_utc_timestamp(record["grade"]["grader_started_at"]))
+        for bad in ("not-a-dateZ","2026-02-30T00:00:00.000Z",
+                    "2026-12-03T25:00:00.000Z","2026-12-03T00:00:60.000Z",
+                    "2026-12-03T00:00:00.000+00:00",None,42):
+            with self.subTest(bad=bad):
+                self.assertFalse(pr.valid_utc_timestamp(bad))
+        # Exercise verifier with a consistently malformed receipt and grader
+        # event, recomputed digests and a matching synthetic publication pin.
+        # No real evidence or trust anchor is modified.
+        path=self.receipt(ident)
+        telemetry=self.root/"results/telemetry"/(ident+".jsonl")
+        record["grade"]["grader_started_at"]="not-a-dateZ"
+        record["grade_sha256"]=sha256((json.dumps(record["grade"],indent=2,sort_keys=True)+"\n").encode()).hexdigest()
+        events=[json.loads(line) for line in telemetry.read_bytes().splitlines()]
+        for event in events:
+            if event["event_type"]=="grader":
+                event["started_at"]="not-a-dateZ"
+                event["data"]["receipt_sha256"]=record["grade_sha256"]
+        ledger=m.telemetry_encode(events)
+        record["telemetry_sha256"]=sha256(ledger).hexdigest()
+        telemetry.write_bytes(ledger)
+        path.write_text(json.dumps(record))
+        self.history_git("add","--",str(path.relative_to(self.root)))
+        self.history_git("commit","--amend","--no-edit","-q")
+        with mock.patch.object(pr,"KNOWN_RECEIPT",sha256(path.read_bytes()).hexdigest()):
+            with self.assertRaisesRegex(RuntimeError,"invalid scientific rejection receipt"):
+                pr.verify(m,ident,config,record)
 
     def test_frozen_prevalidation_order_and_unsupported_reasons(self):
         prefix=b"diff --git a/src/x.py b/src/x.py\n"
@@ -675,7 +737,7 @@ class ContinuationTests(TestCase):
     def test_future_patch_rejection_reason_mismatch_holds(self):
         self.copy_patch_rejection_prefix()
         self.synthetic_patch_rejection(reason="unsafe_patch_operation")
-        with self.assertRaisesRegex(RuntimeError,"frozen rejection mismatch"):
+        with self.assertRaises(RuntimeError):
             c.plan(m)
 
     def test_future_patch_rejection_ambiguous_grade_holds(self):
@@ -708,7 +770,9 @@ class ContinuationTests(TestCase):
 
     def test_patch_rejection_noncanonical_grade_digest_holds(self):
         self.copy_patch_rejection_prefix()
-        ident,config,record=self.synthetic_patch_rejection()
+        ident=pr.KNOWN
+        config=dict(self.pending)[ident]
+        record=json.loads(self.receipt(ident).read_bytes())
         # An internally changed first publication cannot masquerade as the
         # original grade artifact just by retaining its old digest.
         record["grade"]["grader_elapsed_ms"]+=1
@@ -716,8 +780,9 @@ class ContinuationTests(TestCase):
         path.write_text(json.dumps(record))
         self.history_git("add","--",str(path.relative_to(self.root)))
         self.history_git("commit","--amend","--no-edit","-q")
-        with self.assertRaisesRegex(RuntimeError,"original grade digest mismatch"):
-            pr.verify(m,ident,config,record)
+        with mock.patch.object(pr,"KNOWN_RECEIPT",sha256(path.read_bytes()).hexdigest()):
+            with self.assertRaisesRegex(RuntimeError,"original grade digest mismatch"):
+                pr.verify(m,ident,config,record)
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):
