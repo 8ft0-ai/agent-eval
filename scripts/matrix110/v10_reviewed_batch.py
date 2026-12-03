@@ -364,6 +364,29 @@ def _verified_provider_recovery(record, llm, ident, *, adjudicated_collection_fa
     return statuses if transient else None
 
 
+# Exact independently adjudicated v11 collection failures. Receipt, patch,
+# grade and telemetry pins are immutable; other integrity failures remain HOLD.
+# See issue #5 comments 7342838595 (Codex) and 7372901743 (Aider).
+COLLECTION_FAILURES = {
+    "732d785664b9f8c84bd592e1": {
+        "receipt": "e3cd29af479d44ddfa241ee69d099949ef41639de81a786af9a7c6c03b387bff",
+        "categories": ["agent_nonzero_exit"],
+        "requests": 128,
+        "grade": "507de473e53dab576030d3751440963a6d27cbc3262c9b9804272ead151e173e",
+        "telemetry": "0c7c94ed467f52e0d1501534791ea2fd4956d46c6cac83c05863b8dca95097af",
+        "patch": "5bffb21aa7f62cf5775f57cf702b0cedffcee69927454691b63c88d8968652ae",
+    },
+    "761cd4923a36e4e8505b5715": {
+        "receipt": "1d544e7cf00200b7e971af3f79609b25ef9d283853597a10748e312937031571",
+        "categories": [],
+        "requests": 9,
+        "grade": "8d921af1e23465f62723d52bad324d14da37df9ad861e432e852a10e3c96dece",
+        "telemetry": "f2a21f11bd8fd2f2d1f0ed132f9bb4512135334084ae7f36f1c8f808ad39bfda",
+        "patch": "a09b99bec5f144a8a24b27756290b39367d4d01d7146d2a1a7455f84474f0d4b",
+    },
+}
+
+
 def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-public-v10"):
     """Accept real grades or attested non-source edits; ambiguity remains HOLD.
 
@@ -388,15 +411,11 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
         _fail("missing terminal receipt: " + ident)
     raw = path.read_bytes()
     record = json.loads(raw)
-    # Issue #5, comment 7342838595: independently reproduced deletion of
-    # recovery.summary in the exact v11 Codex receipt. This is an ungradeable
-    # scientific outcome, not a general exemption for integrity failures.
-    adjudicated = (runner_ref == "standalone-public-v11"
-                   and ident == "732d785664b9f8c84bd592e1")
+    adjudication = COLLECTION_FAILURES.get(ident) if runner_ref == "standalone-public-v11" else None
+    adjudicated = adjudication is not None
     if adjudicated and record.get("status") != "ungradeable":
         _fail("adjudicated collection status changed: " + ident)
-    if adjudicated and sha256(raw).hexdigest() != (
-            "e3cd29af479d44ddfa241ee69d099949ef41639de81a786af9a7c6c03b387bff"):
+    if adjudicated and sha256(raw).hexdigest() != adjudication["receipt"]:
         _fail("adjudicated collection receipt changed: " + ident)
     qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
@@ -506,14 +525,11 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
         summaries = [e["data"] for e in events if e["event_type"] == "grader"]
         if (record.get("status") != "ungradeable"
                 or record.get("reason") != "test_integrity_failure"
-                or record.get("failure_categories") != ["agent_nonzero_exit"]
-                or record.get("provider_statuses") != [200] * 128
-                or record.get("grade_sha256") !=
-                    "507de473e53dab576030d3751440963a6d27cbc3262c9b9804272ead151e173e"
-                or digest !=
-                    "0c7c94ed467f52e0d1501534791ea2fd4956d46c6cac83c05863b8dca95097af"
-                or record.get("patch_sha256") !=
-                    "5bffb21aa7f62cf5775f57cf702b0cedffcee69927454691b63c88d8968652ae"
+                or record.get("failure_categories") != adjudication["categories"]
+                or record.get("provider_statuses") != [200] * adjudication["requests"]
+                or record.get("grade_sha256") != adjudication["grade"]
+                or digest != adjudication["telemetry"]
+                or record.get("patch_sha256") != adjudication["patch"]
                 or not patch.is_file() or patch.is_symlink()
                 or sha256(patch.read_bytes()).hexdigest() != record["patch_sha256"]
                 or not isinstance(grade, dict)
