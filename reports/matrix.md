@@ -334,7 +334,7 @@ Known output token subtotal across graded tasks: 1165641 (coverage: 184/237 comp
 
 | ID | Agent | Model | Task | Repeat | Status | Identity evidence | Exit | Termination | Visible grade | Workflow |
 |---|---|---|---|---:|---|---|---|---|---:|---|
-| 0091d8012f821ab11387e414 | codex | lightning | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 0091d8012f821ab11387e414 | codex | lightning | security.auth_boundary_repair_001 | 1 | running | — | — | — | — | — |
 | 00a34bb61e9169fa2be64d45 | mini | ultra | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232511356) |
 | 0127e2d352d0e0073877271d | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218823235) |
 | 01e9496470e0b68408a44601 | codex | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46989197478) |
