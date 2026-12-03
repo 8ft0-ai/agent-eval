@@ -580,9 +580,9 @@ class ContinuationTests(TestCase):
             self.assertEqual(run.call_count,1)
         self.assertEqual(c.plan(m)["no_changes"],[nc.KNOWN,ident])
 
-    def copy_patch_rejection_prefix(self):
+    def copy_patch_rejection_prefix(self, end=22):
         self.copy_known_nochange()
-        for ident, config in self.pending[20:22]:
+        for ident, config in self.pending[20:end]:
             for folder, suffix in (("patches", ".patch"), ("telemetry", ".jsonl")):
                 path = Path("results") / folder / (ident + suffix)
                 shutil.copyfile(ROOT / path, self.root / path)
@@ -783,6 +783,62 @@ class ContinuationTests(TestCase):
         with mock.patch.object(pr,"KNOWN_RECEIPT",sha256(path.read_bytes()).hexdigest()):
             with self.assertRaisesRegex(RuntimeError,"original grade digest mismatch"):
                 pr.verify(m,ident,config,record)
+
+    def test_aider_collection_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=25)
+        ident = "761cd4923a36e4e8505b5715"
+        original = self.receipt(ident).read_bytes()
+        state = c.plan(m)
+        self.assertEqual(state["cursor"], 25)
+        self.assertEqual(state["scientific_count"], 24)
+        self.assertEqual(state["selected"], self.pending[25:32])
+        self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["no_changes"], [nc.KNOWN])
+        self.assertEqual(state["patch_rejections"], [pr.KNOWN])
+        record = json.loads(original)
+        self.assertEqual(record["status"], "ungradeable")
+        self.assertNotIn("score_percent", record["grade"])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+
+    def test_aider_collection_pins_and_status_substitution(self):
+        self.copy_patch_rejection_prefix(end=25)
+        ident = "761cd4923a36e4e8505b5715"
+        config = dict(self.pending)[ident]
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            path = self.root / "results" / folder / (ident + suffix)
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            path.write_bytes(original)
+        record = json.loads(self.receipt(ident).read_bytes())
+        record.update(status="graded", grade={"status": "graded", "score_percent": 100})
+        self.receipt(ident).write_text(json.dumps(record))
+        with self.assertRaisesRegex(RuntimeError, "adjudicated collection status changed"):
+            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+
+    def test_aider_collection_cannot_be_reclassified(self):
+        self.copy_patch_rejection_prefix(end=25)
+        ident = "761cd4923a36e4e8505b5715"
+        config = dict(self.pending)[ident]
+        path = self.receipt(ident)
+        record = json.loads(path.read_bytes())
+        record[nc.FIELD] = {}
+        path.write_text(json.dumps(record))
+        self.history_git("add", "--", str(path.relative_to(self.root)))
+        self.history_git("commit", "--amend", "--no-edit", "-q")
+        with self.assertRaisesRegex(RuntimeError, "adjudicated collection receipt changed"):
+            q.disposition(m, ident, config, 24, {}, 16)
+
+    def test_future_collection_rejection_remains_hold(self):
+        self.copy_patch_rejection_prefix(end=25)
+        ident, config, record = self.synthetic_patch_rejection(index=25, reason="test_integrity_failure")
+        self.assertNotIn(ident, v10.COLLECTION_FAILURES)
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
+        with self.assertRaises(RuntimeError):
+            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):
