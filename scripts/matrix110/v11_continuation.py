@@ -1,7 +1,7 @@
 """Bounded, non-recursive v11 scored continuation.
 
 Qualification establishes route reachability, not sustained capacity.
-No existing v10 or v11 HOLD is silently advanced or replayed.
+Only verified isolated timeouts may be quarantined; no replay or replacement.
 """
 from hashlib import sha256
 import json
@@ -11,6 +11,7 @@ import time
 
 from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v10_reviewed_batch as v10
+from scripts.matrix110 import v11_quarantine as quarantine
 from scripts import qualify_v11_routes as qualify
 
 REPOSITORY = "8ft0-ai/agent-eval"
@@ -89,6 +90,7 @@ def plan(m):
     if git(m, "status", "--porcelain", "--untracked-files=all", "--", *evidence_paths):
         hold("working evidence is not committed")
     cursor = 0
+    quarantines = {}
     used_runs = set()
     seen = set()
     configurations = {m.V7_COMPLETED_CONFIGURATION, m.V9_REMAINING_CONFIGURATION,
@@ -112,8 +114,8 @@ def plan(m):
         if path.exists() or path.is_symlink():
             if index != cursor:
                 hold("noncontiguous v11 receipt prefix")
-            # Unresolved intents and provider/infrastructure failures stop here.
-            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            # Unresolved intents and ambiguous failures still stop here.
+            quarantine.disposition(m, ident, config, index, quarantines, CHUNK_SIZE)
             cursor += 1
         elif any(p.exists() or p.is_symlink() for p in (
                 m.ROOT / "results/patches" / (ident + ".patch"),
@@ -122,7 +124,9 @@ def plan(m):
     if len(seen) != reg.ATTEMPTED + cursor:
         hold("first-pass census mismatch")
     end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE, len(pending))
-    return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs}
+    return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs,
+            "quarantines": quarantines,
+            "scientific_count": cursor - sum(len(ids) for ids in quarantines.values())}
 
 
 def execute(m, args, parser):
@@ -145,7 +149,9 @@ def execute(m, args, parser):
             or os.environ.get("V11_REVIEWED_AUTHORISED") != "true"):
         parser.error("HOLD: v11 requires explicit first-attempt main workflow authority")
     state = plan(m)
-    print(f"Verified v11 prefix {state['cursor']}/{reg.PENDING}; "
+    print(f"Verified v11 dispatch prefix {state['cursor']}/{reg.PENDING}; "
+          f"scientific terminals {state['scientific_count']}; "
+          f"operational quarantines {state['quarantines']}; "
           f"next bounded cells {len(state['selected'])}; queue {reg.QUEUE_SHA256}", flush=True)
     if args.dry_run:
         for ident, config in state["selected"]:
@@ -156,7 +162,7 @@ def execute(m, args, parser):
     if repository != REPOSITORY or m.revision(repository) != reg.RUNNER:
         hold("repository or immutable runner mismatch")
     started = time.monotonic()
-    for ident, config in state["selected"]:
+    for index, (ident, config) in enumerate(state["selected"], state["cursor"]):
         if time.monotonic() - started >= START_LIMIT_SECONDS:
             print("Bounded time limit reached; next invocation reconciles this same chunk", flush=True)
             break
@@ -165,15 +171,16 @@ def execute(m, args, parser):
             hold("new cell receipt appeared before dispatch")
         record = {"attempt_id": ident, **config, "status": "planned"}
         m.evaluate(repository, ident, record, reg.RUNNER, path, True)
-        # The existing evaluator publishes the original receipt and grade.
-        # A provider HOLD must never erase or reinterpret its grade.
-        if m.provider_hold_reason(record):
-            hold("provider failure; original receipt preserved")
-        terminal = v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+        # Evaluate publishes the original receipt before classification.
+        # The quarantine budget is shared with the reconciled durable prefix.
+        terminal, kind = quarantine.disposition(
+            m, ident, config, index, state["quarantines"], CHUNK_SIZE)
         if terminal["run_id"] in state["used_runs"]:
             hold("reused candidate run ID")
         state["used_runs"].add(terminal["run_id"])
-        print("Verified v11 scientific terminal", ident, terminal["status"], flush=True)
+        print("Verified v11", kind, ident, terminal["status"], flush=True)
     final = plan(m)
-    print(f"Verified durable v11 prefix {final['cursor']}/{reg.PENDING}; "
+    print(f"Verified durable v11 dispatch prefix {final['cursor']}/{reg.PENDING}; "
+          f"scientific terminals {final['scientific_count']}; "
+          f"operational quarantines {final['quarantines']}; "
           "no recursive dispatch", flush=True)
