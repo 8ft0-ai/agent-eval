@@ -1,0 +1,46 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..4d470bc 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -1,15 +1,34 @@
+ """Incrementally reconcile a record snapshot and ordered updates."""
+ from .models import Record
+-
++from collections import OrderedDict
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
+-    result = list(existing)
++    # O(N) pass: Build map and store original order keys
++    id_to_record = {}
++    order_keys = []
++
++    for record in existing:
++        id_to_record[record.record_id] = record
++        # Stable order is determined by first appearance in 'existing'
++        if record.record_id not in id_to_record: 
++             order_keys.append(record.record_id)
++
++    # O(M) pass: Apply updates
++    newly_added = []
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        if update.record_id in id_to_record:
++            # Later updates win, replace the record associated with the ID
++            id_to_record[update.record_id] = update
+         else:
+-            result.append(update)
++            # New ID, track it to append later in incoming order
++            newly_added.append(update)
++            
++    # O(N) pass: Reconstruct the result list in original order + O(M_new) append
++    # 1. Existing records (updated or not) in original order
++    result = [id_to_record[key] for key in order_keys]
++    
++    # 2. Truly new records appended in order from 'incoming'
++    result.extend(newly_added)
++    
+     return result
