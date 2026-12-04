@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 53 | 93 | 94 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 53 | 94 | 94 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -37,13 +37,13 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | copilot | 8/8/8 | 7/8/8 | 4/8/8 | 0/0/0 | 0/0/0 |
 | claude | 7/8/8 | 7/8/8 | 4/8/8 | 0/0/0 | 0/0/0 |
 | continue | 8/8/8 | 8/8/8 | 0/8/8 | 0/0/0 | 0/0/0 |
-| qwen | 8/8/8 | 7/8/8 | 1/3/4 | 0/0/0 | 0/0/0 |
+| qwen | 8/8/8 | 7/8/8 | 1/4/4 | 0/0/0 | 0/0/0 |
 | codex | 8/10/10 | 6/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 | aider | 4/8/8 | 5/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 336; historical/unavailable: 3.
+Instrumented: 337; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -246,6 +246,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 8c344116a71d86fa16443a17 | 18 | 0 | 0.0 | 981.0 | 6907.1 | 79146 | 3471 | 79146 | 3471 | 1.0 |
 | 8c9dc47629bfada86c51ff65 | 40 | 11 | 0.275 | 1967.5 | 5798.6 | — | — | 152502 | 2991 | 1.0 |
 | 8cdb228c82f23f3040844542 | 17 | 0 | 0.0 | 3936.0 | 9792.8 | 130522 | 3136 | 130522 | 3136 | 1.0 |
+| 8d40883e8493d0bac023eaad | 2 | 0 | 0.0 | 1626.5 | 1908.7 | 17691 | 169 | 17691 | 169 | 1.0 |
 | 8d9365351f9dfaf72126948d | 33 | 0 | 0.0 | 1012.0 | 4148.4 | 196442 | 4717 | 196442 | 4717 | 1.0 |
 | 8da154f01e9e8b23a63343f3 | 21 | 0 | 0.0 | 486.0 | 10735.0 | 99084 | 2742 | 99084 | 2742 | 1.0 |
 | 8e583299cc2aeacb73ef07a2 | 16 | 0 | 0.0 | 3974.5 | 11780.8 | 52184 | 2621 | 52184 | 2621 | 1.0 |
@@ -402,7 +403,7 @@ Known output token subtotal across graded tasks: 1244228 (coverage: 217/275 comp
 | copilot | 24 | 19 | 20 | 24 | 24 | 0 |
 | claude | 24 | 18 | 24 | 24 | 24 | 0 |
 | continue | 24 | 16 | 18 | 24 | 24 | 0 |
-| qwen | 20 | 16 | 19 | 19 | 19 | 0 |
+| qwen | 20 | 16 | 20 | 20 | 20 | 0 |
 | codex | 18 | 14 | 14 | 18 | 18 | 0 |
 | aider | 16 | 9 | 16 | 16 | 16 | 0 |
 
@@ -607,7 +608,7 @@ Known output token subtotal across graded tasks: 1244228 (coverage: 217/275 comp
 | 8c344116a71d86fa16443a17 | claude | bolt | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47334944514) |
 | 8c9dc47629bfada86c51ff65 | continue | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46429474137) |
 | 8cdb228c82f23f3040844542 | goose | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46409299056) |
-| 8d40883e8493d0bac023eaad | qwen | bolt | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
+| 8d40883e8493d0bac023eaad | qwen | bolt | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47432688277) |
 | 8d9365351f9dfaf72126948d | mini | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46556367459) |
 | 8da154f01e9e8b23a63343f3 | goose | bolt | security.auth_boundary_repair_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47319790335) |
 | 8e583299cc2aeacb73ef07a2 | claude | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46420460611) |
