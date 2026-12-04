@@ -899,6 +899,28 @@ class ContinuationTests(TestCase):
                     q.disposition(m, ident, config, 40, {}, 16)
                 path.write_bytes(raw)
 
+    def test_cline_eof_collection_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=48)
+        ident = "bb27217c54d37ec4d8ff18c1"
+        config = dict(self.pending)[ident]
+        original = self.receipt(ident).read_bytes()
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(path.relative_to(root)).removeprefix("repo_before/"): path.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for path in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (48, 47))
+            self.assertEqual(state["selected"], self.pending[48:112])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            verified, witness = collection.verify(m, ident, config, json.loads(original))
+            self.assertEqual(witness, ("lexical_error", "src/ledger/activity.py", 2))
+            self.assertEqual(verified, json.loads(original))
+            self.assertEqual(self.receipt(ident).read_bytes(), original)
+            self.assertNotIn("score_percent", verified["grade"])
+            self.assertNotIn(ident, v10.COLLECTION_FAILURES)
+
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
               mock.patch.object(m, "evaluate") as run,

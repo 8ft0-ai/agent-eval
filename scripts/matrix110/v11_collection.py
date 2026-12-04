@@ -77,10 +77,13 @@ def frozen_fixture(m, task):
     return files
 
 
+EOF_MARKER = b"\\ No newline at end of file\n"
+
+
 def lines(raw):
-    require(b"\r" not in raw and b"\0" not in raw
-            and (not raw or raw.endswith(b"\n")), "unsupported line encoding")
-    return [line + b"\n" for line in raw.split(b"\n")[:-1]]
+    require(b"\r" not in raw and b"\0" not in raw, "unsupported line encoding")
+    parts = raw.split(b"\n")
+    return [line + b"\n" for line in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
 
 def replay(files, raw):
@@ -90,6 +93,7 @@ def replay(files, raw):
     complete patch consumption must agree. Unsupported Git forms fail closed.
     """
     require(pr.prevalidation_reason(raw) is None, "frozen prevalidation rejected patch")
+    require(raw.endswith(b"\n"), "unterminated patch transport")
     patch = lines(raw)
     after, changed, pos = dict(files), set(), 0
     while pos < len(patch):
@@ -117,6 +121,7 @@ def replay(files, raw):
                 "unsupported source path metadata")
         pos += 3
         old, out, cursor, count = lines(original), [], 0, 0
+        new_eof = False
         while pos < len(patch) and not patch[pos].startswith(b"diff --git "):
             hunk = HUNK.fullmatch(patch[pos])
             require(hunk is not None, "unsupported hunk")
@@ -127,6 +132,7 @@ def replay(files, raw):
             ni = new_start - 1 if new_count else new_start
             require(cursor <= oi <= len(old) and 0 <= old_count <= len(old) - oi,
                     "old hunk coordinates invalid")
+            require(not new_eof or oi == cursor, "source after new EOF")
             out.extend(old[cursor:oi])
             cursor = oi
             require(ni == len(out), "new hunk coordinates invalid")
@@ -137,18 +143,30 @@ def replay(files, raw):
                 line = patch[pos]
                 prefix, content = line[:1], line[1:]
                 require(prefix in (b" ", b"+", b"-"), "unsupported hunk line")
+                pos += 1
+                marker = pos < len(patch) and patch[pos] == EOF_MARKER
+                if marker:
+                    # A marker belongs to the immediately preceding hunk line
+                    # and removes its synthetic transport newline.
+                    require(content.endswith(b"\n") and len(content) > 1,
+                            "invalid EOF marker payload")
+                    content = content[:-1]
+                    pos += 1
                 if prefix in (b" ", b"-"):
                     require(a < old_count and cursor < len(old) and old[cursor] == content,
                             "old hunk content mismatch")
+                    require(not marker or cursor == len(old) - 1, "old EOF marker before end")
                     a += 1
                     cursor += 1
                 if prefix in (b" ", b"+"):
-                    require(b < new_count, "new hunk count mismatch")
+                    require(b < new_count and not new_eof, "new hunk count or EOF mismatch")
                     b += 1
                     out.append(content)
-                pos += 1
+                    new_eof = marker
         require(count > 0, "empty patch section")
+        require(not new_eof or cursor == len(old), "source after new EOF")
         out.extend(old[cursor:])
+        require(all(line.endswith(b"\n") for line in out[:-1]), "source after unterminated line")
         result = b"".join(out)
         require(result != original, "no actual source change")
         if deleted:
@@ -208,13 +226,27 @@ def empty_module(t):
                 and isinstance(n.value.value, str)) for n in t.body)
 
 
+def same_function_header(old, new):
+    """Only dormant function bodies may differ; headers are unchanged."""
+    if not isinstance(old, (ast.FunctionDef, ast.AsyncFunctionDef)) or type(old) is not type(new):
+        return False
+    fields = [f for f in old._fields if f != "body"]
+    def signature(node):
+        return tuple(ast.dump(value) if isinstance(value, ast.AST) else
+                     tuple(ast.dump(x) if isinstance(x, ast.AST) else x for x in value)
+                     if isinstance(value, list) else value
+                     for value in (getattr(node, f) for f in fields))
+    return signature(old) == signature(new)
+
+
 def prove(files, raw):
     """Return a deterministic witness, or raise Unproved.
 
     Admissible changes are lexical failures, complete deletion/emptying of a
-    non-package module, and otherwise identical modules with only leading
-    imports of a broken module inserted. No arbitrary candidate executable
-    statements may introduce competing behaviour before the witnessed import.
+    non-package module, and otherwise identical modules with leading imports
+    of a broken module inserted. Function-body edits are permitted only after
+    a directly inserted, provably failing leading import. No new executable
+    module-level statements or altered function headers are admitted.
     """
     after, changed = replay(files, raw)
     sources = {p: b for p, b in files.items() if p.startswith("src/")}
@@ -255,11 +287,16 @@ def prove(files, raw):
         name = module_name(p)
         if name in bad:
             continue
-        before = [ast.dump(n) for n in old_trees[p].body]
+        before = old_trees[p].body
         leading = {id(n) for n in leading_imports(trees[p])}
         remaining, extra = 0, 0
         for node in trees[p].body:
-            if remaining < len(before) and ast.dump(node) == before[remaining]:
+            if remaining < len(before) and ast.dump(node) == ast.dump(before[remaining]):
+                remaining += 1
+                continue
+            # The inserted unconditional import has already been reached
+            # lexically; a function body cannot run before that import.
+            if extra and remaining < len(before) and same_function_header(before[remaining], node):
                 remaining += 1
                 continue
             require(id(node) in leading, "changed executable source")
