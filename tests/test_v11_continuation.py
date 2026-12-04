@@ -387,7 +387,7 @@ class ContinuationTests(TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / nc.INCIDENT, path)
 
-    def synthetic_nochange(self, index=20, capture=True):
+    def synthetic_nochange(self, index=20, capture=True, exit_one=False):
         ident, config = self.pending[index]
         original = json.loads((ROOT / nc.INCIDENT).read_bytes())
         record = json.loads((ROOT / "results/attempts" / (nc.KNOWN + ".json")).read_bytes())
@@ -404,6 +404,17 @@ class ContinuationTests(TestCase):
             if event["event_type"] == "llm":
                 event["data"].update(run_id=str(record["run_id"]),
                                      requested_model=model, served_model=model)
+        if exit_one:
+            for item in (record, original):
+                item.update(agent_exit=1, clean_exit=False,
+                            failure_categories=["agent_nonzero_exit"])
+            for event in events:
+                data = event["data"]
+                if event["event_type"] == "agent":
+                    if data["phase"] == "execution":
+                        data.update(exit_code=1, outcome="failed")
+                    elif data["phase"] == "completion":
+                        data.update(phase="termination", outcome="failed", termination=None)
         raw = m.telemetry_encode(events)
         sha = sha256(raw).hexdigest()
         original["telemetry_sha256"] = sha
@@ -920,6 +931,96 @@ class ContinuationTests(TestCase):
             self.assertEqual(self.receipt(ident).read_bytes(), original)
             self.assertNotIn("score_percent", verified["grade"])
             self.assertNotIn(ident, v10.COLLECTION_FAILURES)
+
+    def test_nonzero_nochange_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=70)
+        ident = nc.KNOWN_NONZERO
+        path = self.root / nc.NONZERO_INCIDENT
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / nc.NONZERO_INCIDENT, path)
+        original = self.receipt(ident).read_bytes()
+        self.assertEqual(sha256(path.read_bytes()).hexdigest(), nc.KNOWN_NONZERO_ORIGINAL)
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(p.relative_to(root)).removeprefix("repo_before/"): p.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for p in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (70, 69))
+            self.assertEqual(state["selected"], self.pending[70:134])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            self.assertIn(ident, state["no_changes"])
+            self.assertEqual(self.receipt(ident).read_bytes(), original)
+            self.assertNotIn("grade", json.loads(original))
+        config = dict(self.pending)[ident]
+        for p in (path, self.receipt(ident),
+                  self.root / "results/telemetry" / (ident + ".jsonl")):
+            raw = p.read_bytes()
+            p.write_bytes(raw + b" ")
+            with self.subTest(path=p), self.assertRaises(RuntimeError):
+                q.disposition(m, ident, config, 69, {}, 16)
+            p.write_bytes(raw)
+
+    def test_future_nonzero_nochange_capture_and_restart(self):
+        self.copy_known_nochange()
+        ident, config, record, original, candidate = self.synthetic_nochange(exit_one=True)
+        self.assertEqual(record[nc.FIELD]["schema"], "v11_no_change_v2")
+        self.assertEqual(record[nc.FIELD]["agent_exit"], 1)
+        self.assertIs(record[nc.FIELD]["clean_exit"], False)
+        state = c.plan(m)
+        self.assertEqual(state["cursor"], 21)
+        self.assertEqual(state["no_changes"], [nc.KNOWN, ident])
+        self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+        self.assertNotIn("grade", record)
+        self.assertEqual(nc.verify(m, ident, config, record), record)
+        # Capture requires the actual runner receipt and original telemetry.
+        for change in ({"candidate": True}, {"harness_error": "OSError"},
+                       {"agent_error": "unknown_option"}, {"agent_exit": 2},
+                       {"agent_exit": 125}, {"agent_exit": True},
+                       {"termination_reason": "request_budget_exhausted"},
+                       {"failure_categories": ["agent_nonzero_exit", "upstream_transport"]},
+                       {"transport_failure_types": ["TimeoutError"]},
+                       {"patch_withheld": "output_validation"},
+                       {"local_budget_rejections": 1}, {"human_interventions": 1},
+                       {"clean_exit": True}):
+            modified = {**original, **change}
+            copy = {k: v for k, v in record.items() if k != nc.FIELD}
+            nc.capture(copy, modified, {**candidate, "run.json": json.dumps(modified).encode()}, None)
+            self.assertNotIn(nc.FIELD, copy, change)
+        for files, grade in (({**candidate, "telemetry.jsonl": b"bad"}, None),
+                             ({**candidate, "result.patch": b"x"}, None),
+                             (candidate, {"grade.json": b"{}"}),
+                             ({**candidate, "run.json": b"{}"}, None)):
+            copy = {k: v for k, v in record.items() if k != nc.FIELD}
+            nc.capture(copy, original, files, grade)
+            self.assertNotIn(nc.FIELD, copy)
+
+    def test_nonzero_nochange_lifecycle_mismatch_fails_closed(self):
+        ident, config, record, _, _ = self.synthetic_nochange(exit_one=True)
+        telemetry = self.root / "results/telemetry" / (ident + ".jsonl")
+        events = [json.loads(line) for line in telemetry.read_bytes().splitlines()]
+        for event in events:
+            if event["event_type"] == "agent" and event["data"]["phase"] == "execution":
+                event["data"]["exit_code"] = 0
+        raw = m.telemetry_encode(events)
+        sha = sha256(raw).hexdigest()
+        telemetry.write_bytes(raw)
+        record.update(telemetry_sha256=sha, candidate_telemetry_sha256=sha)
+        record[nc.FIELD]["telemetry_sha256"] = sha
+        # Even a consistent initial terminal publication cannot admit a
+        # mismatched lifecycle; amend only the disposable test repository.
+        self.receipt(ident).write_text(json.dumps(record))
+        self.history_git("add", "--", str(self.receipt(ident).relative_to(self.root)))
+        self.history_git("commit", "--amend", "--no-edit", "-q")
+        with self.assertRaisesRegex(RuntimeError, "invalid lifecycle"):
+            nc.verify(m, ident, config, record)
+
+    def test_nonzero_nochange_missing_attestation_fails_closed(self):
+        self.copy_known_nochange()
+        self.synthetic_nochange(exit_one=True, capture=False)
+        with self.assertRaises(RuntimeError):
+            c.plan(m)
 
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
