@@ -397,6 +397,94 @@ COLLECTION_FAILURES = {
 }
 
 
+def _verified_v11_http502_continuation(m, ident, expected, record, events, patch):
+    """Accept a valid grade after one isolated, agent-level HTTP 502.
+
+    The frozen relay does not retry 502 within its logical request. A later
+    successful *different* request plus clean completion and independent
+    grading establishes successful continuation, not same-request recovery.
+    Preserve the original status/error ledger and scientific score.
+    """
+    from scripts.matrix110 import v11_nochange as nc
+    from scripts.matrix110 import v11_patch_rejection as pr
+    from scripts.matrix110 import v11_registration as reg
+
+    nc.verify_publication(m, ident, expected, record)
+    model = STANDING_MODELS[expected["model"]]
+    statuses = record["provider_statuses"]
+    llm = [e["data"] for e in events if e["event_type"] == "llm"]
+    agent = [e["data"] for e in events if e["event_type"] == "agent"]
+    source = [e for e in events if e["event_type"] not in {"code_change", "grader"}]
+    validation = [e["data"] for e in source if e["event_type"] == "validation"]
+    changes = [e["data"] for e in events if e["event_type"] == "code_change"]
+    graders = [e for e in events if e["event_type"] == "grader"]
+    grade = record["grade"]
+    if (record.get("repository") != "8ft0-ai/agent-eval"
+            or record.get("protocol") != m.PROTOCOL
+            or record.get("status") != "graded"
+            or record.get("workflow_conclusion") != "success"
+            or record.get("agent_exit") != 0 or record.get("clean_exit") is not True
+            or record.get("termination_reason") is not None
+            or record.get("failure_categories") != []
+            or record.get("model_identity_qualification") != "provider_response_exact"
+            or record.get("reported_models") != [model]
+            or record.get("model_identity_policy") != m.IDENTITY_POLICY
+            or len(statuses) < 3 or statuses.count(502) != 1
+            or statuses[0] != 200 or statuses[-1] != 200
+            or any(type(s) is not int or s not in (200, 502) for s in statuses)
+            or len(llm) != len(statuses)
+            or any(record.get(k) is not None for k in (
+                "reason", "non_source_change_count", "non_source_paths",
+                "non_source_paths_omitted", nc.FIELD, "workspace_rejection_attestation"))
+            or sha256(m.telemetry_encode(source)).hexdigest() != record.get("candidate_telemetry_sha256")
+            or any(e["event_type"] not in {"agent", "llm", "validation", "tool"} for e in source)
+            or [e.get("phase") for e in agent] != ["setup", "execution", "completion"]
+            or [e.get("outcome") for e in agent] != ["ok", "ok", "ok"]
+            or type(agent[1].get("exit_code")) is not int or agent[1]["exit_code"] != 0
+            or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
+            or agent[2].get("termination") is not None
+            or validation != [{"phase": "public_checks", "outcome": "ok"}]
+            or changes != [m.patch_stats(patch)]):
+        _fail("invalid v11 graded HTTP502 continuation evidence: " + ident)
+    for i, e in enumerate(llm, 1):
+        if (type(e["logical_request"]) is not int or e["logical_request"] != i
+                or type(e["retry_ordinal"]) is not int or e["retry_ordinal"] != 0
+                or e["backoff_ms"] is not None or type(e["status"]) is not int
+                or e["status"] != statuses[i-1]):
+            _fail("invalid v11 HTTP502 logical request sequence: " + ident)
+        if e["status"] == 502:
+            if (e.get("error") != "http" or any(e.get(k) is not None for k in (
+                    "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
+                    "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls"))):
+                _fail("invalid v11 HTTP502 response evidence: " + ident)
+        elif e.get("error") is not None or e.get("served_model") != model:
+            _fail("invalid v11 HTTP502 successful response: " + ident)
+    # Grade bytes are independently generated in the frozen grader's canonical
+    # JSON format. Bind their digest, source boundary and complete test census.
+    outcomes = grade.get("test_outcomes")
+    passed, total = grade["visible_passed"], grade["visible_total"]
+    expected_summary = {"protocol": m.PROTOCOL, "status": "graded",
+                        "receipt_sha256": record["grade_sha256"], "revision": reg.RUNNER,
+                        "visible_passed": passed, "visible_total": total}
+    if (sha256((json.dumps(grade, indent=2, sort_keys=True) + "\n").encode()).hexdigest()
+            != record.get("grade_sha256")
+            or not pr.valid_utc_timestamp(grade.get("grader_started_at"))
+            or type(grade.get("grader_elapsed_ms")) is not int or grade["grader_elapsed_ms"] < 0
+            or not isinstance(outcomes, dict) or len(outcomes) != total or not 1 <= total <= 20
+            or any(value not in {"passed", "failed", "error"} for value in outcomes.values())
+            or sum(value == "passed" for value in outcomes.values()) != passed
+            or len(graders) != 1 + total or graders[0]["data"] != expected_summary
+            or any(e["started_at"] != grade["grader_started_at"]
+                   for e in graders)
+            or graders[0]["duration_ms"] != grade["grader_elapsed_ms"]
+            or [e["data"] for e in graders[1:]] != [
+                {"protocol": m.PROTOCOL, "status": "graded", "test_index": i,
+                 "test_outcome": outcomes[name]} for i, name in enumerate(sorted(outcomes), 1)]
+            or [e["event_type"] for e in events[-(total+2):]] !=
+                ["code_change"] + ["grader"] * (total+1)):
+        _fail("invalid v11 HTTP502 independent grade evidence: " + ident)
+
+
 def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-public-v10"):
     """Accept real grades or attested non-source edits; ambiguity remains HOLD.
 
@@ -427,6 +515,13 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
         _fail("adjudicated collection status changed: " + ident)
     if adjudicated and sha256(raw).hexdigest() != adjudication["receipt"]:
         _fail("adjudicated collection receipt changed: " + ident)
+    # Derive the exceptional route solely from immutable v11 graded evidence.
+    # No caller flag; legacy v10 and same-logical-request retry rules stay strict.
+    continued_502 = (runner_ref == "standalone-public-v11" and not adjudicated
+                     and record.get("status") == "graded"
+                     and isinstance(record.get("provider_statuses"), list)
+                     and 502 in record["provider_statuses"])
+    allowed_statuses = (200, 502) if continued_502 else (200, 429, 503)
     qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
     if (record.get("attempt_id") != ident
@@ -454,7 +549,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
             or type(record.get("requests")) is not int or record["requests"] < 1
             or not isinstance(record.get("provider_statuses"), list)
             or len(record["provider_statuses"]) != record["requests"]
-            or any(type(status) is not int or status not in (200, 429, 503)
+            or any(type(status) is not int or status not in allowed_statuses
                    for status in record["provider_statuses"])
             or m.provider_hold_reason(record) is not None):
         _fail("operational or provenance failure: " + ident)
@@ -489,8 +584,9 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
             or agent[2].get("outcome") != outcome
             or agent[2].get("termination") != record.get("termination_reason")):
         _fail("terminal telemetry provenance mismatch: " + ident)
-    _verified_provider_recovery(record, llm, ident,
-                                adjudicated_collection_failure=adjudicated)
+    if not continued_502:
+        _verified_provider_recovery(record, llm, ident,
+                                    adjudicated_collection_failure=adjudicated)
     if runner_ref == "standalone-public-v11":
         for e in llm:
             if e["status"] in (429, 503):
@@ -528,6 +624,8 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
                     "visible_passed": passed, "visible_total": total,
                 }.items())):
             _fail("missing or inconsistent public grader attestation: " + ident)
+        if continued_502:
+            _verified_v11_http502_continuation(m, ident, expected, record, events, patch.read_bytes())
         return record
     if adjudicated:
         patch = m.ROOT / "results/patches" / (ident + ".patch")
