@@ -35,7 +35,7 @@ on:
         default: false
         type: boolean
       max_cells:
-        description: Maximum new attempts this controller invocation, 1–32
+        description: Maximum new attempts this invocation, 1–32 (64 only for reviewed v11)
         required: true
         default: '8'
         type: string
@@ -75,7 +75,7 @@ on:
         default: false
         type: boolean
       v11_reviewed_batch:
-        description: Explicit authority for one reconciled v11 chunk of at most 16 cells
+        description: Explicit authority for a reviewed v11 window of 16 or 64 cells
         required: true
         default: false
         type: boolean
@@ -122,8 +122,8 @@ jobs:
           set -euo pipefail
           # v11 cannot fall through to an older runner or recursive dispatch.
           if [[ "$CONFIGURATION" == "full-440-v11-remaining-20261202" || "$V11_REVIEWED_AUTHORISED" == "true" ]]; then
-            if [[ "$CONFIGURATION" != "full-440-v11-remaining-20261202" || "$V11_REVIEWED_AUTHORISED" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_RUN_ATTEMPT" != "1" || "$MAX_CELLS" != "16" || "$AUTO_CONTINUE" != "false" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$V10_REVIEWED_BATCH" == "true" || "$V10_RECOVERY_SEVEN" == "true" || "$V10_STANDING_BATCH" == "true" || "$V10_BATCH_CHUNK" != "0" ]]; then
-              echo "HOLD: v11 requires explicit first-attempt main authority, one bounded chunk and no legacy flags"; exit 1
+            if [[ "$CONFIGURATION" != "full-440-v11-remaining-20261202" || "$V11_REVIEWED_AUTHORISED" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_RUN_ATTEMPT" != "1" || ( "$MAX_CELLS" != "16" && "$MAX_CELLS" != "64" ) || "$AUTO_CONTINUE" != "false" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$V10_REVIEWED_BATCH" == "true" || "$V10_RECOVERY_SEVEN" == "true" || "$V10_STANDING_BATCH" == "true" || "$V10_BATCH_CHUNK" != "0" ]]; then
+              echo "HOLD: v11 requires explicit first-attempt main authority, a bounded 16- or 64-cell window and no legacy flags"; exit 1
             fi
           fi
           # Explicit, fail-closed pin for every full-440-v6 controller continuation.
