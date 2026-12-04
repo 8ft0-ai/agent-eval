@@ -1,0 +1,41 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..9205a72 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -1,15 +1,31 @@
+ """Incrementally reconcile a record snapshot and ordered updates."""
+ from .models import Record
+ 
+-
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
++    
++    # 1. Build map from record_id to its *first* index in existing. O(N)
++    id_to_first_index = {}
++    for index, record in enumerate(existing):
++        # Only record the first occurrence for stable positioning
++        if record.record_id not in id_to_first_index:
++            id_to_first_index[record.record_id] = index
++
++    # 2. Initialize result
+     result = list(existing)
++    
++    # 3. Process incoming updates. O(M)
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        record_id = update.record_id
++        
++        if record_id in id_to_first_index:
++            # Existing ID: Replace at the fixed first index. O(1) lookup.
++            index_to_replace = id_to_first_index[record_id]
++            result[index_to_replace] = update
+         else:
++            # New ID: Append and update the index map for future reference. O(1) lookup/insert.
+             result.append(update)
++            new_index = len(result) - 1
++            id_to_first_index[record_id] = new_index
++            
+     return result
