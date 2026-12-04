@@ -17,6 +17,7 @@ from scripts.matrix110 import v11_continuation as c
 from scripts.matrix110 import v11_quarantine as q
 from scripts.matrix110 import v11_nochange as nc
 from scripts.matrix110 import v11_patch_rejection as pr
+from scripts.matrix110 import v11_collection as collection
 from scripts.matrix110 import v10_reviewed_batch as v10
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -866,6 +867,37 @@ class ContinuationTests(TestCase):
         for bound in (0, 32, 65, True, "64"):
             with self.subTest(bound=bound), self.assertRaises(RuntimeError):
                 c.plan(m, max_cells=bound)
+
+    def test_deterministic_collection_current_prefix(self):
+        self.copy_patch_rejection_prefix(end=41)
+        ident = "f5f617600d5770ed4a5e1725"
+        config = dict(self.pending)[ident]
+        original = self.receipt(ident).read_bytes()
+        fixture = ROOT / "tasks/engineering/security/auth_boundary_repair_001"
+        files = {}
+        for folder in ("repo_before/src", "repo_before/tests", "visible_tests"):
+            for path in (fixture / folder).rglob("*.py"):
+                relative = str(path.relative_to(fixture))
+                files[relative.removeprefix("repo_before/")] = path.read_bytes()
+        with mock.patch.object(collection, "frozen_fixture", return_value=files):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (41, 40))
+            self.assertEqual(state["selected"], self.pending[41:105])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            self.assertEqual(self.receipt(ident).read_bytes(), original)
+            record = json.loads(original)
+            verified, witness = collection.verify(m, ident, config, record)
+            self.assertEqual(witness, ("lexical_error", "src/workspace_docs/service.py", 31))
+            self.assertEqual(verified, record)
+            self.assertNotIn("score_percent", verified["grade"])
+            for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                                   ("telemetry", ".jsonl")):
+                path = self.root / "results" / folder / (ident + suffix)
+                raw = path.read_bytes()
+                path.write_bytes(raw + b" ")
+                with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                    q.disposition(m, ident, config, 40, {}, 16)
+                path.write_bytes(raw)
 
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
