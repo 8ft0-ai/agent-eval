@@ -504,7 +504,7 @@ Known output token subtotal across graded tasks: 1244228 (coverage: 217/275 comp
 | 3f0dc2ea16d81647d5ec6bc3 | claude | bolt | review.unsigned_observer_token_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47335756723) |
 | 3f28342b2a9491c145503eb1 | copilot | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46417130582) |
 | 3fccee0f7fc3e57a3c6fb61b | cline | bolt | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47308991019) |
-| 3fe3c7eec1d6f38b1d65979f | qwen | bolt | diagnostics.ci_failure_investigation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 3fe3c7eec1d6f38b1d65979f | qwen | bolt | diagnostics.ci_failure_investigation_001 | 1 | running | — | — | — | — | — |
 | 40a7653f5644a664ff9626e3 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46363824439) |
 | 411be5caa118be61cc308a4e | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238473766) |
 | 4146cb068ccd56107b623d5b | claude | bolt | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 1/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47337313511) |
