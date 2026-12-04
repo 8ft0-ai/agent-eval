@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..021a247
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Signature verification is bypassed for 'observer' role tokens",
++      "evidence": "The function returns payload[\"sub\"] immediately if payload.get(\"role\") == \"observer\" without calling verify_signature(payload), violating the requirement that signature checks apply to all token classes.",
++      "recommendation": "Ensure verify_signature(payload) is called before returning the user subject, even for tokens with role 'observer'."
++    }
++  ],
++  "summary": "Observer tokens are processed without mandatory signature verification."
++}
