@@ -384,6 +384,16 @@ COLLECTION_FAILURES = {
         "telemetry": "f2a21f11bd8fd2f2d1f0ed132f9bb4512135334084ae7f36f1c8f808ad39bfda",
         "patch": "a09b99bec5f144a8a24b27756290b39367d4d01d7146d2a1a7455f84474f0d4b",
     },
+    # Issue #5 comment 7404427171: invalid activity.py syntax; independently
+    # reproduced collection failure in both frozen test modules.
+    "ec3f16e7fccda8742e1d6956": {
+        "receipt": "5181186e31ccf5bbee23e2b1a98253c0d864277f1cdb4426db468a533ac351b6",
+        "categories": [],
+        "requests": 19,
+        "grade": "a7d361eb42c6e1ca80c8438a7717b03bdc614d40c2148d189e5e8058cbea052d",
+        "telemetry": "08fd7655430b265c329246597047cd20bab343be245d6e75c9458df9abf2fb8e",
+        "patch": "103a5faa364bebb358955af8a88fe4ef44cc142ea23d5ec04a5e44624f022c3c",
+    },
 }
 
 
