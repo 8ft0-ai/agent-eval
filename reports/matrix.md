@@ -359,7 +359,7 @@ Known output token subtotal across graded tasks: 1174297 (coverage: 186/244 comp
 | 043365a38005512139a6ab08 | opencode | bolt | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47194955424) |
 | 044a63151acd1de5930b5123 | claude | lightning | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46771665547) |
 | 0528db74537ddc6164f63952 | mini | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220870128) |
-| 05787723a7f9d81130c95ef2 | opencode | bolt | performance.incremental_regression_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 05787723a7f9d81130c95ef2 | opencode | bolt | performance.incremental_regression_001 | 1 | running | — | — | — | — | — |
 | 0681a993690cd64e9a743fcc | opencode | lightning | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46210194976) |
 | 06c2e382b459ff65c026164e | pi | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46604177003) |
 | 071dfbaf5af6c3a8cc9a050b | opencode | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232324354) |
