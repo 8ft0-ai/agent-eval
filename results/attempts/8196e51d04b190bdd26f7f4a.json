@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "attempt_id": "8196e51d04b190bdd26f7f4a",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 47336371156,
+  "model": "bolt",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
