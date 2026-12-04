@@ -1148,6 +1148,97 @@ class ContinuationTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, "unsafe or unavailable frozen fixture"):
                 ws.verify(m, ident, config, record)
 
+    def test_http502_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=108)
+        self.copy_nonzero_incident()
+        incident = self.root / ws.INCIDENT
+        shutil.copyfile(ROOT / ws.INCIDENT, incident)
+        ident = "4e6c34d0af8bbb74c264c6d6"
+        original = self.receipt(ident).read_bytes()
+        config = dict(self.pending)[ident]
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(p.relative_to(root)).removeprefix("repo_before/"): p.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for p in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture), \
+             mock.patch.object(ws, "verify_frozen_fixture"):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (108, 107))
+            self.assertEqual(state["selected"], self.pending[108:172])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+        verified, kind = q.disposition(m, ident, config, 107, {}, 16)
+        self.assertEqual(kind, "scientific_terminal")
+        self.assertEqual(verified["grade"]["score_percent"], 100)
+        self.assertEqual(verified["provider_statuses"], [200]*6 + [502, 200, 200])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            path = self.root / "results" / folder / (ident + suffix)
+            raw = path.read_bytes()
+            path.write_bytes(raw + b" ")
+            with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                q.disposition(m, ident, config, 107, {}, 16)
+            path.write_bytes(raw)
+
+    def http502_evidence(self):
+        ident = "4e6c34d0af8bbb74c264c6d6"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        patch = (ROOT / "results/patches" / (ident + ".patch")).read_bytes()
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes().splitlines()]
+        return ident, config, record, events, patch
+
+    def test_http502_strict_continuation_semantics(self):
+        ident, config, record, events, patch = self.http502_evidence()
+        # Original publication is separately challenged in the full-prefix test.
+        # Here mutate copies and rehash their source ledger to exercise semantic checks.
+        with mock.patch.object(nc, "verify_publication"):
+            v10._verified_v11_http502_continuation(m, ident, config, record, events, patch)
+            for change in ({"failure_categories": ["upstream_transport"]},
+                           {"termination_reason": "provider_transient_exhausted"},
+                           {"clean_exit": False}, {"workflow_conclusion": "failure"},
+                           {"model_identity_qualification": "provider_route_alias_checkpoint_unverified"},
+                           {"status": "ungradeable"},
+                           {"provider_statuses": [502]+[200]*8},
+                           {"provider_statuses": [200]*8+[502]},
+                           {"provider_statuses": [200]*5+[502,502,200,200]},
+                           {"provider_statuses": [200]*5+[503,502,200,200]},
+                           {"candidate_telemetry_sha256": "0"*64},
+                           {"grade_sha256": "0"*64}):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    v10._verified_v11_http502_continuation(
+                        m, ident, config, {**record, **change}, events, patch)
+            for index, change in ((8, {"error": "timeout"}), (8, {"served_model": record["requested_model"]}),
+                                  (8, {"completion_tokens": 1}), (9, {"logical_request": 7}),
+                                  (9, {"retry_ordinal": 1}), (9, {"backoff_ms": 30000}),
+                                  (9, {"served_model": "wrong"})):
+                modified = json.loads(json.dumps(events))
+                modified[index]["data"].update(change)
+                new = dict(record)
+                new["candidate_telemetry_sha256"] = sha256(m.telemetry_encode(
+                    [e for e in modified if e["event_type"] not in {"code_change", "grader"}])).hexdigest()
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    v10._verified_v11_http502_continuation(m, ident, config, new, modified, patch)
+            modified = json.loads(json.dumps(events))
+            modified[-1]["data"]["test_outcome"] = "failed"
+            with self.assertRaisesRegex(RuntimeError, "independent grade evidence"):
+                v10._verified_v11_http502_continuation(m, ident, config, record, modified, patch)
+            with self.assertRaises(RuntimeError):
+                v10._verified_v11_http502_continuation(m, ident, config, record, events, patch+b"x")
+
+    def test_http502_not_relay_retry_or_legacy_admission(self):
+        ident, config, record, events, _ = self.http502_evidence()
+        llm = [e["data"] for e in events if e["event_type"] == "llm"]
+        with self.assertRaises(RuntimeError):
+            v10._verified_provider_recovery(record, llm, ident)
+        # An ungraded 502 must never enter the graded-only exception.
+        record.update(status="ungradeable", reason="no_public_grade")
+        self.receipt(ident).write_text(json.dumps(record))
+        with self.assertRaisesRegex(RuntimeError, "operational or provenance"):
+            v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
               mock.patch.object(m, "evaluate") as run,
