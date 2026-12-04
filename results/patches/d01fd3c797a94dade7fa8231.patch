@@ -1,0 +1,43 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..d4537cf 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -4,12 +4,31 @@ from .models import Record
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
+-    result = list(existing)
++    # Create a map of existing records for O(1) lookup by ID
++    existing_map = {r.record_id: r for r in existing}
++    # Initialize result with existing records
++    result_map = existing_map.copy()
++    
++    # Process updates, replacing the first match or appending new IDs
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        if update.record_id in result_map:
++            # Update wins if ID matches
++            result_map[update.record_id] = update
+         else:
+-            result.append(update)
+-    return result
++            # Append new ID
++            result_map[update.record_id] = update
++            
++    # Reconstruct the list preserving the original order of existing records
++    # and appending new ones at the end.
++    ordered_result = []
++    # 1. Add existing records in their original order
++    for r in existing:
++        ordered_result.append(r)
++        
++    # 2. Identify and append only truly new records (those not in original 'existing')
++    existing_ids = {r.record_id for r in existing}
++    for update in incoming:
++        if update.record_id not in existing_ids:
++            ordered_result.append(update)
++            
++    return ordered_result
