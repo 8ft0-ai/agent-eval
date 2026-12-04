@@ -443,7 +443,7 @@ Known output token subtotal across graded tasks: 1199371 (coverage: 193/251 comp
 | 3da44ee9dd1a43f51a7bb1a7 | cline | lightning | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46575969091) |
 | 3dbfac9430fd2ab9be6891d0 | opencode | bolt | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47193605192) |
 | 3f28342b2a9491c145503eb1 | copilot | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46417130582) |
-| 3fccee0f7fc3e57a3c6fb61b | cline | bolt | recovery.stale_handover_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 3fccee0f7fc3e57a3c6fb61b | cline | bolt | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
 | 40a7653f5644a664ff9626e3 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46363824439) |
 | 411be5caa118be61cc308a4e | cline | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238473766) |
 | 41798e8d8503fd5505922a93 | pi | ultra | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46413857173) |
