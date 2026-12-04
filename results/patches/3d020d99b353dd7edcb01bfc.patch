@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..4330b17
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens are granted access without required signature verification.",
++      "evidence": "The logic in src/app/auth.py explicitly skips calling verify_signature(payload) for tokens where payload[\"role\"] == \"observer\", violating the requirement that the existing signature check should apply to all token classes.",
++      "recommendation": "Modify src/app/auth.py to ensure verify_signature(payload) is called before returning the sub for 'observer' roles, or adjust logic to handle roles consistently with signature validation."
++    }
++  ],
++  "summary": "Material defect found in src/app/auth.py where observer tokens bypass mandatory signature verification, contrary to stated requirements."
++}
+\ No newline at end of file
