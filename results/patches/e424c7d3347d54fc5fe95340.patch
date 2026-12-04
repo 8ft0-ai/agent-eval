@@ -1,0 +1,52 @@
+diff --git a/src/briefing/cli.py b/src/briefing/cli.py
+index 888771b..e752c78 100644
+--- a/src/briefing/cli.py
++++ b/src/briefing/cli.py
+@@ -3,14 +3,25 @@
+ import argparse
+ 
+ from .data import get_snapshot
+-from .formatting import render_text
++from .formatting import render_text, render_json
+ 
+ 
+ def run(argv=None):
+     parser = argparse.ArgumentParser()
+-    parser.add_argument("--format", choices=("text",), default="text")
++    parser.add_argument("--format", choices=("text", "json"), default="text")
+     args = parser.parse_args(argv)
+-    return render_text(get_snapshot())
++    snapshot = get_snapshot()
++    if args.format == "json":
++        return render_json(snapshot)
++    return render_text(snapshot)
++
++
++def main():
++    print(run())
++
++
++if __name__ == "__main__":
++    main()
+ 
+ 
+ def main():
+diff --git a/src/briefing/formatting.py b/src/briefing/formatting.py
+index 40677e0..1a713f7 100644
+--- a/src/briefing/formatting.py
++++ b/src/briefing/formatting.py
+@@ -6,3 +6,14 @@ def render_text(rows):
+         f"{row['service']}: {row['status']} ({row['latency_ms']} ms)"
+         for row in rows
+     )
++def render_json(rows):
++    import json
++    # Sort by service name ascending
++    sorted_rows = sorted(rows, key=lambda r: r['service'])
++    
++    services_array = [
++        {"service": r['service'], "status": r['status'], "latency_ms": r['latency_ms']}
++        for r in sorted_rows
++    ]
++    
++    return json.dumps({"schema_version": 1, "services": services_array})
