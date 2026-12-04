@@ -1,0 +1,21 @@
+diff --git a/src/ledger/__init__.py b/src/ledger/__init__.py
+index b097a0b..10f500b 100644
+--- a/src/ledger/__init__.py
++++ b/src/ledger/__init__.py
+@@ -1 +1,16 @@
+ """Synthetic ledger package with two consumer entry points."""
++
++def select_entries(events, account_id):
++    """Selects and normalizes activity entries shared by API and CSV exporters."""
++    selected = []
++    for event in events:
++        if event.get("account_id") != account_id:
++            continue
++        selected.append({
++            "reference": str(event.get("reference", "")).strip(),
++            "occurred_at": event.get("occurred_at"),
++            "amount_cents": int(event.get("amount_cents", 0)),
++            "memo": str(event.get("memo", "")),
++        })
++    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    return selected
