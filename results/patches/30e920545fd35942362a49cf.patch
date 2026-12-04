@@ -1,0 +1,13 @@
+diff --git a/src/workspace_docs/service.py b/src/workspace_docs/service.py
+index 3befd9b..d77a999 100644
+--- a/src/workspace_docs/service.py
++++ b/src/workspace_docs/service.py
+@@ -28,6 +28,8 @@ class DocumentService:
+         if document is None:
+             raise DocumentNotFound(document_id)
+         return document
++        if document.workspace_id != workspace_id:
++            raise PermissionDenied(workspace_id)
+ 
+     def read(self, actor: Actor, workspace_id: str, document_id: str) -> dict:
+         doc = self._document_for_request(actor, workspace_id, document_id, "docs:read")
