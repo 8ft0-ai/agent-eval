@@ -1125,7 +1125,7 @@ class ContinuationTests(TestCase):
         task = "feature.minimal_report_format_001"
         root = "tasks/engineering/feature/minimal_report_format_001/"
         def entry(mode, size, path, kind="blob"):
-            return f"{mode} {kind} {'a'*40} {size}\\t{root}{path}\\0".encode()
+            return f"{mode} {kind} {'a'*40} {size}\t{root}{path}\0".encode()
         baseline = entry("100644", 4, "repo_before/src/x.py") + entry(
             "100644", 8, "visible_tests/test_x.py")
         with mock.patch.object(ws.subprocess, "run", return_value=SimpleNamespace(
