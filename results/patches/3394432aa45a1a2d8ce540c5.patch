@@ -1,0 +1,31 @@
+diff --git a/src/briefing/cli.py b/src/briefing/cli.py
+index 888771b..564e0e1 100644
+--- a/src/briefing/cli.py
++++ b/src/briefing/cli.py
+@@ -1,6 +1,7 @@
+ """Tiny status CLI without external dependencies."""
+ 
+ import argparse
++import json
+ 
+ from .data import get_snapshot
+ from .formatting import render_text
+@@ -8,9 +9,16 @@ from .formatting import render_text
+ 
+ def run(argv=None):
+     parser = argparse.ArgumentParser()
+-    parser.add_argument("--format", choices=("text",), default="text")
++    parser.add_argument("--format", choices=("text", "json"), default="text")
+     args = parser.parse_args(argv)
+-    return render_text(get_snapshot())
++    snapshot = get_snapshot()
++    if args.format == "text":
++        return render_text(snapshot)
++    elif args.format == "json":
++        import json
++        services = sorted(snapshot, key=lambda x: x['service'])
++        return json.dumps({"schema_version": 1, "services": services})
++    return render_text(snapshot)
+ 
+ 
+ def main():
