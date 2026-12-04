@@ -1,0 +1,11 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..528c36f
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,5 @@
++{
++  "verdict": "GO",
++  "findings": [],
++  "summary": "No material defects found; PR implements observer role and improves status formatting."
++}
