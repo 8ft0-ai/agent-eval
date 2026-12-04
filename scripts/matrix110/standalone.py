@@ -1178,8 +1178,9 @@ def main():
         p.error("configuration must be a short stable identifier")
     if args.auto_continue and (not args.publish or args.dry_run):
         p.error("--auto-continue requires live --publish")
-    if not 1 <= args.repeats <= 10 or not 1 <= args.max_cells <= 32:
-        p.error("repeats 1–10, max-cells 1–32")
+    if not 1 <= args.repeats <= 10 or not (
+            1 <= args.max_cells <= 32 or (args.v11_reviewed_batch and args.max_cells == 64)):
+        p.error("repeats 1–10, max-cells 1–32 (64 only via reviewed v11 gate)")
     agents = selected(args.agents, AGENTS, "agents")
     models = selected(args.models, MODELS, "models")
     tasks = selected(args.tasks, TASKS, "tasks")
