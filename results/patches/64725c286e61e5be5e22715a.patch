@@ -1,0 +1,26 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..875b714 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -4,12 +4,15 @@ from .models import Record
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+     """Preserve first-seen positions; updates replace the first matching ID."""
++    id_to_index = {record.record_id: i for i, record in enumerate(existing)}
+     result = list(existing)
++    new_records = []
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        if update.record_id in id_to_index:
++            index = id_to_index[update.record_id]
++            result[index] = update
+         else:
+-            result.append(update)
+-    return result
++            new_records.append(update)
++
++    return result + new_records
