@@ -166,6 +166,7 @@ def replay(files, raw):
         require(count > 0, "empty patch section")
         require(not new_eof or cursor == len(old), "source after new EOF")
         out.extend(old[cursor:])
+        require(all(line.endswith(b"\n") for line in out[:-1]), "source after unterminated line")
         result = b"".join(out)
         require(result != original, "no actual source change")
         if deleted:
