@@ -24,7 +24,9 @@ def diff(path, old, new):
         after.splitlines(keepends=True),
         fromfile=b"/dev/null" if old is None else ("a/" + path).encode(),
         tofile=b"/dev/null" if new is None else ("b/" + path).encode())
-    return prefix.encode() + b"".join(hunks)
+    return prefix.encode() + b"".join(
+        line if line.endswith(b"\n") else line + b"\n" + c.EOF_MARKER
+        for line in hunks)
 
 
 class StaticCollectionTests(TestCase):
@@ -113,3 +115,66 @@ class StaticCollectionTests(TestCase):
         patch += diff("src/unittest.py", None, self.bad)
         with self.assertRaisesRegex(c.Unproved, "new top-level"):
             c.prove(self.files, patch)
+
+    def test_eof_marker_exact_reconstruction(self):
+        for old, new in (
+            (self.old, self.bad.rstrip(b"\n")),
+            (self.old.rstrip(b"\n"), self.bad),
+            (self.old.rstrip(b"\n"), self.bad.rstrip(b"\n")),
+            (self.old.rstrip(b"\n"), self.old.replace(b"return 1", b"return 2").rstrip(b"\n")),
+            (self.old, self.old.rstrip(b"\n")),
+            (None, self.bad.rstrip(b"\n")),
+            (self.old.rstrip(b"\n"), None),
+        ):
+            files = dict(self.files)
+            if old is None:
+                del files[self.path]
+            else:
+                files[self.path] = old
+            patch = diff(self.path, old, new)
+            with self.subTest(old=old, new=new):
+                self.assertIn(c.EOF_MARKER, patch)
+                after, changed = c.replay(files, patch)
+                self.assertEqual(changed, {self.path})
+                self.assertEqual(after.get(self.path), new)
+
+    def test_eof_marker_misplacement_fails_closed(self):
+        patch = diff(self.path, self.old, self.bad.rstrip(b"\n"))
+        for invalid in (
+            patch.replace(c.EOF_MARKER, b""),
+            patch.replace(c.EOF_MARKER, c.EOF_MARKER * 2),
+            patch.replace(c.EOF_MARKER, b"").replace(
+                b"+       return 1\n", b"+       return 1\n" + c.EOF_MARKER),
+            patch.replace(c.EOF_MARKER, b"") + c.EOF_MARKER + b"trailing\n",
+            patch.rstrip(b"\n"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(c.Unproved):
+                c.replay(self.files, invalid)
+
+    def test_dormant_function_body_after_broken_import(self):
+        activity = "src/pkg/activity.py"
+        bad = b"def action():\n    \\\"\\\"\\\"broken\\\"\\\"\\\""
+        changed = b"from .activity import action\n\n" + self.old.replace(
+            b"return 1", b"return action()")
+        patch = diff(self.path, self.old, changed) + diff(activity, None, bad)
+        self.assertEqual(c.prove(self.files, patch), ("lexical_error", activity, 2))
+
+    def test_body_change_without_own_broken_import_stays_hold(self):
+        unused = "src/pkg/unused.py"
+        patch = diff(self.path, self.old, self.bad)
+        patch += diff(unused, self.files[unused], b"def unused():\n    return 5\n")
+        with self.assertRaisesRegex(c.Unproved, "changed executable source"):
+            c.prove(self.files, patch)
+
+    def test_changed_header_or_module_statement_stays_hold(self):
+        activity = "src/pkg/activity.py"
+        bad = b"def action():\n    \\\"\\\"\\\"broken\\\"\\\"\\\""
+        for changed in (
+            b"from .activity import action\n\n" + self.old.replace(b"def run():", b"def run(x=1):"),
+            b"from .activity import action\n\n@action()\n" + self.old,
+            b"from .activity import action\n\nvalue = 1\n" + self.old,
+            b"value = 1\nfrom .activity import action\n\n" + self.old,
+        ):
+            patch = diff(self.path, self.old, changed) + diff(activity, None, bad)
+            with self.subTest(changed=changed), self.assertRaises(c.Unproved):
+                c.prove(self.files, patch)
