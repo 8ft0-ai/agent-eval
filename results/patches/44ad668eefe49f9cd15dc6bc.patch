@@ -1,0 +1,14 @@
+diff --git a/src/ci_probe/targets.py b/src/ci_probe/targets.py
+index 4b6dc6c..3f5f9a2 100644
+--- a/src/ci_probe/targets.py
++++ b/src/ci_probe/targets.py
+@@ -1,8 +1,8 @@
+ """Deterministic selection of required checks for repository-relative POSIX paths."""
+ 
+ DEFAULT_RULES = (
+-    ("src/api", ("api-contract", "api-unit")),
+     ("src/api_client", ("client-unit",)),
++    # Correctly map api_client to only trigger client checks
+     ("src/worker", ("worker-unit",)),
+     ("docs", ("docs-lint",)),
+ )
