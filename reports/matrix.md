@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 44 | 66 | 67 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 44 | 67 | 67 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -34,7 +34,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | cline | 20/21/21 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
 | goose | 14/16/16 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
 | pi | 7/8/8 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
-| copilot | 8/8/8 | 7/8/8 | 0/0/1 | 0/0/0 | 0/0/0 |
+| copilot | 8/8/8 | 7/8/8 | 0/1/1 | 0/0/0 | 0/0/0 |
 | claude | 7/8/8 | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 | continue | 8/8/8 | 8/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 | qwen | 8/8/8 | 7/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
@@ -43,7 +43,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 309; historical/unavailable: 3.
+Instrumented: 310; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -134,6 +134,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 3d020d99b353dd7edcb01bfc | 5 | 0 | 0.0 | 1579.0 | 8377.6 | 17550 | 1187 | 17550 | 1187 | 1.0 |
 | 3da44ee9dd1a43f51a7bb1a7 | 14 | 0 | 0.0 | 899.5 | 8582.6 | 100600 | 4062 | 100600 | 4062 | 1.0 |
 | 3dbfac9430fd2ab9be6891d0 | 9 | 0 | 0.0 | 386.0 | 3848.2 | 23452 | 684 | 23452 | 684 | 1.0 |
+| 3df3a07ffab482ebdaf554db | 13 | 0 | 0.0 | 1978.0 | 4710.0 | 191420 | 1709 | 191420 | 1709 | 1.0 |
 | 3f28342b2a9491c145503eb1 | 15 | 0 | 0.0 | 3910.0 | 12514.0 | 264919 | 2861 | 264919 | 2861 | 1.0 |
 | 3fccee0f7fc3e57a3c6fb61b | 8 | 0 | 0.0 | 3532.0 | 7152.4 | 33770 | 2268 | 33770 | 2268 | 1.0 |
 | 40a7653f5644a664ff9626e3 | 14 | 1 | 0.0714 | 2602.5 | 10281.1 | — | — | 58246 | 2321 | 1.0 |
@@ -372,7 +373,7 @@ Known output token subtotal across graded tasks: 1232006 (coverage: 208/266 comp
 | cline | 37 | 34 | 33 | 37 | 37 | 0 |
 | goose | 32 | 28 | 29 | 32 | 32 | 0 |
 | pi | 24 | 21 | 24 | 24 | 24 | 0 |
-| copilot | 17 | 15 | 16 | 16 | 16 | 0 |
+| copilot | 17 | 15 | 17 | 17 | 17 | 0 |
 | claude | 16 | 14 | 16 | 16 | 16 | 0 |
 | continue | 16 | 16 | 10 | 16 | 16 | 0 |
 | qwen | 16 | 15 | 16 | 16 | 16 | 0 |
@@ -468,7 +469,7 @@ Known output token subtotal across graded tasks: 1232006 (coverage: 208/266 comp
 | 3d020d99b353dd7edcb01bfc | cline | bolt | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47308735435) |
 | 3da44ee9dd1a43f51a7bb1a7 | cline | lightning | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46575969091) |
 | 3dbfac9430fd2ab9be6891d0 | opencode | bolt | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47193605192) |
-| 3df3a07ffab482ebdaf554db | copilot | bolt | root_cause.relay_request_correlation_001 | 1 | running | — | — | — | — | — |
+| 3df3a07ffab482ebdaf554db | copilot | bolt | root_cause.relay_request_correlation_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47323260692) |
 | 3f28342b2a9491c145503eb1 | copilot | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46417130582) |
 | 3fccee0f7fc3e57a3c6fb61b | cline | bolt | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47308991019) |
 | 40a7653f5644a664ff9626e3 | opencode | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46363824439) |
