@@ -1,0 +1,115 @@
+"""Offline static proof challenges; no candidate module is imported."""
+import difflib
+from unittest import TestCase
+
+from scripts.matrix110 import v11_collection as c
+
+
+def diff(path, old, new):
+    before = old or b""
+    after = new or b""
+    old_oid = c.blob(before) if old is not None else "0" * 40
+    new_oid = c.blob(after) if new is not None else "0" * 40
+    prefix = f"diff --git a/{path} b/{path}\n"
+    mode = ""
+    if old is None:
+        prefix += "new file mode 100644\n"
+    elif new is None:
+        prefix += "deleted file mode 100644\n"
+    else:
+        mode = " 100644"
+    prefix += f"index {old_oid[:7]}..{new_oid[:7]}{mode}\n"
+    hunks = difflib.diff_bytes(
+        difflib.unified_diff, before.splitlines(keepends=True),
+        after.splitlines(keepends=True),
+        fromfile=b"/dev/null" if old is None else ("a/" + path).encode(),
+        tofile=b"/dev/null" if new is None else ("b/" + path).encode())
+    return prefix.encode() + b"".join(hunks)
+
+
+class StaticCollectionTests(TestCase):
+    def setUp(self):
+        self.path = "src/pkg/service.py"
+        self.old = b"def run():\n    if True:\n        return 1\n    return 0\n"
+        self.bad = b"def run():\n    if True:\n       return 1\n      return 0\n"
+        self.files = {
+            "src/pkg/__init__.py": b"",
+            self.path: self.old,
+            "src/pkg/unused.py": b"def unused():\n    return 2\n",
+            "tests/test_service.py": b"from pkg.service import run\n\ndef test_run():\n    assert run() == 1\n",
+        }
+
+    def test_required_indentation_error(self):
+        self.assertEqual(c.prove(self.files, diff(self.path, self.old, self.bad)),
+                         ("lexical_error", self.path, 4))
+
+    def test_required_deleted_or_emptied_module(self):
+        self.assertEqual(c.prove(self.files, diff(self.path, self.old, None)),
+                         ("deleted_module", self.path, 0))
+        self.assertEqual(c.prove(self.files, diff(self.path, self.old, b"")),
+                         ("empty_module", self.path, 0))
+
+    def test_invalid_new_module_reached_through_leading_import(self):
+        activity = "src/pkg/activity.py"
+        patch = diff(self.path, self.old, b"from .activity import action\n\n" + self.old)
+        patch += diff(activity, None, b"def action():\n    \\\"\\\"\\\"broken\\\"\\\"\\\"\n")
+        witness = c.prove(self.files, patch)
+        self.assertEqual(witness, ("lexical_error", activity, 2))
+
+    def test_valid_logic_failure_is_not_collection_proof(self):
+        with self.assertRaises(c.Unproved):
+            c.prove(self.files, diff(self.path, self.old, self.old.replace(b"return 1", b"return 2")))
+
+    def test_unused_invalid_module_not_proved(self):
+        other = "src/pkg/unused.py"
+        with self.assertRaisesRegex(c.Unproved, "no broken module required"):
+            c.prove(self.files, diff(other, self.files[other], self.bad))
+
+    def test_empty_module_plain_import_not_proved(self):
+        self.files["tests/test_service.py"] = b"import pkg.service\n"
+        with self.assertRaisesRegex(c.Unproved, "no broken module required"):
+            c.prove(self.files, diff(self.path, self.old, b""))
+
+    def test_conditional_import_not_proved(self):
+        self.files["tests/test_service.py"] = b"if False:\n    from pkg.service import run\n"
+        with self.assertRaisesRegex(c.Unproved, "no broken module required"):
+            c.prove(self.files, diff(self.path, self.old, self.bad))
+
+    def test_competing_executable_change_fails_closed(self):
+        other = "src/pkg/unused.py"
+        patch = diff(self.path, self.old, self.bad)
+        patch += diff(other, self.files[other], b"raise RuntimeError('not executed')\n")
+        with self.assertRaisesRegex(c.Unproved, "changed executable source"):
+            c.prove(self.files, patch)
+
+    def test_package_init_change_fails_closed(self):
+        path = "src/pkg/__init__.py"
+        patch = diff(self.path, self.old, self.bad)
+        patch += diff(path, b"", b"pass\n")
+        with self.assertRaisesRegex(c.Unproved, "changed package initialisation"):
+            c.prove(self.files, patch)
+
+    def test_untrusted_or_unbound_patch_rejected(self):
+        patch = diff(self.path, self.old, self.bad)
+        candidates = (
+            patch.replace(b"index " + c.blob(self.old)[:7].encode(), b"index fffffff", 1),
+            patch.replace(c.blob(self.bad)[:7].encode(), b"fffffff", 1),
+            patch.replace(b"src/pkg/service.py", b"src/../pkg/service.py"),
+            patch.replace(b"@@ -1,4 +1,4 @@", b"@@ -2,4 +1,4 @@"),
+            patch + patch,
+            patch + b"unexpected trailing content\n",
+        )
+        for bad in candidates:
+            with self.subTest(patch=bad), self.assertRaises(c.Unproved):
+                c.prove(self.files, bad)
+
+    def test_nonleading_import_not_proved(self):
+        self.files["tests/test_service.py"] = b"value = 1\nfrom pkg.service import run\n"
+        with self.assertRaisesRegex(c.Unproved, "no broken module required"):
+            c.prove(self.files, diff(self.path, self.old, self.bad))
+
+    def test_new_top_level_shadow_module_rejected(self):
+        patch = diff(self.path, self.old, self.bad)
+        patch += diff("src/unittest.py", None, self.bad)
+        with self.assertRaisesRegex(c.Unproved, "new top-level"):
+            c.prove(self.files, patch)
