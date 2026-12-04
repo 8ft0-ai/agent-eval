@@ -1,0 +1,13 @@
+diff --git a/src/ci_probe/targets.py b/src/ci_probe/targets.py
+index 4b6dc6c..cc8d6ab 100644
+--- a/src/ci_probe/targets.py
++++ b/src/ci_probe/targets.py
+@@ -13,6 +13,7 @@ def select_checks(changed_paths, rules=DEFAULT_RULES):
+     selected = set()
+     for path in changed_paths:
+         for root, checks in rules:
+-            if path.startswith(root):
++            if path.startswith(root) and (len(path) == len(root) or path[len(root)] == '/'):
++                selected.update(checks)
+                 selected.update(checks)
+     return tuple(sorted(selected))
