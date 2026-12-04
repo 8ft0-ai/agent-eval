@@ -6,7 +6,8 @@
   "model": "bolt",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 47435116440,
   "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "recovery.stale_handover_001"
 }
