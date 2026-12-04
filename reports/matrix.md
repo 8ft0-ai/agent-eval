@@ -589,7 +589,7 @@ Known output token subtotal across graded tasks: 1217006 (coverage: 199/257 comp
 | b09246ea9c65a79e70f24363 | mini | bolt | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | unclean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47261311162) |
 | b196417e0a00913a3fba460b | goose | ultra | feature.minimal_report_format_001 | 1 | graded | — | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46242762802) |
 | b2e418d186d7d0385988bf91 | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46364401646) |
-| b3e32704654083d06f2ba4eb | goose | bolt | recovery.stale_handover_001 | 1 | dispatch_intent | — | — | — | — | — |
+| b3e32704654083d06f2ba4eb | goose | bolt | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
 | b4618b0f7d03413a2d1826c5 | qwen | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46438235547) |
 | b7dc8a77c698dba9c31e8be9 | opencode | lightning | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46554945845) |
 | b82700f230ec8b137e06c302 | aider | lightning | review.unsigned_observer_token_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47040717887) |
