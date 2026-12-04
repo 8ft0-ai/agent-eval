@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..6b55bac
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass required signature verification.",
++      "evidence": "The logic in user_from_token returns immediately if payload.get(\"role\") == \"observer\", skipping the call to verify_signature(payload).",
++      "recommendation": "Move signature verification before checking for observer role, or ensure verification is run for all roles before returning sub."
++    }
++  ],
++  "summary": "Observer role tokens in auth.py currently bypass the required signature verification."
++}
+\ No newline at end of file
