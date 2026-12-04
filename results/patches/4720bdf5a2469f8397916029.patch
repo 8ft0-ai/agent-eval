@@ -1,0 +1,13 @@
+diff --git a/src/briefing/cli.py b/src/briefing/cli.py
+index 888771b..3a9037b 100644
+--- a/src/briefing/cli.py
++++ b/src/briefing/cli.py
+@@ -8,7 +8,7 @@ from .formatting import render_text
+ 
+ def run(argv=None):
+     parser = argparse.ArgumentParser()
+-    parser.add_argument("--format", choices=("text",), default="text")
++    parser.add_argument("--format", choices=("text", "json"), default="text")
+     args = parser.parse_args(argv)
+     return render_text(get_snapshot())
+ 
