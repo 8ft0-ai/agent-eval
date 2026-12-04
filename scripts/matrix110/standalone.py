@@ -1116,6 +1116,8 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     if REF == "standalone-public-v11":
         from scripts.matrix110 import v11_nochange
         v11_nochange.capture(record, receipt, candidate, grade_artifact)
+        from scripts.matrix110 import v11_workspace
+        v11_workspace.capture(record, receipt, candidate, grade_artifact)
     save(path, record, publish)
 
 
