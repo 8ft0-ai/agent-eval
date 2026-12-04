@@ -1,0 +1,84 @@
+diff --git a/src/ledger/__init__.py b/src/ledger/__init__.py
+index b097a0b..be93c69 100644
+--- a/src/ledger/__init__.py
++++ b/src/ledger/__init__.py
+@@ -1 +1,9 @@
+-"""Synthetic ledger package with two consumer entry points."""
++from .api import list_activity
++from .csv_export import export_activity_csv
++from .activity import select_entries
++
++__all__ = [
++    "list_activity",
++    "export_activity_csv",
++    "select_entries",
++]
+diff --git a/src/ledger/activity.py b/src/ledger/activity.py
+new file mode 100644
+index 0000000..4e003fa
+--- /dev/null
++++ b/src/ledger/activity.py
+@@ -0,0 +1,19 @@
++"""Canonical function for selecting and normalizing ledger entries."""
++
++def select_entries(events, account_id):
++    """
++    Selects, normalizes, and stably sorts activity records for a given account ID.
++    Returns a list of normalized dictionaries.
++    """
++    selected = []
++    for event in events:
++        if event["account_id"] != account_id:
++            continue
++        selected.append({
++            "reference": str(event["reference"]).strip(),
++            "occurred_at": event["occurred_at"],
++            "amount_cents": int(event["amount_cents"]),
++            "memo": str(event.get("memo", "")),
++        })
++    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    return selected
+diff --git a/src/ledger/api.py b/src/ledger/api.py
+index df98ae8..122a338 100644
+--- a/src/ledger/api.py
++++ b/src/ledger/api.py
+@@ -3,15 +3,5 @@
+ 
+ def list_activity(events, account_id):
+     """Select activity records in stable chronological order."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    selected = ledger.activity.select_entries(events, account_id)
+     return selected
+diff --git a/src/ledger/csv_export.py b/src/ledger/csv_export.py
+index 7664a1b..0f6ed5a 100644
+--- a/src/ledger/csv_export.py
++++ b/src/ledger/csv_export.py
+@@ -5,17 +5,7 @@ from io import StringIO
+ 
+ def export_activity_csv(events, account_id):
+     """Export matching activity using the stable public CSV schema."""
+-    selected = []
+-    for event in events:
+-        if event["account_id"] != account_id:
+-            continue
+-        selected.append({
+-            "reference": str(event["reference"]).strip(),
+-            "occurred_at": event["occurred_at"],
+-            "amount_cents": int(event["amount_cents"]),
+-            "memo": str(event.get("memo", "")),
+-        })
+-    selected.sort(key=lambda row: (row["occurred_at"], row["reference"]))
++    selected = ledger.activity.select_entries(events, account_id)
+     output = StringIO()
+     writer = csv.writer(output, lineterminator="\n")
+     writer.writerow(("reference", "occurred_at", "amount_cents", "memo"))
