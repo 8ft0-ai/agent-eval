@@ -7,6 +7,7 @@ from scripts.matrix110 import v11_registration as reg
 from scripts.matrix110 import v10_reviewed_batch as v10
 from scripts.matrix110 import v11_nochange as nochange
 from scripts.matrix110 import v11_patch_rejection as patch_rejection
+from scripts.matrix110 import v11_collection as collection
 
 # Issue #5 comment 7366784026: independently retrieved original timeout receipt.
 KNOWN_TIMEOUT = "94b6be5fd4453ee62148687d"
@@ -130,6 +131,14 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
         if index >= nochange.FIRST_FUTURE_INDEX:
             nochange.verify_publication(m, ident, config, record)
         return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"
+    # Original collection-failure evidence must never enter an alternative
+    # no-change or quarantine classification. Previously adjudicated pins
+    # retain precedence; every new incident must establish a static witness.
+    if (record.get("reason") == "test_integrity_failure"
+            or (isinstance(record.get("grade"), dict)
+                and record["grade"].get("reason") == "test_integrity_failure")):
+        terminal, witness = collection.verify(m, ident, config, record)
+        return terminal, "scientific_collection_failure"
     if ident == patch_rejection.KNOWN:
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
