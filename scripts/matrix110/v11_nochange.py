@@ -76,7 +76,8 @@ def verify_publication(m, ident, config, record):
                    or any(x.get(k) != v for k, v in config.items())
                    or type(x.get("dispatch_baseline")) is not int
                    or x["dispatch_baseline"] != record.get("dispatch_baseline")
-                   or FIELD in x for x in (intent, running))):
+                   or FIELD in x or "workspace_rejection_attestation" in x
+                   for x in (intent, running))):
         reject(ident, "invalid terminal publication lifecycle")
 
 

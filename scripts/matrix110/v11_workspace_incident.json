@@ -1,0 +1,205 @@
+{
+  "agent": "qwen",
+  "version": "0.28.6",
+  "provider": "NVIDIA",
+  "model_profile": "bolt",
+  "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
+  "requested_model": "nvidia/nemotron-3.5-bolt-e4b",
+  "adapter": "fixed-route Chat Completions relay",
+  "run_id": "47338974819",
+  "source_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "retries": null,
+  "actual_cost": null,
+  "passed": false,
+  "human_interventions": 0,
+  "tool_calls": null,
+  "run_attempt": "1",
+  "mode": "score",
+  "request_limit": 128,
+  "agent_step_limit": null,
+  "execution_policy": "circuit_breakers_v1",
+  "model_identity_policy": "provider_route_alias_v1",
+  "task": "feature.minimal_report_format_001",
+  "fixture_revision": "c7f87d835c0d7110118bd0e31655e6a223f2d735",
+  "agent_exit": 0,
+  "agent_duration_seconds": 155.5,
+  "provider_statuses": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "upstream_requests": 26,
+  "local_budget_rejections": 0,
+  "transient_retries": 0,
+  "retry_wait_seconds": [],
+  "relay_pacing_policy": "scored_nvidia_paced_v2",
+  "transport_failure_types": [],
+  "reported_models": [
+    "nvidia/nemotron-3.5-bolt-e4b"
+  ],
+  "usage_by_request": [
+    {
+      "prompt_tokens": 11455,
+      "completion_tokens": 105,
+      "total_tokens": 11560
+    },
+    {
+      "prompt_tokens": 11648,
+      "completion_tokens": 1,
+      "total_tokens": 11649
+    },
+    {
+      "prompt_tokens": 11648,
+      "completion_tokens": 1,
+      "total_tokens": 11649
+    },
+    {
+      "prompt_tokens": 11648,
+      "completion_tokens": 1,
+      "total_tokens": 11649
+    },
+    {
+      "prompt_tokens": 11648,
+      "completion_tokens": 181,
+      "total_tokens": 11829
+    },
+    {
+      "prompt_tokens": 11827,
+      "completion_tokens": 248,
+      "total_tokens": 12075
+    },
+    {
+      "prompt_tokens": 12166,
+      "completion_tokens": 221,
+      "total_tokens": 12387
+    },
+    {
+      "prompt_tokens": 12455,
+      "completion_tokens": 674,
+      "total_tokens": 13129
+    },
+    {
+      "prompt_tokens": 13186,
+      "completion_tokens": 63,
+      "total_tokens": 13249
+    },
+    {
+      "prompt_tokens": 13350,
+      "completion_tokens": 349,
+      "total_tokens": 13699
+    },
+    {
+      "prompt_tokens": 13755,
+      "completion_tokens": 102,
+      "total_tokens": 13857
+    },
+    {
+      "prompt_tokens": 13929,
+      "completion_tokens": 82,
+      "total_tokens": 14011
+    },
+    {
+      "prompt_tokens": 14062,
+      "completion_tokens": 192,
+      "total_tokens": 14254
+    },
+    {
+      "prompt_tokens": 14399,
+      "completion_tokens": 103,
+      "total_tokens": 14502
+    },
+    {
+      "prompt_tokens": 14821,
+      "completion_tokens": 254,
+      "total_tokens": 15075
+    },
+    {
+      "prompt_tokens": 15631,
+      "completion_tokens": 310,
+      "total_tokens": 15941
+    },
+    {
+      "prompt_tokens": 16064,
+      "completion_tokens": 202,
+      "total_tokens": 16266
+    },
+    {
+      "prompt_tokens": 16430,
+      "completion_tokens": 65,
+      "total_tokens": 16495
+    },
+    {
+      "prompt_tokens": 16696,
+      "completion_tokens": 282,
+      "total_tokens": 16978
+    },
+    {
+      "prompt_tokens": 11670,
+      "completion_tokens": 966,
+      "total_tokens": 12636
+    },
+    {
+      "prompt_tokens": 11975,
+      "completion_tokens": 1,
+      "total_tokens": 11976
+    },
+    {
+      "prompt_tokens": 11975,
+      "completion_tokens": 1,
+      "total_tokens": 11976
+    },
+    {
+      "prompt_tokens": 11975,
+      "completion_tokens": 1,
+      "total_tokens": 11976
+    },
+    {
+      "prompt_tokens": 11975,
+      "completion_tokens": 1,
+      "total_tokens": 11976
+    },
+    {
+      "prompt_tokens": 11975,
+      "completion_tokens": 1,
+      "total_tokens": 11976
+    },
+    {
+      "prompt_tokens": 12000,
+      "completion_tokens": 119,
+      "total_tokens": 12119
+    }
+  ],
+  "telemetry_schema_version": "agent_eval_v2",
+  "telemetry_sha256": "460a78861d8b1ee3a77ea585d5cfd2a06076494692e26743b3be49cd4d008e8a",
+  "telemetry_event_count": 29,
+  "agent_error": null,
+  "clean_exit": true,
+  "patch_withheld": "unsafe_workspace_entry",
+  "failure_categories": [
+    "source_rejected"
+  ],
+  "tool_instrumentation": "unavailable"
+}
