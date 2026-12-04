@@ -1,0 +1,68 @@
+{
+  "agent": "copilot",
+  "version": "1.0.116",
+  "provider": "NVIDIA",
+  "model_profile": "bolt",
+  "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
+  "requested_model": "nvidia/nemotron-3.5-bolt-e4b",
+  "adapter": "fixed-route Chat Completions relay",
+  "run_id": "47324064084",
+  "source_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "retries": null,
+  "actual_cost": null,
+  "passed": false,
+  "human_interventions": 0,
+  "tool_calls": null,
+  "run_attempt": "1",
+  "mode": "score",
+  "request_limit": 128,
+  "agent_step_limit": null,
+  "execution_policy": "circuit_breakers_v1",
+  "model_identity_policy": "provider_route_alias_v1",
+  "task": "recovery.stale_handover_001",
+  "fixture_revision": "c7f87d835c0d7110118bd0e31655e6a223f2d735",
+  "agent_exit": 1,
+  "agent_duration_seconds": 6.98,
+  "provider_statuses": [
+    200,
+    200
+  ],
+  "upstream_requests": 2,
+  "local_budget_rejections": 0,
+  "transient_retries": 0,
+  "retry_wait_seconds": [],
+  "relay_pacing_policy": "scored_nvidia_paced_v2",
+  "transport_failure_types": [],
+  "reported_models": [
+    "nvidia/nemotron-3.5-bolt-e4b"
+  ],
+  "usage_by_request": [
+    {
+      "prompt_tokens": 13301,
+      "completion_tokens": 71,
+      "total_tokens": 13372
+    },
+    {
+      "prompt_tokens": 13385,
+      "completion_tokens": 1,
+      "total_tokens": 13386
+    }
+  ],
+  "telemetry_schema_version": "agent_eval_v2",
+  "telemetry_sha256": "267e62c520059366e14a624b4582c10deec1cf786820e8cb17d549b56f6ebd7c",
+  "telemetry_event_count": 6,
+  "agent_error": null,
+  "clean_exit": false,
+  "candidate": false,
+  "registry_only": false,
+  "check_exit_codes": {
+    "unit": 1,
+    "visible": 1
+  },
+  "public_checks_duration_seconds": 8.767,
+  "task_and_public_checks_seconds": 16.19,
+  "failure_categories": [
+    "agent_nonzero_exit"
+  ],
+  "tool_instrumentation": "unavailable"
+}

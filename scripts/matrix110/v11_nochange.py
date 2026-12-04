@@ -11,6 +11,12 @@ KNOWN = "3c266384a41652271d419f98"
 KNOWN_RECEIPT = "1c344eb07744fdf80219441ae90d2faab8b8a71eb7713f876e55e0abac13880d"
 KNOWN_ORIGINAL = "9649fb49078f01f043f5df99f1160b8c3f0988d82c12db3231d8acba225dce84"
 INCIDENT = "scripts/matrix110/v11_nochange_incident.json"
+# Only the pre-upgrade nonzero incident needs an external original receipt.
+# Future outcomes are captured directly at their first terminal publication.
+KNOWN_NONZERO = "fe32d8d73665b6a5510f8f99"
+KNOWN_NONZERO_RECEIPT = "51927cd8d892605ef445a336893b17aeb9941191a8d5df3c602000f7472cf4b4"
+KNOWN_NONZERO_ORIGINAL = "89925b884c477697585eda4841a7c9a4021422d7cb0c74e55d66215cba11f285"
+NONZERO_INCIDENT = "scripts/matrix110/v11_nochange_nonzero_incident.json"
 FIELD = "no_change_attestation"
 # All cells after the incident use the new publication contract. Checking
 # other terminal classifications too prevents deleting an attestation to
@@ -74,23 +80,40 @@ def verify_publication(m, ident, config, record):
         reject(ident, "invalid terminal publication lifecycle")
 
 
+def exit_contract(record):
+    """Only normal exit 0 or ordinary exit 1, never signal/budget exits."""
+    code = record.get("agent_exit")
+    if (type(code) is not int or code not in (0, 1)
+            or record.get("clean_exit") is not (code == 0)
+            or record.get("failure_categories") != ([] if code == 0 else ["agent_nonzero_exit"])
+            or record.get("termination_reason") is not None):
+        return None
+    return code
+
+
+def attestation_exit_fields(code):
+    # Preserve every existing v1 clean-exit attestation byte-for-byte.
+    return ({"schema": "v11_no_change_v1"} if code == 0 else
+            {"schema": "v11_no_change_v2", "agent_exit": 1, "clean_exit": False,
+             "failure_categories": ["agent_nonzero_exit"]})
+
+
 def project(receipt, record, raw_hash):
     """Validate original runner attestation, retain only content-free facts."""
     model = record.get("requested_model")
     requests = record.get("requests")
     checks = receipt.get("check_exit_codes")
-    if (receipt.get("candidate") is not False
+    code = exit_contract(record)
+    if (code is None or exit_contract(receipt) != code
+            or receipt.get("candidate") is not False
             or receipt.get("registry_only") is not False
             or receipt.get("passed") is not False
-            or receipt.get("clean_exit") is not True
-            or type(receipt.get("agent_exit")) is not int or receipt["agent_exit"] != 0
             or not isinstance(checks, dict) or set(checks) != {"unit", "visible"}
             or any(type(x) is not int or x not in (0, 1) for x in checks.values())
             or 1 not in checks.values()
             or any(receipt.get(k) is not None for k in (
                 "patch_withheld", "harness_error", "telemetry_error", "agent_error",
                 "termination_reason"))
-            or receipt.get("failure_categories") != []
             or receipt.get("transport_failure_types") != []
             or receipt.get("retry_wait_seconds") != []
             or any(type(receipt.get(k)) is not int or receipt[k] != 0 for k in (
@@ -121,7 +144,7 @@ def project(receipt, record, raw_hash):
             or not isinstance(raw_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_hash)):
         return None
     # Never retain arbitrary diagnostic strings, source, response text or credentials.
-    return {"schema": "v11_no_change_v1", "original_receipt_sha256": raw_hash,
+    return {**attestation_exit_fields(code), "original_receipt_sha256": raw_hash,
             "candidate": False, "registry_only": False, "passed": False,
             "check_exit_codes": checks, "run_id": receipt["run_id"],
             "source_revision": reg.RUNNER,
@@ -139,7 +162,17 @@ def capture(record, receipt, candidate, grade_artifact):
             or record.get("reason") != "no_public_grade"
             or set(candidate) != {"run.json", "telemetry.jsonl"} or grade_artifact):
         return
-    attestation = project(receipt, record, digest(candidate["run.json"]))
+    # Bind the projected fields to the actual candidate bytes rather than a
+    # caller-supplied replacement object, and exclude absent/corrupt evidence.
+    try:
+        original = json.loads(candidate["run.json"])
+        if (json.dumps(original, sort_keys=True) != json.dumps(receipt, sort_keys=True)
+                or digest(candidate["telemetry.jsonl"]) != record.get("candidate_telemetry_sha256")
+                or record.get("telemetry_sha256") != record.get("candidate_telemetry_sha256")):
+            return
+    except (ValueError, TypeError):
+        return
+    attestation = project(original, record, digest(candidate["run.json"]))
     if attestation is not None:
         record[FIELD] = attestation
 
@@ -148,7 +181,8 @@ def verify(m, ident, config, record):
     model = v10.STANDING_MODELS[config["model"]]
     requests = record.get("requests")
     run, baseline = record.get("run_id"), record.get("dispatch_baseline")
-    if (record.get("attempt_id") != ident
+    code = exit_contract(record)
+    if (code is None or record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
             or config.get("configuration") != reg.CONFIGURATION
             or config.get("runner_revision") != reg.RUNNER
@@ -156,11 +190,7 @@ def verify(m, ident, config, record):
             or record.get("protocol") != m.PROTOCOL
             or record.get("status") != "ungradeable"
             or record.get("reason") != "no_public_grade"
-            or record.get("failure_categories") != []
             or record.get("workflow_conclusion") != "failure"
-            or record.get("clean_exit") is not True
-            or type(record.get("agent_exit")) is not int or record["agent_exit"] != 0
-            or record.get("termination_reason") is not None
             or record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
             or type(run) is not int or type(baseline) is not int or not 0 <= baseline < run
             or record.get("requested_model") != model
@@ -187,12 +217,21 @@ def verify(m, ident, config, record):
         att = project(json.loads(incident.read_bytes()), record, KNOWN_ORIGINAL)
     else:
         verify_publication(m, ident, config, record)
-        att = record.get(FIELD)
+        if ident == KNOWN_NONZERO:
+            path = m.ROOT / "results/attempts" / (ident + ".json")
+            incident = m.ROOT / NONZERO_INCIDENT
+            if (digest(path.read_bytes()) != KNOWN_NONZERO_RECEIPT
+                    or not incident.is_file() or incident.is_symlink()
+                    or digest(incident.read_bytes()) != KNOWN_NONZERO_ORIGINAL):
+                reject(ident, "pinned nonzero incident changed")
+            att = project(json.loads(incident.read_bytes()), record, KNOWN_NONZERO_ORIGINAL)
+        else:
+            att = record.get(FIELD)
     if not isinstance(att, dict):
         reject(ident, "missing original no-change attestation")
     checks = att.get("check_exit_codes")
     original_hash = att.get("original_receipt_sha256")
-    expected_att = {"schema": "v11_no_change_v1", "original_receipt_sha256": original_hash,
+    expected_att = {**attestation_exit_fields(code), "original_receipt_sha256": original_hash,
             "candidate": False, "registry_only": False, "passed": False,
             "check_exit_codes": checks, "run_id": str(run), "source_revision": reg.RUNNER,
             "telemetry_sha256": record.get("candidate_telemetry_sha256"),
@@ -201,6 +240,8 @@ def verify(m, ident, config, record):
             "task": config["task"], "requested_model": model, "upstream_requests": requests}
     if (att != expected_att
             or any(att.get(k) is not False for k in ("candidate", "registry_only", "passed"))
+            or (code == 1 and (type(att.get("agent_exit")) is not int
+                               or att.get("clean_exit") is not False))
             or type(att.get("telemetry_event_count")) is not int
             or type(att.get("upstream_requests")) is not int
             or not isinstance(original_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", original_hash)
@@ -226,11 +267,14 @@ def verify(m, ident, config, record):
     agent = [e["data"] for e in events if e["event_type"] == "agent"]
     validation = [e["data"] for e in events if e["event_type"] == "validation"]
     llm = [e["data"] for e in events if e["event_type"] == "llm"]
+    outcome = "ok" if code == 0 else "failed"
+    phase = "completion" if code == 0 else "termination"
     if (any(e["event_type"] in {"code_change", "grader"} for e in events)
-            or [e.get("phase") for e in agent] != ["setup", "execution", "completion"]
-            or [e.get("outcome") for e in agent] != ["ok", "ok", "ok"]
-            or type(agent[1].get("exit_code")) is not int or agent[1]["exit_code"] != 0
-            or agent[1].get("interventions") != 0 or agent[2].get("termination") is not None
+            or [e.get("phase") for e in agent] != ["setup", "execution", phase]
+            or [e.get("outcome") for e in agent] != ["ok", outcome, outcome]
+            or type(agent[1].get("exit_code")) is not int or agent[1]["exit_code"] != code
+            or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
+            or agent[2].get("termination") is not None
             or validation != [{"phase": "public_checks", "outcome": "failed"}]
             or any(e["status"] != 200 or e["error"] is not None or e["served_model"] != model
                    or e["logical_request"] != i or e["retry_ordinal"] != 0

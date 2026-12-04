@@ -141,7 +141,8 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
         return terminal, "scientific_collection_failure"
     if ident == patch_rejection.KNOWN:
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
-    if ident == nochange.KNOWN or (ident != KNOWN_TIMEOUT and nochange.FIELD in record):
+    if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO}
+            or (ident != KNOWN_TIMEOUT and nochange.FIELD in record)):
         return nochange.verify(m, ident, config, record), "scientific_no_change"
     if index >= nochange.FIRST_FUTURE_INDEX:
         nochange.verify_publication(m, ident, config, record)
