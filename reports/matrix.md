@@ -607,7 +607,7 @@ Known output token subtotal across graded tasks: 1244228 (coverage: 217/275 comp
 | 8c344116a71d86fa16443a17 | claude | bolt | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47334944514) |
 | 8c9dc47629bfada86c51ff65 | continue | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46429474137) |
 | 8cdb228c82f23f3040844542 | goose | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46409299056) |
-| 8d40883e8493d0bac023eaad | qwen | bolt | recovery.stale_handover_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 8d40883e8493d0bac023eaad | qwen | bolt | recovery.stale_handover_001 | 1 | running | — | — | — | — | — |
 | 8d9365351f9dfaf72126948d | mini | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46556367459) |
 | 8da154f01e9e8b23a63343f3 | goose | bolt | security.auth_boundary_repair_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47319790335) |
 | 8e583299cc2aeacb73ef07a2 | claude | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46420460611) |
