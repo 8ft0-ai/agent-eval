@@ -735,7 +735,7 @@ Known output token subtotal across graded tasks: 1252633 (coverage: 221/279 comp
 | e1e9480043ac17036756cac2 | pi | bolt | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 1/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47321258178) |
 | e20f630a71557172d17185c9 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46308240163) |
 | e2c64fc7fbeb26f3fee7e69d | pi | bolt | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47321589048) |
-| e2da4da76396c1314806feed | codex | bolt | performance.incremental_regression_001 | 1 | dispatch_intent | — | — | — | — | — |
+| e2da4da76396c1314806feed | codex | bolt | performance.incremental_regression_001 | 1 | running | — | — | — | — | — |
 | e3f9a5eb7d6576df55d5095f | copilot | lightning | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46628715589) |
 | e410944b4251a15267d71c4a | claude | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46750403649) |
 | e424c7d3347d54fc5fe95340 | goose | bolt | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47317802310) |
