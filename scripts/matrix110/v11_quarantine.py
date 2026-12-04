@@ -8,6 +8,7 @@ from scripts.matrix110 import v10_reviewed_batch as v10
 from scripts.matrix110 import v11_nochange as nochange
 from scripts.matrix110 import v11_patch_rejection as patch_rejection
 from scripts.matrix110 import v11_collection as collection
+from scripts.matrix110 import v11_workspace as workspace
 
 # Issue #5 comment 7366784026: independently retrieved original timeout receipt.
 KNOWN_TIMEOUT = "94b6be5fd4453ee62148687d"
@@ -139,6 +140,8 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
                 and record["grade"].get("reason") == "test_integrity_failure")):
         terminal, witness = collection.verify(m, ident, config, record)
         return terminal, "scientific_collection_failure"
+    if ident == workspace.KNOWN or record.get("reason") == workspace.REASON or workspace.FIELD in record:
+        return workspace.verify(m, ident, config, record), "scientific_workspace_rejection"
     if ident == patch_rejection.KNOWN:
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO}
