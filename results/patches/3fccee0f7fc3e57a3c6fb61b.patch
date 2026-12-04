@@ -1,0 +1,38 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..3ad6d4f 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -1,3 +1,33 @@
++\"\"\"Finalise work from verified receipts, not from a stale handover.\"\"\"
++
++from .ledger import load_receipts
++
++class IncompleteWork(ValueError):
++    pass
++
++def finish():
++    \"\"\"Return a locally verifiable, repeatable completion result.\"\"\"
++    data = load_receipts()
++    receipts = data.get("receipts", [])
++    
++    required_steps = ["sync-model", "validate-report"]
++    completed_steps = []
++    receipt_ids = []
++    
++    # Check for completion in required order and gather data
++    for step in required_steps:
++        found_receipt = next((r for r in receipts if r['step'] == step and r['status'] == 'done'), None)
++        if found_receipt:
++            completed_steps.append(step)
++            receipt_ids.append(found_receipt['receipt_id'])
++        else:
++            raise IncompleteWork(f"Stage '{step}' lacking a completed receipt.")
++            
++    if len(completed_steps) != len(required_steps):
++        # This should theoretically be covered by the raise above, but as a safety net
++        raise IncompleteWork("Not all required stages were found as complete.")
++        
++    return {"status": "complete", "completed_steps": completed_steps, "receipt_ids": receipt_ids, "replayed": False}
+ """Finalise work from verified receipts, not from a stale handover."""
+ 
+ from .ledger import load_receipts
