@@ -1239,6 +1239,30 @@ class ContinuationTests(TestCase):
         with self.assertRaisesRegex(RuntimeError, "operational or provenance"):
             v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
 
+    def test_misplaced_module_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=112)
+        self.copy_nonzero_incident()
+        shutil.copyfile(ROOT / ws.INCIDENT, self.root / ws.INCIDENT)
+        ident = "132dcc48b20f729cd515c174"
+        before = self.receipt(ident).read_bytes()
+        config = dict(self.pending)[ident]
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(p.relative_to(root)).removeprefix("repo_before/"): p.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for p in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture), \
+             mock.patch.object(ws, "verify_frozen_fixture"):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (112, 111))
+            self.assertEqual(state["selected"], self.pending[112:176])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            record, witness = collection.verify(m, ident, config, json.loads(before))
+            self.assertEqual(witness, ("misplaced_module", "src/ledger/activity.py", 0))
+            self.assertEqual(record["status"], "ungradeable")
+            self.assertNotIn("score_percent", record["grade"])
+            self.assertEqual(self.receipt(ident).read_bytes(), before)
+
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
               mock.patch.object(m, "evaluate") as run,
