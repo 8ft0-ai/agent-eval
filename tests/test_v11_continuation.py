@@ -585,7 +585,8 @@ class ContinuationTests(TestCase):
         for ident, config in self.pending[20:end]:
             for folder, suffix in (("patches", ".patch"), ("telemetry", ".jsonl")):
                 path = Path("results") / folder / (ident + suffix)
-                shutil.copyfile(ROOT / path, self.root / path)
+                if (ROOT / path).is_file():
+                    shutil.copyfile(ROOT / path, self.root / path)
             record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
             self.publish_test_receipt(ident, config, record)
             # Genuine incident is byte-pinned, including canonical formatting.
@@ -839,6 +840,127 @@ class ContinuationTests(TestCase):
             c.plan(m)
         with self.assertRaises(RuntimeError):
             v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+
+    def test_mini_collection_and_window_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=40)
+        ident = "ec3f16e7fccda8742e1d6956"
+        original = self.receipt(ident).read_bytes()
+        state = c.plan(m)
+        self.assertEqual((state["cursor"], state["scientific_count"]), (40, 39))
+        self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+        self.assertEqual(state["selected"], self.pending[40:48])
+        window = c.plan(m, max_cells=64)
+        self.assertEqual(window["selected"], self.pending[40:104])
+        self.assertEqual(window["quarantines"], state["quarantines"])
+        self.assertEqual(self.receipt(ident).read_bytes(), original)
+        self.assertNotIn("score_percent", json.loads(original)["grade"])
+        config = dict(self.pending)[ident]
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            path = self.root / "results" / folder / (ident + suffix)
+            raw = path.read_bytes()
+            path.write_bytes(raw + b" ")
+            with self.subTest(folder=folder), self.assertRaises(RuntimeError):
+                v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG)
+            path.write_bytes(raw)
+        for bound in (0, 32, 65, True, "64"):
+            with self.subTest(bound=bound), self.assertRaises(RuntimeError):
+                c.plan(m, max_cells=bound)
+
+    def test_window_dry_run_has_no_dispatch(self):
+        with (mock.patch.object(m, "REF", reg.TAG),
+              mock.patch.object(m, "evaluate") as run,
+              mock.patch.object(m, "repo") as repo,
+              redirect_stdout(io.StringIO()) as out):
+            c.execute(m, self.args(max_cells=64), argparse.ArgumentParser())
+            self.assertIn(self.pending[63][0], out.getvalue())
+            self.assertNotIn(self.pending[64][0], out.getvalue())
+            run.assert_not_called()
+            repo.assert_not_called()
+
+    def exercise_window(self, start=40, corrupt_checkpoint=None, stop_after=None,
+                        second_quarantine=False):
+        # Mock dispatch and durable census only: exercise the actual serial
+        # window loop, fixed chunk boundaries, elapsed-time and stop gates.
+        cursor = start
+        run_ids = set(range(1, reg.ATTEMPTED + start + 1))
+        dispatched = []
+        replans = []
+        quarantines = {}
+        def plan(m_, *, max_cells=16):
+            replans.append(cursor)
+            end = min(((cursor // 16) + 1) * 16 if max_cells == 16
+                      else cursor + 64, len(self.pending))
+            return {"cursor": cursor + (1 if cursor == corrupt_checkpoint else 0),
+                    "selected": self.pending[cursor:end], "used_runs": set(run_ids),
+                    "quarantines": {k: list(v) for k, v in quarantines.items()},
+                    "no_changes": [], "patch_rejections": [],
+                    "scientific_count": cursor - sum(map(len, quarantines.values()))}
+        def evaluate(repository, ident, record, runner, path, publish):
+            nonlocal cursor
+            self.assertEqual(ident, self.pending[cursor][0])
+            self.assertTrue(publish)
+            self.assertEqual(runner, reg.RUNNER)
+            dispatched.append(ident)
+            cursor += 1
+            run_ids.add(reg.ATTEMPTED + cursor)
+        def disposition(m_, ident, config, index, buckets, chunk_size):
+            self.assertEqual(chunk_size, 16)
+            self.assertEqual(index, cursor - 1)
+            if second_quarantine and index in (start, start + 1):
+                bucket = buckets.setdefault(index // chunk_size, [])
+                if bucket:
+                    raise RuntimeError("HOLD: second operational failure")
+                bucket.append(ident)
+                quarantines[index // chunk_size] = list(bucket)
+            return {"run_id": reg.ATTEMPTED + cursor, "status": "graded"}, "scientific_terminal"
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+               "V11_REVIEWED_AUTHORISED": "true"}
+        def clock():
+            return c.START_LIMIT_SECONDS if stop_after is not None and len(dispatched) >= stop_after else 0
+        with (mock.patch.object(c, "plan", side_effect=plan),
+              mock.patch.object(q, "disposition", side_effect=disposition),
+              mock.patch.object(m, "REF", reg.TAG),
+              mock.patch.object(m, "repo", return_value=c.REPOSITORY),
+              mock.patch.object(m, "revision", return_value=reg.RUNNER),
+              mock.patch.object(m, "evaluate", side_effect=evaluate),
+              mock.patch.object(c.time, "monotonic", side_effect=clock),
+              mock.patch.dict("os.environ", env, clear=True),
+              redirect_stdout(io.StringIO())):
+            if corrupt_checkpoint is not None or second_quarantine:
+                with self.assertRaisesRegex(RuntimeError, "checkpoint reconciliation mismatch|second operational failure"):
+                    c.execute(m, self.args(max_cells=64, dry_run=False, publish=True),
+                              argparse.ArgumentParser())
+            else:
+                c.execute(m, self.args(max_cells=64, dry_run=False, publish=True),
+                          argparse.ArgumentParser())
+        return dispatched, replans
+
+    def test_window_serial_64_and_global_checkpoints(self):
+        attempted, replans = self.exercise_window()
+        self.assertEqual(attempted, [ident for ident, _ in self.pending[40:104]])
+        self.assertEqual(replans, [40, 48, 64, 80, 96, 104])
+
+    def test_window_checkpoint_mismatch_stops(self):
+        attempted, replans = self.exercise_window(corrupt_checkpoint=48)
+        self.assertEqual(len(attempted), 8)
+        self.assertEqual(replans, [40, 48])
+
+    def test_window_time_limit_is_not_reset(self):
+        attempted, replans = self.exercise_window(stop_after=10)
+        self.assertEqual(len(attempted), 10)
+        self.assertEqual(replans, [40, 48, 50])
+
+    def test_window_second_quarantine_stops(self):
+        attempted, replans = self.exercise_window(second_quarantine=True)
+        self.assertEqual(len(attempted), 2)
+        self.assertEqual(replans, [40])
+
+    def test_window_final_partial_at_queue_end(self):
+        attempted, replans = self.exercise_window(start=280)
+        self.assertEqual(attempted, [ident for ident, _ in self.pending[280:288]])
+        self.assertEqual(replans, [280, 288])
 
     def test_wrong_runner_ref_fails_closed(self):
         with mock.patch.object(m, "REF", "standalone-public-v10"):

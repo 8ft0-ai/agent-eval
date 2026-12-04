@@ -19,6 +19,7 @@ QUALIFICATION_RUN = "46815397614"
 QUALIFICATION_SHA256 = "65604cfc36b3b8e09c2802dd81e50fd9032d483d42c41dbd77bdae9b2d0c9a1b"
 QUALIFICATION_PATH = "scripts/matrix110/v11_qualification_evidence.json"
 CHUNK_SIZE = 16
+WINDOW_SIZE = 64
 START_LIMIT_SECONDS = 270 * 60
 
 
@@ -73,7 +74,9 @@ def git(m, *args):
     return result.stdout
 
 
-def plan(m):
+def plan(m, *, max_cells=CHUNK_SIZE):
+    if type(max_cells) is not int or max_cells not in (CHUNK_SIZE, WINDOW_SIZE):
+        hold("unsupported execution window")
     verify_qualification(m)
     pending = reg.frozen_queue()
     evidence_paths = ("results/attempts", "results/patches", "results/telemetry")
@@ -129,7 +132,11 @@ def plan(m):
             hold("orphan v11 evidence")
     if len(seen) != reg.ATTEMPTED + cursor:
         hold("first-pass census mismatch")
-    end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE, len(pending))
+    # The original 16-cell invocation retains its aligned chunk boundary.
+    # A 64-cell window may start in a partially completed chunk; it never
+    # changes the globally aligned quarantine accounting or queue order.
+    end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE if max_cells == CHUNK_SIZE
+              else cursor + WINDOW_SIZE, len(pending))
     return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs,
             "quarantines": quarantines, "no_changes": no_changes,
             "patch_rejections": patch_rejections,
@@ -139,7 +146,8 @@ def plan(m):
 def execute(m, args, parser):
     if (not args.v11_reviewed_batch or m.REF != reg.TAG
             or args.configuration != reg.CONFIGURATION or args.repeats != 1
-            or args.max_cells != CHUNK_SIZE or args.auto_continue
+            or type(args.max_cells) is not int or args.max_cells not in (CHUNK_SIZE, WINDOW_SIZE)
+            or args.auto_continue
             or args.exclude_v7_completed or args.exclude_prior_105_completed
             or args.v10_continuation_approved or args.v10_third_eight_approved
             or args.v10_fourth_eight_approved or args.v10_reviewed_batch
@@ -147,7 +155,7 @@ def execute(m, args, parser):
             or tuple(m.selected(args.agents, m.AGENTS, "agents")) != m.AGENTS
             or tuple(m.selected(args.models, m.MODELS, "models")) != m.MODELS
             or tuple(m.selected(args.tasks, m.TASKS, "tasks")) != m.TASKS):
-        parser.error("HOLD: v11 requires explicit full ordered grid, 16-cell bound and no legacy/recursive flags")
+        parser.error("HOLD: v11 requires explicit full ordered grid, 16- or 64-cell bound and no legacy/recursive flags")
     if not args.dry_run and (not args.publish
             or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
@@ -155,7 +163,7 @@ def execute(m, args, parser):
             or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
             or os.environ.get("V11_REVIEWED_AUTHORISED") != "true"):
         parser.error("HOLD: v11 requires explicit first-attempt main workflow authority")
-    state = plan(m)
+    state = plan(m, max_cells=args.max_cells)
     print(f"Verified v11 dispatch prefix {state['cursor']}/{reg.PENDING}; "
           f"scientific terminals {state['scientific_count']}; "
           f"operational quarantines {state['quarantines']}; no-change {state['no_changes']}; "
@@ -169,9 +177,10 @@ def execute(m, args, parser):
     if repository != REPOSITORY or m.revision(repository) != reg.RUNNER:
         hold("repository or immutable runner mismatch")
     started = time.monotonic()
+    expected_cursor = state["cursor"]
     for index, (ident, config) in enumerate(state["selected"], state["cursor"]):
         if time.monotonic() - started >= START_LIMIT_SECONDS:
-            print("Bounded time limit reached; next invocation reconciles this same chunk", flush=True)
+            print("Bounded time limit reached; next invocation reconciles the durable prefix", flush=True)
             break
         path = m.ROOT / "results/attempts" / (ident + ".json")
         if path.exists() or path.is_symlink():
@@ -185,8 +194,26 @@ def execute(m, args, parser):
         if terminal["run_id"] in state["used_runs"]:
             hold("reused candidate run ID")
         state["used_runs"].add(terminal["run_id"])
+        expected_cursor = index + 1
         print("Verified v11", kind, ident, terminal["status"], flush=True)
+        # Reconcile the entire committed prefix at every original 16-cell
+        # boundary before entering another chunk. Do not expand the original
+        # selection or reset the clock/quarantine budget at checkpoints.
+        if expected_cursor % CHUNK_SIZE == 0 and expected_cursor < state["cursor"] + len(state["selected"]):
+            checkpoint = plan(m)
+            remaining = state["selected"][expected_cursor - state["cursor"]:]
+            expected_next = remaining[:CHUNK_SIZE]
+            if (checkpoint["cursor"] != expected_cursor
+                    or checkpoint["used_runs"] != state["used_runs"]
+                    or checkpoint["quarantines"] != state["quarantines"]
+                    or checkpoint["selected"][:len(expected_next)] != expected_next):
+                hold("intermediate checkpoint reconciliation mismatch")
+            print("Verified v11 checkpoint", expected_cursor, "scientific terminals",
+                  checkpoint["scientific_count"], "quarantines", checkpoint["quarantines"], flush=True)
     final = plan(m)
+    if (final["cursor"] != expected_cursor or final["used_runs"] != state["used_runs"]
+            or final["quarantines"] != state["quarantines"]):
+        hold("final checkpoint reconciliation mismatch")
     print(f"Verified durable v11 dispatch prefix {final['cursor']}/{reg.PENDING}; "
           f"scientific terminals {final['scientific_count']}; "
           f"operational quarantines {final['quarantines']}; no-change {final['no_changes']}; "
