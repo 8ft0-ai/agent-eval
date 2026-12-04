@@ -1,0 +1,12 @@
+{
+  "agent": "goose",
+  "attempt_id": "e424c7d3347d54fc5fe95340",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 47317377088,
+  "model": "bolt",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
