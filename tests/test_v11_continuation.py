@@ -18,6 +18,7 @@ from scripts.matrix110 import v11_quarantine as q
 from scripts.matrix110 import v11_nochange as nc
 from scripts.matrix110 import v11_patch_rejection as pr
 from scripts.matrix110 import v11_collection as collection
+from scripts.matrix110 import v11_workspace as ws
 from scripts.matrix110 import v10_reviewed_batch as v10
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1021,6 +1022,131 @@ class ContinuationTests(TestCase):
         self.synthetic_nochange(exit_one=True, capture=False)
         with self.assertRaises(RuntimeError):
             c.plan(m)
+
+    def copy_nonzero_incident(self):
+        path = self.root / nc.NONZERO_INCIDENT
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / nc.NONZERO_INCIDENT, path)
+
+    def test_workspace_rejection_actual_prefix(self):
+        self.copy_patch_rejection_prefix(end=92)
+        self.copy_nonzero_incident()
+        ident = ws.KNOWN
+        path = self.root / ws.INCIDENT
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / ws.INCIDENT, path)
+        before = self.receipt(ident).read_bytes()
+        self.assertEqual(sha256(path.read_bytes()).hexdigest(), ws.KNOWN_ORIGINAL)
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(p.relative_to(root)).removeprefix("repo_before/"): p.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for p in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture), \
+             mock.patch.object(ws, "verify_frozen_fixture") as guard:
+            state = c.plan(m, max_cells=64)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (92, 91))
+            self.assertEqual(state["selected"], self.pending[92:156])
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            guard.assert_called_with(m, "feature.minimal_report_format_001")
+            config = dict(self.pending)[ident]
+            terminal, kind = q.disposition(m, ident, config, 91, {}, 16)
+            self.assertEqual(kind, "scientific_workspace_rejection")
+            self.assertNotIn("grade", terminal)
+            self.assertEqual(self.receipt(ident).read_bytes(), before)
+            for p in (path, self.receipt(ident),
+                      self.root / "results/telemetry" / (ident + ".jsonl")):
+                raw = p.read_bytes()
+                p.write_bytes(raw + b" ")
+                with self.subTest(path=p), self.assertRaises(RuntimeError):
+                    q.disposition(m, ident, config, 91, {}, 16)
+                p.write_bytes(raw)
+
+    def synthetic_workspace(self, capture=True):
+        ident, config, record, original, _ = self.synthetic_nochange(capture=False)
+        record.update(reason=ws.REASON, failure_categories=["source_rejected"])
+        original.update(patch_withheld=ws.REASON, failure_categories=["source_rejected"])
+        for k in ws.ABSENT:
+            original.pop(k, None)
+        path = self.root / "results/telemetry" / (ident + ".jsonl")
+        events = [json.loads(line) for line in path.read_bytes().splitlines()
+                  if json.loads(line)["event_type"] != "validation"]
+        raw = m.telemetry_encode(events)
+        digest = sha256(raw).hexdigest()
+        original.update(telemetry_sha256=digest, telemetry_event_count=len(events))
+        record.update(telemetry_sha256=digest, candidate_telemetry_sha256=digest,
+                      telemetry_event_count=len(events), telemetry_metrics=m.aggregate_telemetry(events))
+        candidate = {"run.json": json.dumps(original).encode(), "telemetry.jsonl": raw}
+        if capture:
+            ws.capture(record, original, candidate, None)
+        path.write_bytes(raw)
+        self.receipt(ident).write_text(json.dumps(record))
+        self.history_git("add", "--", str(self.receipt(ident).relative_to(self.root)))
+        self.history_git("commit", "--amend", "--no-edit", "-q")
+        return ident, config, record, original, candidate
+
+    def test_future_workspace_capture_and_restart(self):
+        self.copy_known_nochange()
+        ident, config, record, original, candidate = self.synthetic_workspace()
+        self.assertEqual(record[ws.FIELD]["schema"], "v11_workspace_rejection_v1")
+        with mock.patch.object(ws, "verify_frozen_fixture"):
+            state = c.plan(m)
+            self.assertEqual((state["cursor"], state["scientific_count"]), (21, 20))
+            self.assertEqual(state["quarantines"], {1: [q.KNOWN_TIMEOUT]})
+            self.assertEqual(ws.verify(m, ident, config, record), record)
+            self.assertNotIn("grade", record)
+        for change in ({"candidate": False}, {"check_exit_codes": None},
+                       {"agent_exit": 1}, {"clean_exit": False},
+                       {"patch_withheld": "output_validation"}, {"passed": True},
+                       {"harness_error": "OSError"}, {"agent_error": "unknown_option"},
+                       {"transport_failure_types": ["TimeoutError"]},
+                       {"failure_categories": ["source_rejected", "upstream_transport"]},
+                       {"termination_reason": "request_budget_exhausted"},
+                       {"human_interventions": 1}, {"provider_statuses": [200.0]*4}):
+            changed = {**original, **change}
+            copy = {k: v for k, v in record.items() if k != ws.FIELD}
+            ws.capture(copy, changed, {**candidate, "run.json": json.dumps(changed).encode()}, None)
+            self.assertNotIn(ws.FIELD, copy, change)
+        for files, grade in (({**candidate, "telemetry.jsonl": b"bad"}, None),
+                             ({**candidate, "result.patch": b"x"}, None),
+                             (candidate, {"grade.json": b"{}"}),
+                             ({**candidate, "run.json": b"{}"}, None)):
+            copy = {k: v for k, v in record.items() if k != ws.FIELD}
+            ws.capture(copy, original, files, grade)
+            self.assertNotIn(ws.FIELD, copy)
+
+    def test_workspace_missing_attestation_fails_closed(self):
+        ident, config, record, _, _ = self.synthetic_workspace(capture=False)
+        with self.assertRaisesRegex(RuntimeError, "missing original workspace attestation"):
+            q.disposition(m, ident, config, 20, {}, 16)
+        self.assertNotIn(ws.FIELD, record)
+
+    def test_workspace_fixture_guard_rejects_unsafe_git_entries(self):
+        task = "feature.minimal_report_format_001"
+        root = "tasks/engineering/feature/minimal_report_format_001/"
+        def entry(mode, size, path, kind="blob"):
+            return f"{mode} {kind} {'a'*40} {size}\\t{root}{path}\\0".encode()
+        baseline = entry("100644", 4, "repo_before/src/x.py") + entry(
+            "100644", 8, "visible_tests/test_x.py")
+        with mock.patch.object(ws.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0, stdout=baseline)):
+            ws.verify_frozen_fixture(m, task)
+        for extra in (entry("120000", 4, "repo_before/link"),
+                      entry("160000", "-", "repo_before/module", "commit"),
+                      entry("100644", 262145, "repo_before/large"),
+                      entry("100644", 4, "repo_before/.git/config"),
+                      entry("100644", 4, "repo_before/visible_tests/x.py"),
+                      entry("100644", 4, "repo_before/src/x.py")):
+            with mock.patch.object(ws.subprocess, "run", return_value=SimpleNamespace(
+                    returncode=0, stdout=baseline+extra)):
+                with self.assertRaises(ValueError):
+                    ws.verify_frozen_fixture(m, task)
+
+    def test_workspace_unsafe_baseline_stays_hold(self):
+        ident, config, record, _, _ = self.synthetic_workspace()
+        with mock.patch.object(ws, "verify_frozen_fixture", side_effect=ValueError("unsafe")):
+            with self.assertRaisesRegex(RuntimeError, "unsafe or unavailable frozen fixture"):
+                ws.verify(m, ident, config, record)
 
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
