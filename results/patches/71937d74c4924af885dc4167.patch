@@ -1,0 +1,46 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..ea6461c 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,35 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    The previous implementation scanned the whole result list for every
++    incoming update (O(n*m)), which regresses once update batches grow.
++    Instead, keep a map from record id to the index of its first occurrence
++    in ``result``. Building that map is one pass over the snapshot; each
++    update is then one dictionary lookup plus an in-place replacement or an
++    append. Total work is O(n + m) time with O(n) extra space. The caller's
++    input list is never mutated.
++    """
+     result = list(existing)
++
++    # Position of the first occurrence of each id in ``result``. Only the
++    # first position is stored, so pre-existing duplicates keep their own
++    # positions and only the first match is ever replaced; later updates to
++    # the same id overwrite that same place in order.
++    first_index: dict[str, int] = {}
++    for position, record in enumerate(result):
++        record_id = record.record_id
++        if record_id not in first_index:
++            first_index[record_id] = position
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        record_id = update.record_id
++        position = first_index.get(record_id)
++        if position is None:
+             result.append(update)
++            first_index[record_id] = len(result) - 1
++        else:
++            result[position] = update
++
+     return result
