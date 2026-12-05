@@ -1364,6 +1364,12 @@ class ContinuationTests(TestCase):
         verify([timeout]*127 + [success])
         verify([timeout, success] + [timeout]*126)
         verify([http502]*7 + [success] + [http502]*9)
+        # Both orderings of a recognised interruption and an authenticated
+        # success satisfy the scientific predicate within the frozen budget.
+        for seq in ([timeout, success], [success, timeout],
+                    [http502, success], [success, http502]):
+            with self.subTest(two_request_statuses=[e["status"] for e in seq]):
+                verify(seq)
         for seq in ([timeout]*10, [http502]*10, [timeout]*128+[success],
                     [timeout, dict(success, served_model="wrong"), timeout]):
             with self.subTest(seq_length=len(seq)), self.assertRaises(RuntimeError):

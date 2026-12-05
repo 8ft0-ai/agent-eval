@@ -411,7 +411,7 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
     if any(x is None for x in statuses):
         expected_categories.append("upstream_transport")
     if (record.get("failure_categories") != expected_categories
-            or len(llm) != len(statuses) or not 3 <= len(llm) <= 128
+            or len(llm) != len(statuses) or len(llm) > 128
             or [e["status"] for e in llm] != statuses
             or 200 not in statuses
             or not any(x is None or x == 502 for x in statuses)):
