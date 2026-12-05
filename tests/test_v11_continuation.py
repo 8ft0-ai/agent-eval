@@ -62,7 +62,7 @@ class ContinuationTests(TestCase):
              "user.email=offline@example.invalid", *args], cwd=self.root,
             stderr=subprocess.STDOUT)
 
-    def publish_test_receipt(self, ident, config, record):
+    def publish_test_receipt(self, ident, config, record, terminal_raw=None):
         # Real disposable Git history, matching the three controller saves.
         if not (self.root / ".git").exists():
             self.history_git("init", "-q")
@@ -72,7 +72,10 @@ class ContinuationTests(TestCase):
                   "dispatch_baseline": record["dispatch_baseline"]}
         running = {**intent, "status": "running", "run_id": record["run_id"]}
         for snapshot in (intent, running, record):
-            path.write_text(json.dumps(snapshot))
+            if snapshot is record and terminal_raw is not None:
+                path.write_bytes(terminal_raw)
+            else:
+                path.write_text(json.dumps(snapshot))
             self.history_git("add", "--", str(path.relative_to(self.root)))
             self.history_git("commit", "-qm", "results: record " + ident)
 
@@ -388,7 +391,7 @@ class ContinuationTests(TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / nc.INCIDENT, path)
 
-    def synthetic_nochange(self, index=20, capture=True, exit_one=False):
+    def synthetic_nochange(self, index=20, capture=True, exit_one=False, alias=False):
         ident, config = self.pending[index]
         original = json.loads((ROOT / nc.INCIDENT).read_bytes())
         record = json.loads((ROOT / "results/attempts" / (nc.KNOWN + ".json")).read_bytes())
@@ -399,12 +402,19 @@ class ContinuationTests(TestCase):
         original.update(run_id=str(record["run_id"]), agent=config["agent"],
                         model_profile=config["model"], task=config["task"],
                         requested_model=model, reported_models=[model])
+        served = model
+        if alias:
+            assert config["model"] == "super"
+            served = m.SUPER_SERVED_ALIAS
+            record.update(reported_models=[served],
+                          model_identity_qualification="provider_route_alias_checkpoint_unverified")
+            original.update(reported_models=[served])
         events = [json.loads(line) for line in
                   (ROOT / "results/telemetry" / (nc.KNOWN + ".jsonl")).read_text().splitlines()]
         for event in events:
             if event["event_type"] == "llm":
                 event["data"].update(run_id=str(record["run_id"]),
-                                     requested_model=model, served_model=model)
+                                     requested_model=model, served_model=served)
         if exit_one:
             for item in (record, original):
                 item.update(agent_exit=1, clean_exit=False,
@@ -426,6 +436,54 @@ class ContinuationTests(TestCase):
         (self.root / "results/telemetry" / (ident + ".jsonl")).write_bytes(raw)
         self.publish_test_receipt(ident, config, record)
         return ident, config, record, original, candidate
+
+    def test_original_route_alias_nochange(self):
+        ident, config = next((i, cfg) for i, cfg in self.pending if i == nc.KNOWN_ALIAS)
+        path = Path("results/attempts") / (ident + ".json")
+        raw = (ROOT / path).read_bytes()
+        record = json.loads(raw)
+        telemetry = Path("results/telemetry") / (ident + ".jsonl")
+        shutil.copyfile(ROOT / telemetry, self.root / telemetry)
+        incident = self.root / nc.ALIAS_INCIDENT
+        incident.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / nc.ALIAS_INCIDENT, incident)
+        self.publish_test_receipt(ident, config, record, terminal_raw=raw)
+        self.assertEqual(nc.verify(m, ident, config, record), record)
+        terminal, kind = q.disposition(m, ident, config, 171, {}, 16)
+        self.assertEqual(kind, "scientific_no_change")
+        self.assertEqual(terminal, record)
+        self.assertNotIn("grade", record)
+        self.assertEqual(self.receipt(ident).read_bytes(), raw)
+        incident.write_bytes(incident.read_bytes() + b" ")
+        with self.assertRaisesRegex(RuntimeError, "pinned alias incident changed"):
+            nc.verify(m, ident, config, record)
+
+    def test_future_alias_capture_and_verification(self):
+        index = next(i for i, (ident, cfg) in enumerate(self.pending)
+                     if cfg["model"] == "super" and ident != nc.KNOWN_ALIAS)
+        ident, config, record, original, candidate = self.synthetic_nochange(index=index, alias=True)
+        self.assertEqual(record[nc.FIELD]["schema"], "v11_no_change_route_alias_v1")
+        self.assertEqual(record[nc.FIELD]["reported_models"], [m.SUPER_SERVED_ALIAS])
+        self.assertEqual(nc.verify(m, ident, config, record), record)
+        for change in (
+            {"reported_models": ["private/other"]},
+            {"reported_models": [m.SUPER_SERVED_ALIAS, m.SUPER_REQUESTED]},
+            {"model_identity_qualification": "provider_response_exact"},
+            {"model_identity_policy": "other"},
+            {"model": "bolt"},
+        ):
+            copy = {**record, **change}
+            copy.pop(nc.FIELD)
+            nc.capture(copy, original, candidate, None)
+            self.assertNotIn(nc.FIELD, copy, change)
+        changed = {**original, "reported_models": [m.SUPER_REQUESTED]}
+        copy = dict(record)
+        copy.pop(nc.FIELD)
+        nc.capture(copy, changed, {**candidate, "run.json": json.dumps(changed).encode()}, None)
+        self.assertNotIn(nc.FIELD, copy)
+        with self.assertRaises(RuntimeError):
+            nc.verify(m, ident, config, {**record, nc.FIELD: {
+                **record[nc.FIELD], "model_identity_qualification": "provider_response_exact"}})
 
     def test_nochange_actual_prefix_preserves_original_dispositions(self):
         self.copy_known_nochange()

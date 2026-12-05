@@ -144,7 +144,7 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
         return workspace.verify(m, ident, config, record), "scientific_workspace_rejection"
     if ident == patch_rejection.KNOWN:
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
-    if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO}
+    if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO, nochange.KNOWN_ALIAS}
             or (ident != KNOWN_TIMEOUT and nochange.FIELD in record)):
         return nochange.verify(m, ident, config, record), "scientific_no_change"
     if index >= nochange.FIRST_FUTURE_INDEX:

@@ -1,0 +1,84 @@
+{
+  "agent": "continue",
+  "version": "1.5.47",
+  "provider": "NVIDIA",
+  "model_profile": "super",
+  "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
+  "requested_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "adapter": "fixed-route Chat Completions relay",
+  "run_id": "47467881274",
+  "source_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "retries": null,
+  "actual_cost": null,
+  "passed": false,
+  "human_interventions": 0,
+  "tool_calls": null,
+  "run_attempt": "1",
+  "mode": "score",
+  "request_limit": 128,
+  "agent_step_limit": null,
+  "execution_policy": "circuit_breakers_v1",
+  "model_identity_policy": "provider_route_alias_v1",
+  "task": "review.unsigned_observer_token_001",
+  "fixture_revision": "c7f87d835c0d7110118bd0e31655e6a223f2d735",
+  "agent_exit": 0,
+  "agent_duration_seconds": 25.13,
+  "provider_statuses": [
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "upstream_requests": 5,
+  "local_budget_rejections": 0,
+  "transient_retries": 0,
+  "retry_wait_seconds": [],
+  "relay_pacing_policy": "scored_nvidia_paced_v2",
+  "transport_failure_types": [],
+  "reported_models": [
+    "private/nvidia/nemotron-3.5-super-120b-a12b"
+  ],
+  "usage_by_request": [
+    {
+      "prompt_tokens": 2876,
+      "completion_tokens": 83,
+      "total_tokens": 2959
+    },
+    {
+      "prompt_tokens": 3227,
+      "completion_tokens": 100,
+      "total_tokens": 3327
+    },
+    {
+      "prompt_tokens": 3481,
+      "completion_tokens": 43,
+      "total_tokens": 3524
+    },
+    {
+      "prompt_tokens": 3578,
+      "completion_tokens": 46,
+      "total_tokens": 3624
+    },
+    {
+      "prompt_tokens": 3670,
+      "completion_tokens": 481,
+      "total_tokens": 4151
+    }
+  ],
+  "telemetry_schema_version": "agent_eval_v2",
+  "telemetry_sha256": "b1125234156cf07627bfa5ceb6380f02d0e53f6ff180c03a7327707690399fdf",
+  "telemetry_event_count": 9,
+  "agent_error": null,
+  "clean_exit": true,
+  "candidate": false,
+  "registry_only": false,
+  "check_exit_codes": {
+    "unit": 0,
+    "visible": 1
+  },
+  "public_checks_duration_seconds": 4.513,
+  "task_and_public_checks_seconds": 30.16,
+  "failure_categories": [],
+  "tool_instrumentation": "unavailable"
+}
