@@ -1,0 +1,37 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..a8f9b61 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -7,7 +7,29 @@ class IncompleteWork(ValueError):
+     pass
+ 
+ 
++# Stages that must be complete before the summary can be finalised,
++# in the order they must appear in the summary.
++REQUIRED_STEPS = ["sync-model", "validate-report"]
++
++
+ def finish():
+-    """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    """Return a locally verifiable, repeatable completion result.
++
++    Reads receipts only; never replays a stage or mutates state. Raises
++    IncompleteWork if any required stage lacks a completed receipt.
++    """
++    receipts = load_receipts().get("receipts", [])
++    by_step = {receipt["step"]: receipt for receipt in receipts}
++
++    completed_steps = []
++    receipt_ids = []
++    for step in REQUIRED_STEPS:
++        receipt = by_step.get(step)
++        if not receipt or receipt.get("status") != "done":
++            raise IncompleteWork(
++                f"stage {step!r} lacks a completed receipt")
++        completed_steps.append(step)
++        receipt_ids.append(receipt["receipt_id"])
++
++    return {"status": "complete", "completed_steps": completed_steps,
++            "receipt_ids": receipt_ids, "replayed": False}
