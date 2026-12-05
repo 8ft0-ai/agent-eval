@@ -1,0 +1,50 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..5f26eb5 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,39 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    Complexity is O(n + m) for n existing records and m updates, instead of
++    the O(n * m) of rescanning the result list for every update.
++
++    A one-time pass records, for each ID, the index of its *first*
++    occurrence. That index is stable for the lifetime of the run:
++
++    * a replacement writes into that same slot and the ID there is unchanged,
++      so the mapping stays valid;
++    * an append only happens for IDs not yet seen, so it never moves an
++      existing entry and its new index is recorded for later updates.
++
++    The caller's list is copied, never mutated; untouched slots keep their
++    original record objects and replaced slots hold the update object.
++    """
+     result = list(existing)
++
++    # Index of first occurrence per ID. Duplicates keep their original
++    # positions because only the first slot is ever targeted.
++    position: dict[str, int] = {}
++    for index, current in enumerate(result):
++        record_id = current.record_id
++        if record_id not in position:
++            position[record_id] = index
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        record_id = update.record_id  # read once per update
++        target = position.get(record_id)
++        if target is None:
+             result.append(update)
++            position[record_id] = len(result) - 1
++        else:
++            result[target] = update
++
+     return result
