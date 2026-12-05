@@ -951,7 +951,7 @@ Known output token subtotal across graded tasks: 1691264 (coverage: 309/368 comp
 | f7675f169be4f860468545b4 | claude | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46770460938) |
 | f7697d9487f79a5b17036376 | aider | ultra | performance.incremental_regression_001 | 1 | provider_blocked | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46548996987) |
 | f7e683c085e33cb94bad8a11 | aider | super | root_cause.relay_request_correlation_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47480833687) |
-| f8a4c4f2325c07dfc37327c9 | opencode | minimax | root_cause.relay_request_correlation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| f8a4c4f2325c07dfc37327c9 | opencode | minimax | root_cause.relay_request_correlation_001 | 1 | running | — | — | — | — | — |
 | f9a30fa6a064b59c993431b2 | opencode | super | recovery.stale_handover_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47452386118) |
 | fa1970040963f3b0e6b5ec20 | opencode | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218610539) |
 | fa81f6c0556025fe7affeae0 | copilot | super | root_cause.relay_request_correlation_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47463886083) |
