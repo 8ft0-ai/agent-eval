@@ -1286,6 +1286,56 @@ class ContinuationTests(TestCase):
             with self.assertRaises(RuntimeError):
                 v10._verified_v11_http502_continuation(m, ident, config, record, events, patch+b"x")
 
+    def test_mixed_provider_interruption_actual_and_adversarial(self):
+        ident = "f8a4c4f2325c07dfc37327c9"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        patch = (ROOT / "results/patches" / (ident + ".patch")).read_bytes()
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes().splitlines()]
+        llm = [e["data"] for e in events if e["event_type"] == "llm"]
+        self.assertEqual(record["provider_statuses"], [200]*9+[None,None,200,429,200,200])
+        with mock.patch.object(nc, "verify_publication"):
+            v10._verified_v11_http502_continuation(m, ident, config, record, events, patch)
+            for change in (
+                {"failure_categories": ["upstream_transient"]},
+                {"failure_categories": ["upstream_transport"]},
+                {"clean_exit": False}, {"agent_exit": 1},
+                {"workflow_conclusion": "failure"}, {"termination_reason": "provider_transient_exhausted"},
+                {"reported_models": ["unknown"]}, {"model_identity_policy": "unknown"},
+                {"status": "ungradeable"}, {"grade_sha256": "0"*64},
+            ):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    v10._verified_v11_http502_continuation(m, ident, config, {**record, **change}, events, patch)
+        for index, change in (
+            (0, {"error": "timeout"}),
+            (9, {"error": "connection"}),
+            (9, {"latency_ms": 1}),
+            (9, {"completion_tokens": 1}),
+            (9, {"served_model": record["requested_model"]}),
+            (9, {"retry_ordinal": 1}),
+            (9, {"backoff_ms": 30000}),
+            (12, {"backoff_ms": 1}),
+            (13, {"logical_request": 14, "retry_ordinal": 0}),
+            (13, {"served_model": "wrong"}),
+            (14, {"error": "timeout"}),
+        ):
+            modified = json.loads(json.dumps(llm))
+            modified[index].update(change)
+            with self.subTest(index=index, change=change), self.assertRaises(RuntimeError):
+                v10._verified_v11_interruption_sequence(record, modified, ident, record["requested_model"])
+        # Construct an agent-level continuation without throttling, and reject
+        # a final timeout and an abandoned relay retry even if grading passed.
+        simple = json.loads(json.dumps(llm[:12]))
+        simple_record = {**record, "provider_statuses": [e["status"] for e in simple],
+                         "failure_categories": ["upstream_transport"]}
+        v10._verified_v11_interruption_sequence(simple_record, simple, ident, record["requested_model"])
+        for seq in (simple[:-1], llm[:13] + [dict(llm[-1], logical_request=14)]):
+            altered = {**record, "provider_statuses": [e["status"] for e in seq],
+                       "failure_categories": ["upstream_transport"] if not any(e["status"] == 429 for e in seq) else ["upstream_transient","upstream_transport"]}
+            with self.assertRaises(RuntimeError):
+                v10._verified_v11_interruption_sequence(altered, seq, ident, record["requested_model"])
+
     def test_http502_not_relay_retry_or_legacy_admission(self):
         ident, config, record, events, _ = self.http502_evidence()
         llm = [e["data"] for e in events if e["event_type"] == "llm"]

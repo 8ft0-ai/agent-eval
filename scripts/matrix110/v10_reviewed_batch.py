@@ -397,12 +397,73 @@ COLLECTION_FAILURES = {
 }
 
 
-def _verified_v11_http502_continuation(m, ident, expected, record, events, patch):
-    """Accept a valid grade after one isolated, agent-level HTTP 502.
+def _verified_v11_interruption_sequence(record, llm, ident, model):
+    """Separate agent-level continuation from same-logical-request relay retry.
 
-    The frozen relay does not retry 502 within its logical request. A later
-    successful *different* request plus clean completion and independent
-    grading establishes successful continuation, not same-request recovery.
+    A failed pre-response timeout/502 must be followed by a later successful
+    logical request, never disguised as a successful retry. Every 429/503
+    chain must finish with HTTP 200 in that same logical request.
+    """
+    statuses = record["provider_statuses"]
+    expected_categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
+    if any(x is None for x in statuses):
+        expected_categories.append("upstream_transport")
+    if (record.get("failure_categories") != expected_categories
+            or len(llm) != len(statuses) or not 3 <= len(llm) <= 128
+            or [e["status"] for e in llm] != statuses
+            or statuses[0] != 200 or statuses[-1] != 200
+            or not any(x is None or x == 502 for x in statuses)):
+        _fail("invalid v11 graded interruption census: " + ident)
+    previous = None
+    timeout_ms = 90000 if record["model"] in {"lightning", "ultra"} else 35000
+    # Keep the isolated 502 rule, while admitting witnessed timeouts and
+    # recovered throttling in a mixed sequence. Bound agent-level interruptions.
+    if statuses.count(502) > 1 or statuses.count(None) > 2:
+        _fail("v11 interruption budget exceeded: " + ident)
+    for e in llm:
+        status, logical, retry = e["status"], e["logical_request"], e["retry_ordinal"]
+        if type(logical) is not int or type(retry) is not int:
+            _fail("invalid v11 interruption logical identity: " + ident)
+        if previous is None or logical != previous["logical_request"]:
+            if logical != (1 if previous is None else previous["logical_request"] + 1) or retry != 0:
+                _fail("invalid v11 interruption logical sequence: " + ident)
+            if previous is not None and previous["status"] in (429, 503):
+                _fail("unrecovered v11 transient request: " + ident)
+        elif previous["status"] not in (429, 503) or retry != previous["retry_ordinal"] + 1:
+            _fail("invalid v11 interruption retry sequence: " + ident)
+        if status == 200:
+            if (type(status) is not int or e.get("error") is not None
+                    or e.get("served_model") != model or e.get("backoff_ms") is not None):
+                _fail("invalid v11 interruption successful response: " + ident)
+        else:
+            if any(e.get(k) is not None for k in (
+                    "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
+                    "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls")):
+                _fail("invalid v11 interruption failed response metadata: " + ident)
+            if status is None:
+                if (retry != 0 or e.get("error") != "timeout" or e.get("backoff_ms") is not None
+                        or type(e.get("latency_ms")) is not int
+                        or not timeout_ms - 1000 <= e["latency_ms"] <= 900000):
+                    _fail("invalid v11 pre-response timeout evidence: " + ident)
+            elif type(status) is int and status == 502:
+                if retry != 0 or e.get("error") != "http" or e.get("backoff_ms") is not None:
+                    _fail("invalid v11 HTTP502 continuation evidence: " + ident)
+            elif type(status) is int and status in (429, 503):
+                if (retry not in (0, 1) or e.get("error") != "http"
+                        or type(e.get("backoff_ms")) is not int
+                        or not (30000, 60000)[retry] <= e["backoff_ms"] <= 120000):
+                    _fail("invalid v11 transient retry evidence: " + ident)
+            else:
+                _fail("unknown v11 provider interruption: " + ident)
+        previous = e
+
+
+def _verified_v11_http502_continuation(m, ident, expected, record, events, patch):
+    """Accept an independently graded agent-level provider continuation.
+
+    The frozen relay does not retry 502 or pre-response timeout within its
+    logical request. Later successful requests plus clean completion and
+    independent grading establish continuation, not same-request recovery.
     Preserve the original status/error ledger and scientific score.
     """
     from scripts.matrix110 import v11_nochange as nc
@@ -425,14 +486,15 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
             or record.get("workflow_conclusion") != "success"
             or record.get("agent_exit") != 0 or record.get("clean_exit") is not True
             or record.get("termination_reason") is not None
-            or record.get("failure_categories") != []
             or record.get("model_identity_qualification") != "provider_response_exact"
             or record.get("reported_models") != [model]
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
-            or len(statuses) < 3 or statuses.count(502) != 1
-            or statuses[0] != 200 or statuses[-1] != 200
-            or any(type(s) is not int or s not in (200, 502) for s in statuses)
-            or len(llm) != len(statuses)
+            or record.get("requested_model") != model
+            or nc.identity_fields(record) is None
+            or type(record.get("agent_exit")) is not int
+            or not isinstance(statuses, list)
+            or type(record.get("requests")) is not int
+            or record["requests"] != len(statuses)
             or any(record.get(k) is not None for k in (
                 "reason", "non_source_change_count", "non_source_paths",
                 "non_source_paths_omitted", nc.FIELD, "workspace_rejection_attestation"))
@@ -446,19 +508,7 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
             or validation != [{"phase": "public_checks", "outcome": "ok"}]
             or changes != [m.patch_stats(patch)]):
         _fail("invalid v11 graded HTTP502 continuation evidence: " + ident)
-    for i, e in enumerate(llm, 1):
-        if (type(e["logical_request"]) is not int or e["logical_request"] != i
-                or type(e["retry_ordinal"]) is not int or e["retry_ordinal"] != 0
-                or e["backoff_ms"] is not None or type(e["status"]) is not int
-                or e["status"] != statuses[i-1]):
-            _fail("invalid v11 HTTP502 logical request sequence: " + ident)
-        if e["status"] == 502:
-            if (e.get("error") != "http" or any(e.get(k) is not None for k in (
-                    "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
-                    "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls"))):
-                _fail("invalid v11 HTTP502 response evidence: " + ident)
-        elif e.get("error") is not None or e.get("served_model") != model:
-            _fail("invalid v11 HTTP502 successful response: " + ident)
+    _verified_v11_interruption_sequence(record, llm, ident, model)
     # Grade bytes are independently generated in the frozen grader's canonical
     # JSON format. Bind their digest, source boundary and complete test census.
     outcomes = grade.get("test_outcomes")
@@ -517,11 +567,11 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
         _fail("adjudicated collection receipt changed: " + ident)
     # Derive the exceptional route solely from immutable v11 graded evidence.
     # No caller flag; legacy v10 and same-logical-request retry rules stay strict.
-    continued_502 = (runner_ref == "standalone-public-v11" and not adjudicated
+    continued_interruption = (runner_ref == "standalone-public-v11" and not adjudicated
                      and record.get("status") == "graded"
                      and isinstance(record.get("provider_statuses"), list)
-                     and 502 in record["provider_statuses"])
-    allowed_statuses = (200, 502) if continued_502 else (200, 429, 503)
+                     and any(x is None or x == 502 for x in record["provider_statuses"]))
+    allowed_statuses = (200, 429, 502, 503) if continued_interruption else (200, 429, 503)
     qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
     if (record.get("attempt_id") != ident
@@ -549,9 +599,10 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
             or type(record.get("requests")) is not int or record["requests"] < 1
             or not isinstance(record.get("provider_statuses"), list)
             or len(record["provider_statuses"]) != record["requests"]
-            or any(type(status) is not int or status not in allowed_statuses
+            or any(not (continued_interruption and status is None)
+                   and (type(status) is not int or status not in allowed_statuses)
                    for status in record["provider_statuses"])
-            or m.provider_hold_reason(record) is not None):
+            or (m.provider_hold_reason(record) is not None and not continued_interruption)):
         _fail("operational or provenance failure: " + ident)
     # Reuse the runner's exact local termination code/metadata contract.
     m.execution_metadata(record)
@@ -584,7 +635,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
             or agent[2].get("outcome") != outcome
             or agent[2].get("termination") != record.get("termination_reason")):
         _fail("terminal telemetry provenance mismatch: " + ident)
-    if not continued_502:
+    if not continued_interruption:
         _verified_provider_recovery(record, llm, ident,
                                     adjudicated_collection_failure=adjudicated)
     if runner_ref == "standalone-public-v11":
@@ -624,7 +675,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
                     "visible_passed": passed, "visible_total": total,
                 }.items())):
             _fail("missing or inconsistent public grader attestation: " + ident)
-        if continued_502:
+        if continued_interruption:
             _verified_v11_http502_continuation(m, ident, expected, record, events, patch.read_bytes())
         return record
     if adjudicated:
