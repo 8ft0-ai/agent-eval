@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "attempt_id": "1e0111b596593212914b27ec",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 47505282805,
+  "model": "minimax",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "review.unsigned_observer_token_001"
+}
