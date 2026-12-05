@@ -336,6 +336,73 @@ def prove_misplaced_module(files, after, changed):
     raise Unproved("no frozen collection import of package")
 
 
+def prove_nested_missing_module(files, after, changed):
+    """Unconditional import of an absent sibling, with an inert misplaced module.
+
+    Here the frozen package initialiser is unchanged. A single added module
+    lies beneath a duplicated package/source path; changed sibling modules
+    only insert the missing import and alter dormant function bodies.
+    """
+    sources = {p: b for p, b in files.items() if p.startswith("src/")}
+    new = changed - set(sources)
+    require(len(new) == 1 and changed <= set(after), "not a single misplaced addition")
+    misplaced = next(iter(new))
+    parts = misplaced.split("/")
+    require(len(parts) == 5 and parts[0] == "src" and parts[2] == "src"
+            and parts[1] == parts[3] and parts[-1] != "__init__.py",
+            "not a duplicated source/package path")
+    package = "/".join(parts[:2])
+    initialiser = package + "/__init__.py"
+    sibling = package + "/" + parts[-1]
+    target = module_name(sibling)
+    require(initialiser in sources and initialiser not in changed
+            and empty_module(tree(sources[initialiser]))
+            and package + ".py" not in after
+            and sibling not in after
+            and not any(p.startswith(sibling[:-3] + "/") for p in after)
+            and not any(p.startswith(package + "/src/") for p in sources),
+            "missing sibling not established")
+    added = tree(after[misplaced])
+    require(added.body and all(
+        (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
+         and isinstance(n.value.value, str))
+        or (isinstance(n, ast.FunctionDef) and not n.decorator_list
+            and not n.args.defaults and not any(x is not None for x in n.args.kw_defaults)
+            and n.returns is None and not getattr(n, "type_params", [])
+            and all(a.annotation is None for a in
+                    n.args.posonlyargs+n.args.args+n.args.kwonlyargs
+                    + [a for a in (n.args.vararg,n.args.kwarg) if a is not None]))
+        for n in added.body), "non-inert misplaced source")
+    affected = changed - new
+    require(affected and all(p in sources and p.rsplit("/", 1)[0] == package for p in affected),
+            "unrelated changed module")
+    proven = set()
+    for path in sorted(affected):
+        old, current = tree(sources[path]), tree(after[path])
+        remaining, inserted = 0, False
+        leading = {id(n) for n in leading_imports(current)}
+        for node in current.body:
+            if remaining < len(old.body) and ast.dump(node) == ast.dump(old.body[remaining]):
+                remaining += 1
+            elif inserted and remaining < len(old.body) and same_function_header(old.body[remaining], node):
+                remaining += 1
+            else:
+                require(id(node) in leading and isinstance(node, ast.ImportFrom)
+                        and targets(node, module_name(path), False)
+                        and all(name == target for name, _ in targets(node, module_name(path), False)),
+                        "unproved changed sibling import")
+                inserted = True
+        require(inserted and remaining == len(old.body), "unproved sibling source")
+        proven.add(module_name(path))
+    for path, raw in sorted(files.items()):
+        if path.startswith(("tests/", "visible_tests/")) and path.rsplit("/", 1)[-1].startswith("test_"):
+            for node in leading_imports(tree(raw)):
+                for name, _ in targets(node, "", False):
+                    if name in proven:
+                        return ("misplaced_module", sibling, 0)
+    raise Unproved("no frozen collection import of changed sibling")
+
+
 # A narrow, version-stable witness for a shell test command accidentally
 # replacing a required top-level package initialiser.
 SHELL_TEST_COMMAND = re.compile(
@@ -392,6 +459,9 @@ def prove(files, raw):
                 and SHELL_TEST_COMMAND.fullmatch(after[initialisers[0]]) is not None):
             return prove_invalid_initialiser(files, after, changed, initialisers[0])
         return prove_misplaced_module(files, after, changed)
+    if any(re.fullmatch(r"src/([A-Za-z_][A-Za-z0-9_]*)/src/\1/[A-Za-z_][A-Za-z0-9_]*\.py", p)
+           for p in changed - set(files)):
+        return prove_nested_missing_module(files, after, changed)
     sources = {p: b for p, b in files.items() if p.startswith("src/")}
     old_trees = {p: tree(b) for p, b in sources.items()}
     modules = {}

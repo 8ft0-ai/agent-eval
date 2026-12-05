@@ -74,6 +74,33 @@ def git(m, *args):
     return result.stdout
 
 
+def verify_running(m, ident, config, record):
+    """Accept only an original intent/running pair at the durable queue tail."""
+    relative = "results/attempts/" + ident + ".json"
+    path = m.ROOT / relative
+    baseline, run = record.get("dispatch_baseline"), record.get("run_id")
+    intent = {"attempt_id": ident, **config, "status": "dispatch_intent",
+              "dispatch_baseline": baseline}
+    running = {**intent, "status": "running", "run_id": run}
+    if (record != running or type(baseline) is not int or type(run) is not int
+            or not 0 <= baseline < run or path.is_symlink()
+            or any(p.exists() or p.is_symlink() for p in (
+                m.ROOT / "results/patches" / (ident + ".patch"),
+                m.ROOT / "results/telemetry" / (ident + ".jsonl")))):
+        hold("invalid or partially published running receipt")
+    if git(m, "rev-parse", "--is-shallow-repository").strip() != "false":
+        hold("full running publication history required")
+    history = git(m, "log", "--first-parent", "--full-history", "--format=%H",
+                  "HEAD", "--", relative).splitlines()
+    if len(history) != 2:
+        hold("running publication history changed")
+    first = git(m, "show", history[1] + ":" + relative)
+    second = git(m, "show", history[0] + ":" + relative)
+    if json.loads(first) != intent or json.loads(second) != running or path.read_text() != second:
+        hold("running publication receipt changed")
+    return record
+
+
 def plan(m, *, max_cells=CHUNK_SIZE):
     if type(max_cells) is not int or max_cells not in (CHUNK_SIZE, WINDOW_SIZE):
         hold("unsupported execution window")
@@ -93,6 +120,7 @@ def plan(m, *, max_cells=CHUNK_SIZE):
     if git(m, "status", "--porcelain", "--untracked-files=all", "--", *evidence_paths):
         hold("working evidence is not committed")
     cursor = 0
+    recovery = None
     quarantines = {}
     no_changes = []
     patch_rejections = []
@@ -119,6 +147,12 @@ def plan(m, *, max_cells=CHUNK_SIZE):
         if path.exists() or path.is_symlink():
             if index != cursor:
                 hold("noncontiguous v11 receipt prefix")
+            record = json.loads(path.read_text())
+            if record.get("status") == "running":
+                recovery = verify_running(m, ident, config, record)
+                # Already counted in the census; not yet a scientific terminal.
+                used_runs.remove(recovery["run_id"])
+                continue
             # Unresolved intents and ambiguous failures still stop here.
             _, kind = quarantine.disposition(m, ident, config, index, quarantines, CHUNK_SIZE)
             if kind == "scientific_no_change":
@@ -130,7 +164,7 @@ def plan(m, *, max_cells=CHUNK_SIZE):
                 m.ROOT / "results/patches" / (ident + ".patch"),
                 m.ROOT / "results/telemetry" / (ident + ".jsonl"))):
             hold("orphan v11 evidence")
-    if len(seen) != reg.ATTEMPTED + cursor:
+    if len(seen) != reg.ATTEMPTED + cursor + (recovery is not None):
         hold("first-pass census mismatch")
     # The original 16-cell invocation retains its aligned chunk boundary.
     # A 64-cell window may start in a partially completed chunk; it never
@@ -138,6 +172,7 @@ def plan(m, *, max_cells=CHUNK_SIZE):
     end = min(((cursor // CHUNK_SIZE) + 1) * CHUNK_SIZE if max_cells == CHUNK_SIZE
               else cursor + WINDOW_SIZE, len(pending))
     return {"cursor": cursor, "selected": pending[cursor:end], "used_runs": used_runs,
+            "recovery": recovery,
             "quarantines": quarantines, "no_changes": no_changes,
             "patch_rejections": patch_rejections,
             "scientific_count": cursor - sum(len(ids) for ids in quarantines.values())}
@@ -183,9 +218,24 @@ def execute(m, args, parser):
             print("Bounded time limit reached; next invocation reconciles the durable prefix", flush=True)
             break
         path = m.ROOT / "results/attempts" / (ident + ".json")
-        if path.exists() or path.is_symlink():
-            hold("new cell receipt appeared before dispatch")
-        record = {"attempt_id": ident, **config, "status": "planned"}
+        recovery = state.get("recovery")
+        if recovery is not None and index == state["cursor"]:
+            record = verify_running(m, ident, config, recovery)
+            # Independently bind the existing run; never search for, substitute
+            # or redispatch a candidate. The runner/grade collectors recheck
+            # candidate and task provenance before publishing the terminal.
+            run = m.read_gh("api", f"repos/{repository}/actions/runs/{record['run_id']}",
+                            json_result=True)
+            if (run.get("id") != record["run_id"] or run.get("run_attempt") != 1
+                    or run.get("head_sha") != reg.RUNNER or run.get("event") != "workflow_dispatch"
+                    or run.get("path") != ".github/workflows/" + m.WORKFLOW
+                    or run.get("head_repository", {}).get("full_name") != repository):
+                hold("recovered candidate workflow provenance mismatch")
+            print("Recovering existing candidate run", record["run_id"], flush=True)
+        else:
+            if path.exists() or path.is_symlink():
+                hold("new cell receipt appeared before dispatch")
+            record = {"attempt_id": ident, **config, "status": "planned"}
         m.evaluate(repository, ident, record, reg.RUNNER, path, True)
         # Evaluate publishes the original receipt before classification.
         # The quarantine budget is shared with the reconciled durable prefix.

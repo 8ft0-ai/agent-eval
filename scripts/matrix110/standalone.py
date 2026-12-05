@@ -903,11 +903,40 @@ def download(repository, run_id, name):
         return files
 
 
+def required_download(repository, run_id, name, required_file):
+    for attempt in range(4):
+        try:
+            files = download(repository, run_id, name)
+        except subprocess.TimeoutExpired:
+            files = None
+        if files and required_file in files:
+            return files
+        if attempt < 3:
+            time.sleep(2 ** (attempt + 1))
+    raise RuntimeError("HOLD: required artifact unavailable; retain running receipt")
+
+
+def read_gh(*args, json_result=False):
+    """Bounded retry for read-only GitHub operations; never dispatch or push."""
+    if args[:2] not in (("run", "view"), ("run", "list")) and not (
+            len(args) == 2 and args[0] == "api"
+            and re.fullmatch(r"repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+", args[1])):
+        raise ValueError("unsupported read retry operation")
+    for attempt in range(4):
+        try:
+            return gh(*args, json_result=json_result)
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            if attempt == 3:
+                raise RuntimeError("GitHub read failed after 4 bounded attempts; preserve receipt") from None
+            time.sleep(2 ** (attempt + 1))
+
+
 def wait(repository, run_id):
     start = time.monotonic()
     while time.monotonic() - start < 31 * 60:
-        result = gh("run", "view", str(run_id), "-R", repository,
-                    "--json", "headSha,status,conclusion,event", json_result=True)
+        # Retrying a read cannot create another candidate run.
+        result = read_gh("run", "view", str(run_id), "-R", repository,
+                         "--json", "headSha,status,conclusion,event", json_result=True)
         if result["status"] == "completed":
             return result
         time.sleep(12)
@@ -940,8 +969,12 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         raise RuntimeError("Candidate workflow provenance mismatch")
     record["workflow_conclusion"] = final["conclusion"]
     record["repository"] = repository
-    candidate = download(repository, run_id, f"candidate-{run_id}-1")
+    candidate = (required_download(repository, run_id, f"candidate-{run_id}-1", "run.json")
+                 if REF == "standalone-public-v11"
+                 else download(repository, run_id, f"candidate-{run_id}-1"))
     if not candidate or "run.json" not in candidate:
+        if REF == "standalone-public-v11":
+            raise RuntimeError("HOLD: candidate artifact unavailable; retain running receipt")
         record["status"] = "execution_failed"
         record["reason"] = "candidate_receipt_missing"
         save(path, record, publish)
@@ -1036,6 +1069,11 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         record["reason"] = type(exc).__name__ + "_validation"
         save(path, record, publish)
         return
+    # Retrieve the independent grade before writing any result evidence.
+    # A v11 patch without its grade may indicate a transient artifact read.
+    grade_artifact = (required_download(repository, run_id, f"public-grade-{run_id}-1", "grade.json")
+                      if REF == "standalone-public-v11" and "result.patch" in candidate
+                      else download(repository, run_id, f"public-grade-{run_id}-1"))
     if "result.patch" in candidate:
         patch = candidate["result.patch"]
         if len(patch) > 256 * 1024:
@@ -1044,7 +1082,6 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         destination = ROOT / "results/patches" / (ident + ".patch")
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(patch)
-    grade_artifact = download(repository, run_id, f"public-grade-{run_id}-1")
     if grade_artifact and "grade.json" in grade_artifact:
         grade = json.loads(grade_artifact["grade.json"])
         status = verified_public_grade(grade, record["task"], record.get("patch_sha256"))

@@ -1426,6 +1426,85 @@ class ContinuationTests(TestCase):
             with self.subTest(candidate=candidate):
                 self.assertFalse(pr.artifact_witness(candidate, task, contract, paths))
 
+    def test_read_only_poll_retry_is_bounded(self):
+        with mock.patch.object(m, "gh", side_effect=[RuntimeError("read"), {"status": "completed"}]) as gh, \
+             mock.patch.object(m.time, "sleep") as sleep:
+            self.assertEqual(m.wait(c.REPOSITORY, 42), {"status": "completed"})
+            self.assertEqual(gh.call_count, 2)
+            sleep.assert_called_once_with(2)
+        with mock.patch.object(m, "gh", side_effect=RuntimeError("read")) as gh, \
+             mock.patch.object(m.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "4 bounded attempts"):
+                m.wait(c.REPOSITORY, 42)
+            self.assertEqual(gh.call_count, 4)
+        with mock.patch.object(m, "gh") as gh:
+            with self.assertRaises(ValueError):
+                m.read_gh("workflow", "run", "candidate")
+            gh.assert_not_called()
+        with mock.patch.object(m, "download", side_effect=[None, {"run.json": b"{}"}]) as download, \
+             mock.patch.object(m.time, "sleep"):
+            self.assertEqual(m.required_download(c.REPOSITORY, 42, "candidate", "run.json"), {"run.json": b"{}"})
+            self.assertEqual(download.call_count, 2)
+        with mock.patch.object(m, "download", return_value=None) as download, \
+             mock.patch.object(m.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "retain running receipt"):
+                m.required_download(c.REPOSITORY, 42, "grade", "grade.json")
+            self.assertEqual(download.call_count, 4)
+
+    def test_running_recovery_pinned_history_and_no_dispatch(self):
+        ident, config = self.pending[0]
+        path = self.receipt(ident)
+        intent = {"attempt_id": ident, **config, "status": "dispatch_intent", "dispatch_baseline": 999999999998}
+        running = {**intent, "status": "running", "run_id": 999999999999}
+        self.history_git("init", "-q")
+        for record in (intent, running):
+            path.write_text(json.dumps(record))
+            self.history_git("add", str(path.relative_to(self.root)))
+            self.history_git("commit", "-qm", record["status"])
+        def real_git(m_, *args):
+            return self.history_git(*args).decode()
+        with mock.patch.object(c, "git", side_effect=lambda m_, *args:
+                "" if args[0] in ("diff", "status") else real_git(m_, *args)):
+            state = c.plan(m, max_cells=64)
+            self.assertEqual(state["cursor"], 0)
+            self.assertEqual(state["recovery"], running)
+            self.assertEqual(len(state["used_runs"]), 152)
+            self.assertEqual(state["selected"][0], (ident, config))
+            for change in ({"run_id": 12}, {"status": "dispatch_intent"}, {"score": 100}):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    c.verify_running(m, ident, config, {**running, **change})
+            orphan = self.root / "results/patches" / (ident + ".patch")
+            orphan.write_bytes(b"x")
+            with self.assertRaisesRegex(RuntimeError, "partially published"):
+                c.plan(m)
+            orphan.unlink()
+            # The same run ID goes directly to the existing evaluator.
+            # Stop after recovery to prove no second dispatch is attempted.
+            env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+                   "V11_REVIEWED_AUTHORISED": "true"}
+            metadata = {"id": running["run_id"], "run_attempt": 1, "head_sha": reg.RUNNER,
+                        "event": "workflow_dispatch", "path": ".github/workflows/" + m.WORKFLOW,
+                        "head_repository": {"full_name": c.REPOSITORY}}
+            with mock.patch.object(m, "REF", reg.TAG), mock.patch.object(m, "repo", return_value=c.REPOSITORY), \
+                 mock.patch.object(m, "revision", return_value=reg.RUNNER), \
+                 mock.patch.object(m, "read_gh", return_value=metadata), \
+                 mock.patch.object(m, "evaluate", side_effect=RuntimeError("stop after recovery")) as evaluate, \
+                 mock.patch.dict("os.environ", env, clear=True):
+                with self.assertRaisesRegex(RuntimeError, "stop after recovery"):
+                    c.execute(m, self.args(max_cells=64, dry_run=False, publish=True), argparse.ArgumentParser())
+                evaluate.assert_called_once_with(c.REPOSITORY, ident, running, reg.RUNNER, path, True)
+            # Actual collector with a known run ID must not invoke a dispatch.
+            with mock.patch.object(m, "wait", side_effect=RuntimeError("poll")), \
+                 mock.patch.object(m, "gh") as gh:
+                with self.assertRaisesRegex(RuntimeError, "poll"):
+                    m.evaluate(c.REPOSITORY, ident, running, reg.RUNNER, path, True)
+                gh.assert_not_called()
+            self.assertEqual(json.loads(path.read_text()), running)
+            path.write_text(json.dumps(running) + " ")
+            with self.assertRaisesRegex(RuntimeError, "receipt changed"):
+                c.plan(m)
+
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
               mock.patch.object(m, "evaluate") as run,

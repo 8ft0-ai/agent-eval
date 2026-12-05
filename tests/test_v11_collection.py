@@ -234,3 +234,23 @@ class StaticCollectionTests(TestCase):
         ):
             with self.subTest(candidate=candidate), self.assertRaises(c.Unproved):
                 c.prove(files, candidate)
+
+    def test_nested_missing_module_direct_import(self):
+        path = "src/pkg/src/pkg/activity.py"
+        changed = b"from pkg.activity import action\n" + self.old.replace(
+            b"return 1", b"return action()")
+        new = b"def action():\n    return 1\n"
+        patch = diff(self.path, self.old, changed) + diff(path, None, new)
+        self.assertEqual(c.prove(self.files, patch),
+                         ("misplaced_module", "src/pkg/activity.py", 0))
+        for files, candidate in (
+            ({**self.files, "tests/test_service.py": b"if False:\n    import pkg.service\n"}, patch),
+            ({**self.files, "src/pkg/activity.py": new}, patch),
+            ({**self.files, "src/pkg/activity/__init__.py": b""}, patch),
+            ({**self.files, "src/pkg.py": b""}, patch),
+            (self.files, patch + diff("src/pkg/unused.py", self.files["src/pkg/unused.py"], b"raise RuntimeError()\n")),
+            (self.files, diff(self.path, self.old, b"x = 1\n" + changed) + diff(path, None, new)),
+            (self.files, diff(self.path, self.old, changed) + diff(path, None, b"print('not inert')\n")),
+        ):
+            with self.subTest(candidate=candidate), self.assertRaises(c.Unproved):
+                c.prove(files, candidate)
