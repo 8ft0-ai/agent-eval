@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 77 | 128 | 129 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 78 | 129 | 129 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -30,7 +30,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 32/34/34 | 15/18/18 | 3/9/9 | 8/9/9 | 1/1/1 |
-| mini | 28/30/30 | 17/18/18 | 4/8/8 | 7/7/8 | 0/0/0 |
+| mini | 28/30/30 | 17/18/18 | 4/8/8 | 8/8/8 | 0/0/0 |
 | cline | 20/21/21 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
 | goose | 14/16/16 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
 | pi | 7/8/8 | 8/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
@@ -43,7 +43,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 371; historical/unavailable: 3.
+Instrumented: 372; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -355,6 +355,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | cc0d4c94a6c8d810b3eaddd8 | 18 | 0 | 0.0 | 1222.0 | 11431.8 | 176377 | 7276 | 176377 | 7276 | 1.0 |
 | cc2b8d5785ec681cdfb268a9 | 28 | 8 | 0.2857 | 1530.0 | 7555.0 | — | — | 137112 | 2558 | 1.0 |
 | ccea403b4c1e62683bd2036f | 22 | 0 | 0.0 | 2150.5 | 5773.7 | 82463 | 2443 | 82463 | 2443 | 1.0 |
+| cd354a11589e8aed8928e7a2 | 15 | 0 | 0.0 | 1148.0 | 11914.0 | 102903 | 6799 | 102903 | 6799 | 1.0 |
 | ce8c9406982fd812bab38f15 | 11 | 0 | 0.0 | 6001.0 | 52351.5 | 154849 | 4468 | 154849 | 4468 | 1.0 |
 | cf9e914f0a3175372f21ad0d | 12 | 0 | 0.0 | 7793.5 | 27881.4 | 150082 | 3276 | 150082 | 3276 | 1.0 |
 | cfb67395ce105f3a6f56cb85 | 4 | 0 | 0.0 | 1147.0 | 27859.9 | — | — | — | — | 0.0 |
@@ -420,17 +421,17 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | fe32d8d73665b6a5510f8f99 | 2 | 0 | 0.0 | 1350.5 | 1961.1 | 26686 | 72 | 26686 | 72 | 1.0 |
 | ff5cf41ad34a9748b8acd04c | 11 | 0 | 0.0 | 7142.0 | 20805.0 | 144116 | 1903 | 144116 | 1903 | 1.0 |
 | ff8860a7778b53a018751f7b | 9 | 0 | 0.0 | 2789.0 | 22865.8 | 114361 | 7147 | 114361 | 7147 | 1.0 |
-Input tokens per successfully graded task (strict): unavailable (n=299).
-Known input token subtotal across graded tasks: 42202323 (coverage: 240/299 complete attempt totals; not a full billing estimate).
-Output tokens per successfully graded task (strict): unavailable (n=299).
-Known output token subtotal across graded tasks: 1330594 (coverage: 240/299 complete attempt totals; not a full billing estimate).
+Input tokens per successfully graded task (strict): unavailable (n=300).
+Known input token subtotal across graded tasks: 42305226 (coverage: 241/300 complete attempt totals; not a full billing estimate).
+Output tokens per successfully graded task (strict): unavailable (n=300).
+Known output token subtotal across graded tasks: 1337393 (coverage: 241/300 complete attempt totals; not a full billing estimate).
 
 ## Instrumentation and outcome coverage
 
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 71 | 59 | 70 | 69 | 69 | 0 |
-| mini | 64 | 56 | 59 | 63 | 63 | 0 |
+| mini | 64 | 57 | 60 | 64 | 64 | 0 |
 | cline | 37 | 34 | 33 | 37 | 37 | 0 |
 | goose | 32 | 28 | 29 | 32 | 32 | 0 |
 | pi | 24 | 21 | 24 | 24 | 24 | 0 |
@@ -752,7 +753,7 @@ Known output token subtotal across graded tasks: 1330594 (coverage: 240/299 comp
 | cc0d4c94a6c8d810b3eaddd8 | goose | lightning | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46593513960) |
 | cc2b8d5785ec681cdfb268a9 | goose | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46254115913) |
 | ccea403b4c1e62683bd2036f | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46366527447) |
-| cd354a11589e8aed8928e7a2 | mini | super | performance.incremental_regression_001 | 1 | running | — | — | — | — | — |
+| cd354a11589e8aed8928e7a2 | mini | super | performance.incremental_regression_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47457024378) |
 | ce8c9406982fd812bab38f15 | qwen | ultra | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46440103249) |
 | cf9e914f0a3175372f21ad0d | qwen | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46436718198) |
 | cfb67395ce105f3a6f56cb85 | aider | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47061112738) |
