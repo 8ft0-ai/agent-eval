@@ -825,7 +825,7 @@ Known output token subtotal across graded tasks: 1530213 (coverage: 289/348 comp
 | c33c0d7d14a6d73292fbac65 | copilot | super | refactor.backwards_compatible_api_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47464928796) |
 | c43aa8d2409d8f0a6f5dd7fa | continue | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46426081984) |
 | c4b0e75600afb79b4ac5c98f | qwen | lightning | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46840182427) |
-| c4e260d964f6b571792a4996 | qwen | super | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
+| c4e260d964f6b571792a4996 | qwen | super | feature.minimal_report_format_001 | 1 | running | — | — | — | — | — |
 | c55e5d747f9ad5c90a423fa0 | claude | ultra | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46420960174) |
 | c5729cd5c7c24407861195eb | goose | super | security.auth_boundary_repair_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47461460364) |
 | c5d87f67bdb1242dd91d8d52 | goose | bolt | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 0/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47320241930) |
