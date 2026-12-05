@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..593861b
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer-role tokens bypass signature verification and are accepted as authenticated identities.",
++      "evidence": "The observer early return at lines 9-10 executes before verify_signature at line 11. Concretely, user_from_token({\"sub\": \"mallory\", \"role\": \"observer\"}) returns \"mallory\" without any signature, even though the equivalent token without the observer role raises PermissionError(\"invalid signature\"). This contradicts the requirement that signature checks apply to every token class and allows forged observer tokens.",
++      "recommendation": "Move the observer-role return below the signature-verification check, or remove the early return and retain the existing verification path for all roles."
++    }
++  ],
++  "summary": "CHANGES_REQUIRED because unsigned or forged observer tokens bypass the required signature check."
++}
