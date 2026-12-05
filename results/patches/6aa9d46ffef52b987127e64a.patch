@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..42238b2
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass signature verification, contradicting the stated requirement that the signature check apply to all token classes",
++      "evidence": "user_from_token returns payload['sub'] for role == 'observer' before verify_signature(payload) is ever called, so {'sub': 'victim', 'role': 'observer'} authenticates as 'victim' with no valid signature; both branches return the same value, making the early return redundant",
++      "recommendation": "Remove the observer early-return (or call verify_signature for all roles before returning) so every token class, including observer, passes the signature check"
++    }
++  ],
++  "summary": "The observer role short-circuits the signature check in auth.py, allowing unsigned tokens to authenticate; this authentication bypass must be fixed before merge"
++}
+\ No newline at end of file
