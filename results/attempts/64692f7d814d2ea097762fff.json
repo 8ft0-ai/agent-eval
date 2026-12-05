@@ -1,0 +1,12 @@
+{
+  "agent": "aider",
+  "attempt_id": "64692f7d814d2ea097762fff",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 47451411144,
+  "model": "bolt",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "performance.incremental_regression_001"
+}
