@@ -704,7 +704,7 @@ Known output token subtotal across graded tasks: 1473052 (coverage: 274/333 comp
 | 85010d456bfd2f9e9d06d804 | pi | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46412758583) |
 | 8635e05b65261fd17dd905b2 | opencode | minimax | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46361227482) |
 | 881c3fcc32efc7fac6079813 | aider | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47040305536) |
-| 88af6cd852348814873cf192 | claude | super | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 88af6cd852348814873cf192 | claude | super | feature.minimal_report_format_001 | 1 | running | — | — | — | — | — |
 | 8947fcb19bea9228bf6acd17 | pi | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46411278853) |
 | 8a8589196c4ce31c396e7cac | copilot | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46415739499) |
 | 8b960a8132c232af5c6d32e6 | opencode | lightning | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46222738867) |
