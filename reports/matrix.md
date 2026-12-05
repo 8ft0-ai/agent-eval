@@ -912,7 +912,7 @@ Known output token subtotal across graded tasks: 1577370 (coverage: 296/355 comp
 | f2baa6880a446655226d2fa3 | pi | lightning | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46626464177) |
 | f30ccb58eebff5f2fb5c487d | mini | super | security.auth_boundary_repair_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47456700850) |
 | f34f0314a4301765de495d10 | claude | bolt | diagnostics.ci_failure_investigation_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47336371156) |
-| f412749999e03eac2e1a7d78 | codex | super | root_cause.relay_request_correlation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| f412749999e03eac2e1a7d78 | codex | super | root_cause.relay_request_correlation_001 | 1 | running | — | — | — | — | — |
 | f45667953a9c15fba882247e | cline | bolt | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47309349566) |
 | f4598fdfd4969c6dea49839f | pi | ultra | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46411647403) |
 | f5f617600d5770ed4a5e1725 | mini | bolt | security.auth_boundary_repair_001 | 1 | ungradeable | provider_response_exact | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47297858870) |
