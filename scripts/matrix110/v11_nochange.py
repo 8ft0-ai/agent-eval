@@ -17,6 +17,11 @@ KNOWN_NONZERO = "fe32d8d73665b6a5510f8f99"
 KNOWN_NONZERO_RECEIPT = "51927cd8d892605ef445a336893b17aeb9941191a8d5df3c602000f7472cf4b4"
 KNOWN_NONZERO_ORIGINAL = "89925b884c477697585eda4841a7c9a4021422d7cb0c74e55d66215cba11f285"
 NONZERO_INCIDENT = "scripts/matrix110/v11_nochange_nonzero_incident.json"
+# Pre-upgrade route-alias incident; original runner evidence only.
+KNOWN_ALIAS = "e88d8d0a4b496fe843a1e15c"
+KNOWN_ALIAS_RECEIPT = "df0188419cd56372cd228063f4fce47fbfeb3b7df01296b48e4bc9a35b91b45d"
+KNOWN_ALIAS_ORIGINAL = "36c8884a2533d2c326cef944927eab14ecda615e9f5883ac15f45a70b0168a48"
+ALIAS_INCIDENT = "scripts/matrix110/v11_nochange_alias_incident.json"
 FIELD = "no_change_attestation"
 # All cells after the incident use the new publication contract. Checking
 # other terminal classifications too prevents deleting an attestation to
@@ -99,13 +104,31 @@ def attestation_exit_fields(code):
              "failure_categories": ["agent_nonzero_exit"]})
 
 
+def identity_fields(record):
+    """Apply the existing frozen route policy, not a new alias matcher."""
+    from scripts.matrix110 import standalone as m
+    qualification = m.identity_qualification(reg.TAG, record.get("model"), record)
+    if (record.get("requested_model") != v10.STANDING_MODELS.get(record.get("model"))
+            or record.get("model_identity_policy") != m.IDENTITY_POLICY
+            or record.get("model_identity_qualification") != qualification):
+        return None
+    if qualification == "provider_response_exact":
+        return {}
+    if qualification == "provider_route_alias_checkpoint_unverified":
+        return {"schema": "v11_no_change_route_alias_v1",
+                "model_identity_qualification": qualification,
+                "reported_models": record["reported_models"]}
+    return None
+
+
 def project(receipt, record, raw_hash):
     """Validate original runner attestation, retain only content-free facts."""
     model = record.get("requested_model")
     requests = record.get("requests")
     checks = receipt.get("check_exit_codes")
     code = exit_contract(record)
-    if (code is None or exit_contract(receipt) != code
+    identity = identity_fields(record)
+    if (identity is None or code is None or exit_contract(receipt) != code
             or receipt.get("candidate") is not False
             or receipt.get("registry_only") is not False
             or receipt.get("passed") is not False
@@ -128,7 +151,7 @@ def project(receipt, record, raw_hash):
             or receipt.get("model_profile") != record.get("model")
             or receipt.get("task") != record.get("task")
             or receipt.get("requested_model") != model
-            or receipt.get("reported_models") != [model]
+            or receipt.get("reported_models") != record.get("reported_models")
             or receipt.get("model_identity_policy") != record.get("model_identity_policy")
             or receipt.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
             or type(receipt.get("request_limit")) is not int or receipt["request_limit"] != 128
@@ -145,7 +168,7 @@ def project(receipt, record, raw_hash):
             or not isinstance(raw_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_hash)):
         return None
     # Never retain arbitrary diagnostic strings, source, response text or credentials.
-    return {**attestation_exit_fields(code), "original_receipt_sha256": raw_hash,
+    return {**attestation_exit_fields(code), **identity, "original_receipt_sha256": raw_hash,
             "candidate": False, "registry_only": False, "passed": False,
             "check_exit_codes": checks, "run_id": receipt["run_id"],
             "source_revision": reg.RUNNER,
@@ -183,7 +206,8 @@ def verify(m, ident, config, record):
     requests = record.get("requests")
     run, baseline = record.get("run_id"), record.get("dispatch_baseline")
     code = exit_contract(record)
-    if (code is None or record.get("attempt_id") != ident
+    identity = identity_fields(record)
+    if (identity is None or code is None or record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
             or config.get("configuration") != reg.CONFIGURATION
             or config.get("runner_revision") != reg.RUNNER
@@ -195,10 +219,6 @@ def verify(m, ident, config, record):
             or record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
             or type(run) is not int or type(baseline) is not int or not 0 <= baseline < run
             or record.get("requested_model") != model
-            or record.get("reported_models") != [model]
-            or record.get("model_identity_policy") != m.IDENTITY_POLICY
-            or record.get("model_identity_qualification") != "provider_response_exact"
-            or m.identity_qualification(reg.TAG, config["model"], record) != "provider_response_exact"
             or m.provider_hold_reason(record) is not None
             or type(requests) is not int or not 1 <= requests <= 128
             or not exact_statuses(record.get("provider_statuses"), requests)
@@ -226,13 +246,21 @@ def verify(m, ident, config, record):
                     or digest(incident.read_bytes()) != KNOWN_NONZERO_ORIGINAL):
                 reject(ident, "pinned nonzero incident changed")
             att = project(json.loads(incident.read_bytes()), record, KNOWN_NONZERO_ORIGINAL)
+        elif ident == KNOWN_ALIAS:
+            path = m.ROOT / "results/attempts" / (ident + ".json")
+            incident = m.ROOT / ALIAS_INCIDENT
+            if (digest(path.read_bytes()) != KNOWN_ALIAS_RECEIPT
+                    or not incident.is_file() or incident.is_symlink()
+                    or digest(incident.read_bytes()) != KNOWN_ALIAS_ORIGINAL):
+                reject(ident, "pinned alias incident changed")
+            att = project(json.loads(incident.read_bytes()), record, KNOWN_ALIAS_ORIGINAL)
         else:
             att = record.get(FIELD)
     if not isinstance(att, dict):
         reject(ident, "missing original no-change attestation")
     checks = att.get("check_exit_codes")
     original_hash = att.get("original_receipt_sha256")
-    expected_att = {**attestation_exit_fields(code), "original_receipt_sha256": original_hash,
+    expected_att = {**attestation_exit_fields(code), **identity, "original_receipt_sha256": original_hash,
             "candidate": False, "registry_only": False, "passed": False,
             "check_exit_codes": checks, "run_id": str(run), "source_revision": reg.RUNNER,
             "telemetry_sha256": record.get("candidate_telemetry_sha256"),
@@ -277,7 +305,7 @@ def verify(m, ident, config, record):
             or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
             or agent[2].get("termination") is not None
             or validation != [{"phase": "public_checks", "outcome": "failed"}]
-            or any(e["status"] != 200 or e["error"] is not None or e["served_model"] != model
+            or any(e["status"] != 200 or e["error"] is not None or e["served_model"] != record["reported_models"][0]
                    or e["logical_request"] != i or e["retry_ordinal"] != 0
                    or e["backoff_ms"] is not None for i,e in enumerate(llm,1))):
         reject(ident, "invalid lifecycle or provider evidence")
