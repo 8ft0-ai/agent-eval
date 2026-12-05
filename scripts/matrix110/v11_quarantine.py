@@ -142,7 +142,9 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
         return terminal, "scientific_collection_failure"
     if ident == workspace.KNOWN or record.get("reason") == workspace.REASON or workspace.FIELD in record:
         return workspace.verify(m, ident, config, record), "scientific_workspace_rejection"
-    if ident == patch_rejection.KNOWN:
+    if (ident == patch_rejection.KNOWN or record.get("reason") in patch_rejection.REASONS
+            or (isinstance(record.get("grade"), dict)
+                and record["grade"].get("reason") in patch_rejection.REASONS)):
         return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
     if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO, nochange.KNOWN_ALIAS}
             or (ident != KNOWN_TIMEOUT and nochange.FIELD in record)):

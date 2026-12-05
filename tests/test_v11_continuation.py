@@ -747,11 +747,11 @@ class ContinuationTests(TestCase):
         ),22):
             with self.subTest(reason=reason):
                 self.assertEqual(pr.prevalidation_reason(raw),reason)
-                self.assertNotIn(reason,pr.REASONS)
+                self.assertEqual(reason in pr.REASONS, reason == "invalid_patch_paths")
                 ident,config,_=self.synthetic_patch_rejection(index=index,raw=raw)
                 with self.assertRaises(RuntimeError):
                     q.disposition(m,ident,config,index,{},16)
-        self.assertEqual(pr.REASONS,{"mismatched_patch_file"})
+        self.assertEqual(pr.REASONS,{"mismatched_patch_file", "invalid_patch_paths"})
 
     def test_patch_rejection_grader_timestamp(self):
         self.copy_patch_rejection_prefix()
@@ -1355,6 +1355,68 @@ class ContinuationTests(TestCase):
                 with self.subTest(change=change), self.assertRaises(RuntimeError):
                     collection.verify(m, ident, config, {**record, **change})
             self.assertEqual(self.receipt(ident).read_bytes(), before)
+
+    def test_future_proven_artifact_rejection_and_alias(self):
+        ident = "4350ffd7cf8b4468126d7b4f"
+        config = dict(self.pending)[ident]
+        path = ROOT / "results/attempts" / (ident + ".json")
+        before = path.read_bytes()
+        record = json.loads(before)
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            source = ROOT / "results" / folder / (ident + suffix)
+            dest = self.root / "results" / folder / (ident + suffix)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest)
+        task = config["task"]
+        root = ROOT / "tasks/engineering" / task.replace(".", "/")
+        instruction = (root / "instruction.md").read_text()
+        existing = {str(p.relative_to(root / "repo_before"))
+                    for p in (root / "repo_before/src").rglob("*") if p.is_file()}
+        raw = (self.root / "results/patches" / (ident + ".patch")).read_bytes()
+        with mock.patch.object(pr, "frozen_contract", return_value=(instruction, existing)), \
+             mock.patch.object(nc, "verify_publication"):
+            verified, kind = q.disposition(m, ident, config, 197, {}, 16)
+            self.assertEqual(kind, "scientific_patch_rejection")
+            self.assertEqual(verified["status"], "ungradeable")
+            self.assertNotIn("score_percent", verified["grade"])
+            for change in (
+                {"model_identity_qualification": "provider_response_exact"},
+                {"reported_models": ["unknown"]},
+                {"reported_models": [record["requested_model"], record["reported_models"][0]]},
+                {"reported_models": [record["requested_model"]],
+                 "model_identity_qualification": "provider_response_exact"},
+                {"model_identity_policy": "unknown"},
+                {"reason": "invalid_patch_paths"},
+                {"status": "graded"},
+            ):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    pr.verify(m, ident, config, {**record, **change})
+            self.assertEqual(self.receipt(ident).read_bytes(), before)
+        self.assertTrue(pr.artifact_witness(raw, task, instruction, existing))
+        # A second configuration with a different prose filename and only
+        # the unwanted transcript also has independent contract evidence.
+        section = raw[:raw.index(b"diff --git ", 1)]
+        alternate = section.replace(
+            b"Running \x60python scripts/reproduce_ci.py\x60 would print", b"Copied reproduction output")
+        self.assertEqual(pr.prevalidation_reason(alternate), "invalid_patch_paths")
+        self.assertTrue(pr.artifact_witness(alternate, task, instruction, existing))
+        name = "src/ci_probe/Copied reproduction output"
+        for candidate, contract, paths in (
+            (alternate, "", existing),
+            (alternate, instruction, existing | {name}),
+            (alternate, instruction, existing | {name + "/child.py"}),
+            (alternate + alternate, instruction, existing),
+            (alternate.replace(b"9273c47", b"abcdef0"), instruction, existing),
+            (alternate.replace(b"+1,3", b"+1,2"), instruction, existing),
+            (alternate.replace(b"Copied reproduction output", b"../Copied output"), instruction, existing),
+            (alternate.replace(b"Copied reproduction output", b"Copied output.sh"), instruction, existing),
+            (alternate.replace(b"Copied reproduction output", b"Copied output/run.sh"), instruction, existing),
+            (raw.replace(b"FAIL: CI selected", b"PASS: CI selected"), instruction, existing),
+            (raw[raw.index(b"diff --git ", 1):], instruction, existing),
+        ):
+            with self.subTest(candidate=candidate):
+                self.assertFalse(pr.artifact_witness(candidate, task, contract, paths))
 
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
