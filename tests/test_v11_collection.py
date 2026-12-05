@@ -88,7 +88,7 @@ class StaticCollectionTests(TestCase):
         path = "src/pkg/__init__.py"
         patch = diff(self.path, self.old, self.bad)
         patch += diff(path, b"", b"pass\n")
-        with self.assertRaisesRegex(c.Unproved, "changed package initialisation"):
+        with self.assertRaises(c.Unproved):
             c.prove(self.files, patch)
 
     def test_untrusted_or_unbound_patch_rejected(self):
@@ -178,3 +178,41 @@ class StaticCollectionTests(TestCase):
             patch = diff(self.path, self.old, changed) + diff(activity, None, bad)
             with self.subTest(changed=changed), self.assertRaises(c.Unproved):
                 c.prove(self.files, patch)
+
+
+    def misplaced_patch(self, *, new_path="src/pkg/pkg/activity.py",
+                        init=b"from .service import run\n",
+                        sibling=None, addition=b"def action():\n    return 1\n"):
+        if sibling is None:
+            sibling = b"from .activity import action\n\n" + self.old.replace(
+                b"return 1", b"return action()")
+        return (diff("src/pkg/__init__.py", self.files["src/pkg/__init__.py"], init)
+                + diff(self.path, self.old, sibling)
+                + diff(new_path, None, addition))
+
+    def test_misplaced_module_proven(self):
+        self.assertEqual(c.prove(self.files, self.misplaced_patch()),
+                         ("misplaced_module", "src/pkg/activity.py", 0))
+
+    def test_misplaced_module_ambiguity_rejected(self):
+        for patch in (
+            self.misplaced_patch(new_path="src/pkg/activity.py"),
+            self.misplaced_patch(init=b"from .unused import unused\n"),
+            self.misplaced_patch(init=b"from .service import run\nx = 1\n"),
+            self.misplaced_patch(sibling=b"x = 1\nfrom .activity import action\n" + self.old),
+            self.misplaced_patch(sibling=b"from .activity import action\n" +
+                                 self.old.replace(b"def run():", b"def run(x=1):")),
+            self.misplaced_patch(addition=b"def action(x=print('not executed')):\n    return 1\n"),
+            self.misplaced_patch() + diff("src/pkg/unused.py", self.files["src/pkg/unused.py"],
+                                          b"def unused():\n    return 3\n"),
+            self.misplaced_patch() + diff("src/pkg/activity.py", None, b"def action():\n    return 1\n"),
+        ):
+            with self.subTest(patch=patch), self.assertRaises(c.Unproved):
+                c.prove(self.files, patch)
+        for extra in ("src/pkg/activity/__init__.py", "src/pkg/pkg/__init__.py"):
+            files = {**self.files, extra: b""}
+            with self.assertRaises(c.Unproved):
+                c.prove(files, self.misplaced_patch())
+        files = {**self.files, "tests/test_service.py": b"if False:\n    import pkg.service\n"}
+        with self.assertRaises(c.Unproved):
+            c.prove(files, self.misplaced_patch())

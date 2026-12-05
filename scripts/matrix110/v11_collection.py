@@ -239,6 +239,103 @@ def same_function_header(old, new):
     return signature(old) == signature(new)
 
 
+def prove_misplaced_module(files, after, changed):
+    """Prove an unconditional import of an absent sibling in a regular package.
+
+    A new, inert module is one directory too deep, with no corresponding
+    sibling file or package. Permit only docstring-only frozen initialisers
+    with added leading relative imports, and original module headers/bodies
+    with leading relative imports plus dormant function-body edits. Never
+    execute the candidate or infer failure from an arbitrary missing import.
+    """
+    sources = {p: b for p, b in files.items() if p.startswith("src/")}
+    new = changed - set(sources)
+    require(len(new) == 1 and changed <= set(after), "not a single misplaced addition")
+    misplaced = next(iter(new))
+    parts = misplaced.split("/")
+    require(len(parts) >= 4 and parts[-2] == parts[-3]
+            and parts[-1] != "__init__.py", "not a duplicated package directory")
+    package = "/".join(parts[:-2])
+    initialiser = package + "/__init__.py"
+    sibling = package + "/" + parts[-1]
+    target = module_name(sibling)
+    require(initialiser in sources and initialiser in changed
+            and sibling not in after
+            and not any(p.startswith(sibling[:-3] + "/") for p in after)
+            and not any(p.startswith("/".join(parts[:-1]) + "/") for p in sources),
+            "missing sibling not established")
+    # Every ancestor is an original regular package with inert initialisation.
+    for i in range(2, len(parts)-1):
+        parent = "/".join(parts[:i]) + "/__init__.py"
+        require(parent in sources and empty_module(tree(sources[parent]))
+                and (parent == initialiser or parent not in changed),
+                "non-inert package ancestor")
+    new_tree = tree(after[misplaced])
+    require(new_tree.body and all(
+        (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
+         and isinstance(n.value.value, str))
+        or (isinstance(n, ast.FunctionDef) and not n.decorator_list
+            and not n.args.defaults and not any(x is not None for x in n.args.kw_defaults)
+            and n.returns is None and not getattr(n, "type_params", [])
+            and all(a.annotation is None for a in
+                    n.args.posonlyargs+n.args.args+n.args.kwonlyargs
+                    + [a for a in (n.args.vararg,n.args.kwarg) if a is not None]))
+        for n in new_tree.body), "non-inert misplaced source")
+    affected = changed - new
+    # Only immediate sibling modules and the package initialiser may change.
+    require(all(p.rsplit("/", 1)[0] == package for p in affected),
+            "unrelated changed module")
+    def missing_import(node, path):
+        return (isinstance(node, ast.ImportFrom) and node.level == 1
+                and node.module == parts[-1][:-3]
+                and targets(node, module_name(path), path == initialiser)
+                    and all(name == target for name, _ in
+                            targets(node, module_name(path), path == initialiser)))
+    proven = set()
+    for path in sorted(affected - {initialiser}):
+        old, current = tree(sources[path]), tree(after[path])
+        remaining, inserted = 0, False
+        leading = {id(n) for n in leading_imports(current)}
+        for node in current.body:
+            if remaining < len(old.body) and ast.dump(node) == ast.dump(old.body[remaining]):
+                remaining += 1
+            elif inserted and remaining < len(old.body) and same_function_header(old.body[remaining], node):
+                remaining += 1
+            else:
+                require(id(node) in leading and missing_import(node, path),
+                        "unproved changed sibling import")
+                inserted = True
+        require(inserted and remaining == len(old.body), "unproved sibling source")
+        proven.add(module_name(path))
+    old, current = tree(sources[initialiser]), tree(after[initialiser])
+    # The original initialiser must consist solely of a docstring (or empty).
+    require(len(old.body) <= 1 and all(isinstance(n, ast.Expr)
+            and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+            for n in old.body), "non-inert original initialiser")
+    require([ast.dump(n) for n in current.body[:len(old.body)]]
+            == [ast.dump(n) for n in old.body], "changed initialiser prefix")
+    inserted = current.body[len(old.body):]
+    require(inserted and all(isinstance(n, ast.ImportFrom) and n.level == 1
+            and n.module and all(name in proven | {target} for name, _ in
+                                  targets(n, module_name(initialiser), True))
+            for n in inserted), "unproved initialiser imports")
+    # First added import must already fail, before any binding or later import.
+    first = inserted[0]
+    require(missing_import(first, initialiser)
+            or all(name in proven for name, _ in targets(first, module_name(initialiser), True)),
+            "unproved first initialiser import")
+    # A frozen test must import the regular package or a submodule
+    # unconditionally at collection, which first executes its initialiser.
+    package_name = module_name(initialiser)
+    for path, data in sorted(files.items()):
+        if path.startswith(("tests/", "visible_tests/")) and path.rsplit("/",1)[-1].startswith("test_"):
+            for node in leading_imports(tree(data)):
+                for name, _ in targets(node, "", False):
+                    if name == package_name or name.startswith(package_name + "."):
+                        return ("misplaced_module", sibling, 0)
+    raise Unproved("no frozen collection import of package")
+
+
 def prove(files, raw):
     """Return a deterministic witness, or raise Unproved.
 
@@ -249,6 +346,10 @@ def prove(files, raw):
     module-level statements or altered function headers are admitted.
     """
     after, changed = replay(files, raw)
+    # Narrow alternate witness for a misplaced module and inert initialiser
+    # changes. The existing lexical/deletion proof remains unchanged.
+    if any(p.endswith("/__init__.py") for p in changed):
+        return prove_misplaced_module(files, after, changed)
     sources = {p: b for p, b in files.items() if p.startswith("src/")}
     old_trees = {p: tree(b) for p, b in sources.items()}
     modules = {}
