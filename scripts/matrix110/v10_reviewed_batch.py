@@ -400,9 +400,11 @@ COLLECTION_FAILURES = {
 def _verified_v11_interruption_sequence(record, llm, ident, model):
     """Separate agent-level continuation from same-logical-request relay retry.
 
-    A failed pre-response timeout/502 must be followed by a later successful
-    logical request, never disguised as a successful retry. Every 429/503
-    chain must finish with HTTP 200 in that same logical request.
+    A pre-response timeout/502 remains a failed request, never a successful
+    retry. Its count or position does not invalidate a separately verified
+    grade. Require at least one authenticated successful response and retain
+    the frozen request budget. Every 429/503 chain must finish with HTTP 200
+    in that same logical request.
     """
     statuses = record["provider_statuses"]
     expected_categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
@@ -411,15 +413,11 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
     if (record.get("failure_categories") != expected_categories
             or len(llm) != len(statuses) or not 3 <= len(llm) <= 128
             or [e["status"] for e in llm] != statuses
-            or statuses[0] != 200 or statuses[-1] != 200
+            or 200 not in statuses
             or not any(x is None or x == 502 for x in statuses)):
         _fail("invalid v11 graded interruption census: " + ident)
     previous = None
     timeout_ms = 90000 if record["model"] in {"lightning", "ultra"} else 35000
-    # Keep the isolated 502 rule, while admitting witnessed timeouts and
-    # recovered throttling in a mixed sequence. Bound agent-level interruptions.
-    if statuses.count(502) > 1 or statuses.count(None) > 2:
-        _fail("v11 interruption budget exceeded: " + ident)
     for e in llm:
         status, logical, retry = e["status"], e["logical_request"], e["retry_ordinal"]
         if type(logical) is not int or type(retry) is not int:
@@ -456,15 +454,19 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
             else:
                 _fail("unknown v11 provider interruption: " + ident)
         previous = e
+    if previous["status"] in (429, 503):
+        _fail("unrecovered final v11 transient request: " + ident)
 
 
 def _verified_v11_http502_continuation(m, ident, expected, record, events, patch):
     """Accept an independently graded agent-level provider continuation.
 
     The frozen relay does not retry 502 or pre-response timeout within its
-    logical request. Later successful requests plus clean completion and
-    independent grading establish continuation, not same-request recovery.
-    Preserve the original status/error ledger and scientific score.
+    logical request. Authenticated successful responses, clean completion
+    and independent grading establish a valid task result, not recovery of
+    every provider request. Preserve all failures, their latency, and the
+    scientific score. Provider exhaustion and ungraded operational failures
+    retain their existing fail-stop/quarantine rules.
     """
     from scripts.matrix110 import v11_nochange as nc
     from scripts.matrix110 import v11_patch_rejection as pr

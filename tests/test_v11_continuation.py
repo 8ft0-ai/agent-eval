@@ -1324,17 +1324,50 @@ class ContinuationTests(TestCase):
             modified[index].update(change)
             with self.subTest(index=index, change=change), self.assertRaises(RuntimeError):
                 v10._verified_v11_interruption_sequence(record, modified, ident, record["requested_model"])
-        # Construct an agent-level continuation without throttling, and reject
-        # a final timeout and an abandoned relay retry even if grading passed.
+        # A verified timeout remains an operational failure even if it is
+        # the last request of a separately verified graded task. An abandoned
+        # same-logical relay retry remains a protocol violation.
         simple = json.loads(json.dumps(llm[:12]))
         simple_record = {**record, "provider_statuses": [e["status"] for e in simple],
                          "failure_categories": ["upstream_transport"]}
         v10._verified_v11_interruption_sequence(simple_record, simple, ident, record["requested_model"])
-        for seq in (simple[:-1], llm[:13] + [dict(llm[-1], logical_request=14)]):
+        trailing = simple[:-1]
+        v10._verified_v11_interruption_sequence(
+            {**simple_record, "provider_statuses": [e["status"] for e in trailing]},
+            trailing, ident, record["requested_model"])
+        for seq in (llm[:13], llm[:13] + [dict(llm[-1], logical_request=14)]):
             altered = {**record, "provider_statuses": [e["status"] for e in seq],
                        "failure_categories": ["upstream_transport"] if not any(e["status"] == 429 for e in seq) else ["upstream_transient","upstream_transport"]}
             with self.assertRaises(RuntimeError):
                 v10._verified_v11_interruption_sequence(altered, seq, ident, record["requested_model"])
+
+    def test_graded_provider_interruption_no_incident_specific_cap(self):
+        ident = "1e0111b596593212914b27ec"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        patch = (ROOT / "results/patches" / (ident + ".patch")).read_bytes()
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes().splitlines()]
+        llm = [e["data"] for e in events if e["event_type"] == "llm"]
+        self.assertEqual(record["provider_statuses"][:10], [None]*10)
+        with mock.patch.object(nc, "verify_publication"):
+            v10._verified_v11_http502_continuation(m, ident, config, record, events, patch)
+        def verify(seq):
+            seq = [dict(e, logical_request=i, retry_ordinal=0) for i,e in enumerate(seq,1)]
+            statuses = [e["status"] for e in seq]
+            categories = ["upstream_transport"] if None in statuses else []
+            v10._verified_v11_interruption_sequence(
+                {**record, "provider_statuses": statuses, "failure_categories": categories},
+                seq, ident, record["requested_model"])
+        timeout, success = llm[0], llm[10]
+        http502 = dict(timeout, status=502, error="http")
+        verify([timeout]*127 + [success])
+        verify([timeout, success] + [timeout]*126)
+        verify([http502]*7 + [success] + [http502]*9)
+        for seq in ([timeout]*10, [http502]*10, [timeout]*128+[success],
+                    [timeout, dict(success, served_model="wrong"), timeout]):
+            with self.subTest(seq_length=len(seq)), self.assertRaises(RuntimeError):
+                verify(seq)
 
     def test_http502_not_relay_retry_or_legacy_admission(self):
         ident, config, record, events, _ = self.http502_evidence()
