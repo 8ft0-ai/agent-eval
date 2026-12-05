@@ -1,0 +1,57 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..2c0d4ca 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -1,15 +1,46 @@
+ """Incrementally reconcile a record snapshot and ordered updates."""
++
+ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    Algorithm
++    ---------
++    The previous implementation scanned ``result`` with ``enumerate`` for
++    every update: ``O(n)`` per update and ``O(n * m)`` overall for ``n``
++    existing records and ``m`` incoming updates. That repeated search is the
++    regression.
++
++    Instead, build once a map from record ID to the index of its *first*
++    occurrence in the result (duplicates keep their original positions, so the
++    first index wins and is never invalidated by in-place replacement). Each
++    update then does a single dictionary lookup:
++
++    * known ID  -> replace ``result[index]`` in place; order is unchanged
++    * new ID    -> append and record the new index in the map
++
++    This is ``O(n + m)`` time and ``O(n)`` extra space, with identical visible
++    behaviour: a fresh list is returned (the caller's list is not mutated),
++    existing record objects keep their identity unless replaced, generators
++    are consumed once, and empty IDs are ordinary dictionary keys.
++    """
+     result = list(existing)
++
++    first_index: dict = {}
++    for position, current in enumerate(result):
++        record_id = current.record_id
++        if record_id not in first_index:
++            first_index[record_id] = position
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        record_id = update.record_id
++        target = first_index.get(record_id)
++        if target is None:
++            first_index[record_id] = len(result)
+             result.append(update)
++        else:
++            result[target] = update
++
+     return result
