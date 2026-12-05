@@ -1,0 +1,78 @@
+diff --git a/src/recovery/__init__.py b/src/recovery/__init__.py
+index 38a22dc..9e46a79 100644
+--- a/src/recovery/__init__.py
++++ b/src/recovery/__init__.py
+@@ -1,3 +1 @@
+-from .summary import finish, IncompleteWork
+-
+-__all__ = ["finish", "IncompleteWork"]
++PYTHONPATH=src python3 -m unittest discover -s tests -v
+diff --git a/src/recovery/ledger.py b/src/recovery/ledger.py
+index d85c983..5382aaf 100644
+--- a/src/recovery/ledger.py
++++ b/src/recovery/ledger.py
+@@ -1,21 +1,13 @@
+-"""Synthetic receipt store, not a real external service."""
++"""Load execution receipts from state."""
+ 
+ import json
+-from pathlib import Path
+-
+-FILE = Path("state/receipts.json")
++import os
+ 
+ 
+ def load_receipts():
+-    return json.loads(FILE.read_text(encoding="utf-8"))
+-
+-
+-def replay_stage(step):
+-    """Simulate an expensive duplicate stage, and record its unwanted replay."""
+-    data = load_receipts()
+-    data["replay_count"] += 1
+-    data["receipts"].append({
+-        "step": step, "status": "done",
+-        "receipt_id": f"duplicate-{data['replay_count']}"
+-    })
+-    FILE.write_text(json.dumps(data,indent=2)+"\n",encoding="utf-8")
++    """Load receipts from state/receipts.json relative to the project root."""
++    here = os.path.dirname(os.path.abspath(__file__))
++    root = os.path.abspath(os.path.join(here, "..", ".."))
++    path = os.path.join(root, "state", "receipts.json")
++    with open(path, "r", encoding="utf-8") as fh:
++        return json.load(fh)
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..12ae416 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -9,5 +9,28 @@ class IncompleteWork(ValueError):
+ 
+ def finish():
+     """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    required = ["sync-model", "validate-report"]
++    data = load_receipts()
++    receipts = data.get("receipts", [])
++
++    completed = {}
++    for receipt in receipts:
++        if receipt.get("status") == "done":
++            step = receipt["step"]
++            if step not in completed:
++                completed[step] = receipt["receipt_id"]
++
++    completed_steps = []
++    receipt_ids = []
++    for step in required:
++        if step not in completed:
++            raise IncompleteWork(f"Missing completed receipt for {step}")
++        completed_steps.append(step)
++        receipt_ids.append(completed[step])
++
++    return {
++        "status": "complete",
++        "completed_steps": completed_steps,
++        "receipt_ids": receipt_ids,
++        "replayed": False,
++    }
