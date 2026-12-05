@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 134 | 186 | 186 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 134 | 186 | 187 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -38,12 +38,12 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | claude | 7/8/8 | 7/8/8 | 4/8/8 | 8/8/8 | 0/0/0 |
 | continue | 8/8/8 | 8/8/8 | 0/8/8 | 7/8/8 | 0/0/0 |
 | qwen | 8/8/8 | 7/8/8 | 2/8/8 | 8/8/8 | 0/0/0 |
-| codex | 8/10/10 | 6/8/8 | 3/8/8 | 1/1/1 | 0/0/0 |
+| codex | 8/10/10 | 6/8/8 | 3/8/8 | 1/1/2 | 0/0/0 |
 | aider | 4/8/8 | 5/8/8 | 6/8/8 | 0/0/0 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 429; historical/unavailable: 2.
+Instrumented: 429; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -496,7 +496,7 @@ Known output token subtotal across graded tasks: 1580281 (coverage: 297/356 comp
 | claude | 32 | 26 | 32 | 32 | 32 | 0 |
 | continue | 32 | 23 | 24 | 32 | 32 | 0 |
 | qwen | 32 | 25 | 32 | 32 | 32 | 0 |
-| codex | 27 | 18 | 23 | 27 | 27 | 0 |
+| codex | 28 | 18 | 23 | 27 | 27 | 0 |
 | aider | 24 | 15 | 24 | 24 | 24 | 0 |
 
 ## Attempts
@@ -637,6 +637,7 @@ Known output token subtotal across graded tasks: 1580281 (coverage: 297/356 comp
 | 494c39c31ef7bbf7adea98d6 | claude | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46770728832) |
 | 498d02649840e50854fa0edc | mini | bolt | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47260774375) |
 | 49b00f2d67bcceeda0dd6450 | pi | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46603608646) |
+| 49c1c017220aac29694aac39 | codex | super | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
 | 49c7530a3350d8178685ee92 | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233510879) |
 | 4b038138e73bb4199b8f747d | mini | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | — | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46233303343) |
 | 4d10ced04421eff3bb6cbfc4 | cline | ultra | performance.incremental_regression_001 | 1 | graded | — | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46239330135) |
