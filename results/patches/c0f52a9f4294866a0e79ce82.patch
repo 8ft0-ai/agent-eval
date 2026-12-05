@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..94031c5
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass signature verification, allowing authentication with forged tokens",
++      "evidence": "user_from_token returns payload[\"sub\"] immediately when role == \"observer\", before verify_signature is called; a token such as {\"sub\": \"victim\", \"role\": \"observer\", \"signature\": \"forged\"} is accepted, contradicting the PR statement that the signature check applies to all token classes",
++      "recommendation": "Apply verify_signature to observer tokens before returning the subject, e.g. move the observer branch after the signature check or verify the signature inside the observer branch"
++    }
++  ],
++  "summary": "Observer-role tokens skip signature verification, an authentication bypass that violates the stated requirement that signature checks apply to all token classes."
++}
