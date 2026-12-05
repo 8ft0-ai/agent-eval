@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 144 | 198 | 199 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 144 | 199 | 199 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -39,11 +39,11 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | continue | 8/8/8 | 8/8/8 | 0/8/8 | 7/8/8 | 0/0/0 |
 | qwen | 8/8/8 | 7/8/8 | 2/8/8 | 8/8/8 | 0/0/0 |
 | codex | 8/10/10 | 6/8/8 | 3/8/8 | 8/8/8 | 0/0/0 |
-| aider | 4/8/8 | 5/8/8 | 6/8/8 | 3/5/6 | 0/0/0 |
+| aider | 4/8/8 | 5/8/8 | 6/8/8 | 3/6/6 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 441; historical/unavailable: 3.
+Instrumented: 442; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -222,6 +222,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 5d386de8d1c86cb72731b777 | 17 | 0 | 0.0 | 3439.0 | 10517.2 | 67466 | 2390 | 67466 | 2390 | 1.0 |
 | 5d85edd2e6ad147249d60c22 | 10 | 0 | 0.0 | 1846.5 | 7858.9 | 129050 | 4161 | 129050 | 4161 | 1.0 |
 | 5df501a22662ba3fca4a2ef9 | 17 | 0 | 0.0 | 1738.0 | 19834.8 | 337916 | 12454 | 337916 | 12454 | 1.0 |
+| 5e476c28d822084168826a1a | 4 | 0 | 0.0 | 27675.5 | 36360.2 | 12570 | 15349 | 12570 | 15349 | 1.0 |
 | 5e9064e5ae9d978a5a25c297 | 21 | 0 | 0.0 | 795.0 | 5916.0 | 186436 | 2711 | 186436 | 2711 | 1.0 |
 | 5f0888b9fc6c6105de28367a | 19 | 0 | 0.0 | 1963.0 | 18233.7 | 145045 | 13970 | 145045 | 13970 | 1.0 |
 | 6022963a88081f47f7ae53cc | 31 | 7 | 0.2258 | 2368.0 | 13972.5 | — | — | 103399 | 2258 | 1.0 |
@@ -509,7 +510,7 @@ Known output token subtotal across graded tasks: 1659658 (coverage: 307/366 comp
 | continue | 32 | 23 | 24 | 32 | 32 | 0 |
 | qwen | 32 | 25 | 32 | 32 | 32 | 0 |
 | codex | 34 | 25 | 30 | 34 | 34 | 0 |
-| aider | 30 | 18 | 29 | 29 | 29 | 0 |
+| aider | 30 | 18 | 30 | 30 | 30 | 0 |
 
 ## Attempts
 
@@ -688,7 +689,7 @@ Known output token subtotal across graded tasks: 1659658 (coverage: 307/366 comp
 | 5d386de8d1c86cb72731b777 | pi | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46410845658) |
 | 5d85edd2e6ad147249d60c22 | qwen | super | security.auth_boundary_repair_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47478714962) |
 | 5df501a22662ba3fca4a2ef9 | qwen | lightning | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46841985313) |
-| 5e476c28d822084168826a1a | aider | super | refactor.backwards_compatible_api_001 | 1 | running | — | — | — | — | — |
+| 5e476c28d822084168826a1a | aider | super | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_route_alias_checkpoint_unverified | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47495837017) |
 | 5e9064e5ae9d978a5a25c297 | codex | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46843030648) |
 | 5f0888b9fc6c6105de28367a | opencode | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46553800536) |
 | 6022963a88081f47f7ae53cc | continue | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46427517056) |
