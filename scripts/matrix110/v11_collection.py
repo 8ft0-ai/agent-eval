@@ -336,6 +336,44 @@ def prove_misplaced_module(files, after, changed):
     raise Unproved("no frozen collection import of package")
 
 
+# A narrow, version-stable witness for a shell test command accidentally
+# replacing a required top-level package initialiser.
+SHELL_TEST_COMMAND = re.compile(
+    rb"PYTHONPATH=src[ ]+python3[ ]+-m[ ]+unittest[ ]+discover[ ]+-s[ ]+tests[ ]+-v\n?")
+
+
+def prove_invalid_initialiser(files, after, changed, initialiser):
+    """The package cannot load before any changed descendant can execute."""
+    parts = initialiser.split("/")
+    require(len(parts) == 3 and initialiser in files and initialiser in after,
+            "not an existing top-level package")
+    package = parts[1]
+    prefix = "src/" + package + "/"
+    require("src/" + package + ".py" not in files
+            and "src/" + package + ".py" not in after
+            and all(p.startswith(prefix) and p in files and p in after for p in changed),
+            "competing module or unrelated source change")
+    require(SHELL_TEST_COMMAND.fullmatch(after[initialiser]) is not None,
+            "unsupported initialiser syntax witness")
+    for p, raw in files.items():
+        if p.startswith("src/"):
+            tree(raw)
+    try:
+        tree(after[initialiser])
+    except SyntaxError as exc:
+        require(exc.msg == "invalid syntax" and exc.lineno == 1,
+                "unsupported initialiser compiler error")
+    else:
+        raise Unproved("initialiser compiles")
+    for p, raw in sorted(files.items()):
+        if p.startswith(("tests/", "visible_tests/")) and p.rsplit("/", 1)[-1].startswith("test_"):
+            for node in leading_imports(tree(raw)):
+                for name, _ in targets(node, "", False):
+                    if name == package or name.startswith(package + "."):
+                        return ("invalid_package_initialiser", initialiser, 1)
+    raise Unproved("no frozen collection import of invalid package")
+
+
 def prove(files, raw):
     """Return a deterministic witness, or raise Unproved.
 
@@ -348,7 +386,11 @@ def prove(files, raw):
     after, changed = replay(files, raw)
     # Narrow alternate witness for a misplaced module and inert initialiser
     # changes. The existing lexical/deletion proof remains unchanged.
-    if any(p.endswith("/__init__.py") for p in changed):
+    initialisers = sorted(p for p in changed if p.endswith("/__init__.py"))
+    if initialisers:
+        if (len(initialisers) == 1 and initialisers[0] in after
+                and SHELL_TEST_COMMAND.fullmatch(after[initialisers[0]]) is not None):
+            return prove_invalid_initialiser(files, after, changed, initialisers[0])
         return prove_misplaced_module(files, after, changed)
     sources = {p: b for p, b in files.items() if p.startswith("src/")}
     old_trees = {p: tree(b) for p, b in sources.items()}
@@ -474,10 +516,7 @@ def verify(m, ident, config, record):
           and record.get("termination_reason") is None
           and type(run) is int and type(baseline) is int and 0 <= baseline < run
           and record.get("requested_model") == model
-          and record.get("reported_models") == [model]
-          and record.get("model_identity_policy") == m.IDENTITY_POLICY
-          and record.get("model_identity_qualification") == "provider_response_exact"
-          and m.identity_qualification(reg.TAG, config["model"], record) == "provider_response_exact"
+          and nc.identity_fields(record) is not None
           and m.provider_hold_reason(record) is None
           and nc.exact_statuses(record.get("provider_statuses"), requests)
           and all(record.get(k) is None for k in (
@@ -527,7 +566,7 @@ def verify(m, ident, config, record):
           and validation == [{"phase": "public_checks", "outcome": "failed"}]
           and len(llm) == requests
           and all(type(e["status"]) is int and e["status"] == 200 and e["error"] is None
-                  and e["served_model"] == model and type(e["logical_request"]) is int
+                  and e["served_model"] == record["reported_models"][0] and type(e["logical_request"]) is int
                   and e["logical_request"] == i and type(e["retry_ordinal"]) is int
                   and e["retry_ordinal"] == 0 and e["backoff_ms"] is None for i, e in enumerate(llm, 1))
           and changes == [m.patch_stats(raw)] and len(graders) == 1

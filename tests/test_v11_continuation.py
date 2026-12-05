@@ -1321,6 +1321,41 @@ class ContinuationTests(TestCase):
             self.assertNotIn("score_percent", record["grade"])
             self.assertEqual(self.receipt(ident).read_bytes(), before)
 
+    def test_invalid_package_initialiser_alias_receipt(self):
+        ident = "af536e71b6d3760ee4cc86bb"
+        config = dict(self.pending)[ident]
+        path = ROOT / "results/attempts" / (ident + ".json")
+        before = path.read_bytes()
+        record = json.loads(before)
+        for folder, suffix in (("attempts", ".json"), ("patches", ".patch"),
+                               ("telemetry", ".jsonl")):
+            source = ROOT / "results" / folder / (ident + suffix)
+            dest = self.root / "results" / folder / (ident + suffix)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest)
+        def fixture(m_, task):
+            root = ROOT / "tasks/engineering" / task.replace(".", "/")
+            return {str(p.relative_to(root)).removeprefix("repo_before/"): p.read_bytes()
+                    for folder in ("repo_before/src", "repo_before/tests", "visible_tests")
+                    for p in (root / folder).rglob("*.py")}
+        with mock.patch.object(collection, "frozen_fixture", side_effect=fixture), \
+             mock.patch.object(nc, "verify_publication"):
+            verified, witness = collection.verify(m, ident, config, record)
+            self.assertEqual(witness, ("invalid_package_initialiser", "src/recovery/__init__.py", 1))
+            self.assertEqual(verified["status"], "ungradeable")
+            self.assertNotIn("score_percent", verified["grade"])
+            for change in (
+                {"model_identity_qualification": "provider_response_exact"},
+                {"reported_models": ["unknown"]},
+                {"reported_models": [record["requested_model"], record["reported_models"][0]]},
+                {"reported_models": [record["requested_model"]],
+                 "model_identity_qualification": "provider_response_exact"},
+                {"model_identity_policy": "unknown"},
+            ):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    collection.verify(m, ident, config, {**record, **change})
+            self.assertEqual(self.receipt(ident).read_bytes(), before)
+
     def test_window_dry_run_has_no_dispatch(self):
         with (mock.patch.object(m, "REF", reg.TAG),
               mock.patch.object(m, "evaluate") as run,

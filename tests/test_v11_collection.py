@@ -216,3 +216,21 @@ class StaticCollectionTests(TestCase):
         files = {**self.files, "tests/test_service.py": b"if False:\n    import pkg.service\n"}
         with self.assertRaises(c.Unproved):
             c.prove(files, self.misplaced_patch())
+
+    def test_invalid_package_initialiser_precedes_changed_descendants(self):
+        init = "src/pkg/__init__.py"
+        command = b"PYTHONPATH=src python3 -m unittest discover -s tests -v\n"
+        patch = diff(init, self.files[init], command)
+        patch += diff(self.path, self.old, b"raise RuntimeError('not executed')\n")
+        self.assertEqual(c.prove(self.files, patch),
+                         ("invalid_package_initialiser", init, 1))
+        for files, candidate in (
+            ({**self.files, "tests/test_service.py": b"if False:\n    import pkg.service\n"}, patch),
+            (self.files, patch + diff("src/pkg.py", None, b"pass\n")),
+            (self.files, patch + diff("src/other.py", None, b"pass\n")),
+            (self.files, patch + diff("src/pkg/new.py", None, b"pass\n")),
+            (self.files, diff(init, self.files[init], b"invalid python\n")),
+            (self.files, diff(init, self.files[init], b"pass\n")),
+        ):
+            with self.subTest(candidate=candidate), self.assertRaises(c.Unproved):
+                c.prove(files, candidate)
