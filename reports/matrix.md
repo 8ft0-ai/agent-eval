@@ -623,7 +623,7 @@ Known output token subtotal across graded tasks: 1349638 (coverage: 245/304 comp
 | 685cf4f3cba1b6c9315cdf3b | cline | lightning | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46575488506) |
 | 6884d91c5bc04d7a9367c2e2 | mini | lightning | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46556684537) |
 | 692b1a61ef62b7496fed75c8 | qwen | bolt | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47433254513) |
-| 69af8d36cf032ab343f04558 | cline | super | diagnostics.ci_failure_investigation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 69af8d36cf032ab343f04558 | cline | super | diagnostics.ci_failure_investigation_001 | 1 | running | — | — | — | — | — |
 | 6c8bbfaf21302b6d05af10fd | qwen | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46433277892) |
 | 6d28fd07aae91073dc7283d7 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46555728181) |
 | 6f756f1eda78e3964d361a2e | opencode | lightning | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221726960) |
