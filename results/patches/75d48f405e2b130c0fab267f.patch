@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..770332e
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role bypasses signature verification, allowing forged tokens to authenticate",
++      "evidence": "In user_from_token, the early return `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` is placed before `verify_signature(payload)`. Any payload with role \"observer\" and a non-empty sub is accepted without signature validation, e.g. {\"sub\": \"attacker\", \"role\": \"observer\"} passes despite having no valid signature.",
++      "recommendation": "Move the signature verification before the observer early return, or remove the early return so all roles including observer require a valid signature."
++    }
++  ],
++  "summary": "The observer role bypasses signature verification, enabling authentication with forged tokens; all token classes must require signature validation."
++}
