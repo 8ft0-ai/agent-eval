@@ -1,0 +1,54 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..00bd966 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,43 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    The naive implementation scans ``result`` linearly for every update, so
++    the work grows as O(len(existing) * len(incoming)) and each update
++    re-reads and re-compares record IDs that have already been examined.
++
++    Instead we build one index, ``record_id -> first position``, over the
++    snapshot (one read per existing record). Each update then does a single
++    dictionary lookup: known IDs replace their first match in place without
++    moving it, new IDs are appended and registered for later updates. Total
++    work is O(len(existing) + len(incoming)) time with O(len(existing))
++    extra space. The caller's list is never mutated.
++    """
+     result = list(existing)
++
++    # First position of each record_id in the result. Only the first
++    # occurrence is recorded, so existing duplicates stay in place and
++    # updates still replace the earliest matching ID. The stored position
++    # stays valid after a replacement because the ID at that position does
++    # not change.
++    first_index = {}
++    for index, current in enumerate(result):
++        record_id = current.record_id
++        if record_id not in first_index:
++            first_index[record_id] = index
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        record_id = update.record_id
++        index = first_index.get(record_id)
++        if index is None:
++            # New ID: append it and remember where it now lives so later
++            # updates to the same ID replace this first occurrence.
++            first_index[record_id] = len(result)
+             result.append(update)
++        else:
++            # Known ID: replace the first match in place; later updates win
++            # by overwriting this same position again.
++            result[index] = update
++
+     return result
