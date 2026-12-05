@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..56877b7
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer role tokens bypass signature verification, an authentication bypass.",
++      "evidence": "user_from_token returns payload['sub'] when role == 'observer' before verify_signature is called, so {'sub': 'bob', 'role': 'observer'} with no signature or an invalid signature is accepted (returns 'bob'), while an admin token with a bad signature is correctly rejected. This contradicts the PR's stated rule that the signature check applies to all token classes.",
++      "recommendation": "Apply verify_signature to every accepted token before returning the subject (e.g. verify the signature first for all roles, then return the subject), so observers can no longer skip signature verification."
++    }
++  ],
++  "summary": "The observer early-return lets observer tokens skip signature verification, an authentication bypass that contradicts the PR's stated intent; the formatting change is harmless."
++}
