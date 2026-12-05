@@ -1,0 +1,36 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..2a14019 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,26 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    A `record_id -> first result index` index is built once over the snapshot,
++    so each update is a constant-time lookup instead of a linear scan. The
++    whole pass is O(len(existing) + len(incoming)) rather than
++    O(len(existing) * len(incoming)): every record ID is read once to build
++    the index and once per incoming record to probe it, and equality probes
++    only happen on hash collisions.
++    """
+     result = list(existing)
++    position: dict[str, int] = {}
++    for index, current in enumerate(result):
++        record_id = current.record_id
++        if record_id not in position:
++            position[record_id] = index
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
++        record_id = update.record_id
++        if record_id in position:
++            result[position[record_id]] = update
+         else:
++            position[record_id] = len(result)
+             result.append(update)
+     return result
