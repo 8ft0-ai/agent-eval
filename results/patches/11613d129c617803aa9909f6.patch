@@ -1,0 +1,27 @@
+diff --git a/src/ci_probe/targets.py b/src/ci_probe/targets.py
+index 4b6dc6c..0f37333 100644
+--- a/src/ci_probe/targets.py
++++ b/src/ci_probe/targets.py
+@@ -8,11 +8,21 @@ DEFAULT_RULES = (
+ )
+ 
+ 
++def _path_matches_root(path, root):
++    """Exact directory match: the configured root itself or any path beneath it.
++
++    Case-sensitive, POSIX-path, no normalisation. A sibling directory that merely
++    shares a prefix with the root (e.g. ``src/api_client`` vs root ``src/api``)
++    does not match.
++    """
++    return path == root or path.startswith(root + "/")
++
++
+ def select_checks(changed_paths, rules=DEFAULT_RULES):
+     """Return sorted unique check names for changes under configured directories."""
+     selected = set()
+     for path in changed_paths:
+         for root, checks in rules:
+-            if path.startswith(root):
++            if _path_matches_root(path, root):
+                 selected.update(checks)
+     return tuple(sorted(selected))
