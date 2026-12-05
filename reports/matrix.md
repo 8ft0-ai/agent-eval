@@ -515,7 +515,7 @@ Known output token subtotal across graded tasks: 1411201 (coverage: 257/316 comp
 | 1acbe9c573258f410ea09978 | mini | super | recovery.stale_handover_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47455362492) |
 | 1ad484c55f7b3e91adf50598 | claude | lightning | review.unsigned_observer_token_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46750720111) |
 | 1b228f2d137437d2aba0a49d | claude | lightning | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46749971448) |
-| 1b3527303a4247caabd366f7 | pi | super | root_cause.relay_request_correlation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 1b3527303a4247caabd366f7 | pi | super | root_cause.relay_request_correlation_001 | 1 | running | — | — | — | — | — |
 | 1e615d3ad47c4b5e7e8fd1e9 | opencode | bolt | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46350287994) |
 | 1ed5acd78f1d9b9576a71014 | codex | ultra | root_cause.relay_request_correlation_001 | 1 | provider_blocked | provider_response_exact | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46520869540) |
 | 200d95ffef6cd80c8b546696 | copilot | ultra | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46415406853) |
