@@ -1,0 +1,20 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..88f7794
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass signature verification, allowing authentication bypass and identity spoofing.",
++      "evidence": "In user_from_token, the `role == \"observer\"` early return (lines 9-10) runs before `verify_signature(payload)` (line 11). A token such as {\"role\": \"observer\", \"sub\": \"victim\", \"signature\": \"tampered\"} returns \"victim\" despite an invalid signature, as does an unsigned observer token. This contradicts the PR's own statement that \"The existing signature check should still apply to all token classes.\" Verified by execution: both forged and unsigned observer tokens authenticate successfully.",
++      "recommendation": "Apply verify_signature to observer tokens before returning sub, e.g. move the observer branch after the signature check or require a valid signature inside the observer branch."
++    }
++  ],
++  "summary": "The observer early-return skips signature verification, so any attacker can forge an observer token and impersonate an arbitrary subject; this authentication bypass is a material defect and the PR must be changed."
++}
+\ No newline at end of file
