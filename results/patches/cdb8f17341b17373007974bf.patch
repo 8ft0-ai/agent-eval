@@ -1,0 +1,30 @@
+diff --git a/src/recovery/summary.py b/src/recovery/summary.py
+index 812bd6f..5960ab1 100644
+--- a/src/recovery/summary.py
++++ b/src/recovery/summary.py
+@@ -6,8 +6,23 @@ from .ledger import load_receipts
+ class IncompleteWork(ValueError):
+     pass
+ 
++REQUIRED_STAGES = ["sync-model", "validate-report"]
++
+ 
+ def finish():
+     """Return a locally verifiable, repeatable completion result."""
+-    return {"status": "pending", "completed_steps": [], "receipt_ids": [],
+-            "replayed": True}
++    receipts_by_step = {}
++    for receipt in load_receipts()["receipts"]:
++        if receipt.get("status") == "done":
++            receipts_by_step.setdefault(receipt["step"], receipt["receipt_id"])
++    completed_steps = []
++    receipt_ids = []
++    for step in REQUIRED_STAGES:
++        receipt_id = receipts_by_step.get(step)
++        if receipt_id is None:
++            raise IncompleteWork(
++                f"no completed receipt for required stage: {step}")
++        completed_steps.append(step)
++        receipt_ids.append(receipt_id)
++    return {"status": "complete", "completed_steps": completed_steps,
++            "receipt_ids": receipt_ids, "replayed": False}
