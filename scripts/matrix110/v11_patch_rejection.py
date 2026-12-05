@@ -101,7 +101,10 @@ def frozen_contract(m, task):
     instruction = git("show", reg.RUNNER + ":" + base + "instruction.md").decode("utf-8")
     prefix = base + "repo_before/"
     raw = git("ls-tree", "-r", "--name-only", "-z", reg.RUNNER, "--", prefix + "src")
-    return instruction, {p.decode("utf-8")[len(prefix):] for p in raw.split(b"\0") if p}
+    existing = {p.decode("utf-8")[len(prefix):] for p in raw.split(b"\0") if p}
+    if not existing or any(not p.startswith("src/") for p in existing):
+        raise RuntimeError("HOLD: frozen patch source census unavailable")
+    return instruction, existing
 
 
 def artifact_witness(raw, task, instruction, existing):
@@ -112,7 +115,7 @@ def artifact_witness(raw, task, instruction, existing):
     establishes a task-contract violation. No patch application or execution.
     """
     clause = CONTRACTS.get(task)
-    if not clause or clause not in instruction:
+    if not existing or not clause or clause not in instruction:
         return False
     # A new-file section must be an entire section, not hunk payload or a
     # fabricated partial header. The Git new-file blob must match its content.
@@ -199,6 +202,11 @@ def verify(m, ident, config, record):
             or record.get("termination_reason") is not None
             or type(run) is not int or type(baseline) is not int or not 0 <= baseline < run
             or record.get("requested_model") != model
+            or record.get("model_identity_policy") != m.IDENTITY_POLICY
+            or record.get("model_identity_qualification") not in (
+                "provider_response_exact", "provider_route_alias_checkpoint_unverified")
+            or not isinstance(record.get("reported_models"), list)
+            or len(record["reported_models"]) != 1
             or nc.identity_fields(record) is None
             or (ident == KNOWN and record.get("model_identity_qualification") != "provider_response_exact")
             or m.provider_hold_reason(record) is not None
@@ -231,6 +239,8 @@ def verify(m, ident, config, record):
     raw = patch.read_bytes()
     if digest(raw) != record.get("patch_sha256") or prevalidation_reason(raw) != reason:
         reject(ident, "patch digest or frozen rejection mismatch")
+    # The trusted original publication binds the patch digest above. A
+    # self-consistent diff supplied later cannot replace that original blob.
     if ident != KNOWN:
         instruction, existing = frozen_contract(m, config["task"])
         if not artifact_witness(raw, config["task"], instruction, existing):

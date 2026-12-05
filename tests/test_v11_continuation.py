@@ -1392,6 +1392,11 @@ class ContinuationTests(TestCase):
             ):
                 with self.subTest(change=change), self.assertRaises(RuntimeError):
                     pr.verify(m, ident, config, {**record, **change})
+            for field in ("model_identity_policy", "model_identity_qualification", "reported_models"):
+                missing = dict(record)
+                del missing[field]
+                with self.subTest(missing=field), self.assertRaises(RuntimeError):
+                    pr.verify(m, ident, config, missing)
             self.assertEqual(self.receipt(ident).read_bytes(), before)
         self.assertTrue(pr.artifact_witness(raw, task, instruction, existing))
         # A second configuration with a different prose filename and only
@@ -1404,6 +1409,9 @@ class ContinuationTests(TestCase):
         name = "src/ci_probe/Copied reproduction output"
         for candidate, contract, paths in (
             (alternate, "", existing),
+            (alternate, instruction, set()),
+            (alternate.replace(b"Copied reproduction output", b"Copied output "), instruction, existing),
+            (alternate.replace(b"Copied reproduction output", b" Copied output"), instruction, existing),
             (alternate, instruction, existing | {name}),
             (alternate, instruction, existing | {name + "/child.py"}),
             (alternate + alternate, instruction, existing),
