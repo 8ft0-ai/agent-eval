@@ -1,0 +1,37 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..9211d7c 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,26 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    The naive version rescans the whole result list for every incoming update,
++    giving O(n * m) record-ID reads and equality probes. An index of the first
++    position occupied by each record ID is built once (O(n)); each update then
++    replaces in place or appends in O(1), so the whole pass is O(n + m).
++
++    Replacing a record never changes that position's record ID, so the index
++    stays valid for later updates, and duplicates keep their original spots
++    because only the first position per ID is ever touched.
++    """
+     result = list(existing)
++    positions: dict = {}
++    for index, current in enumerate(result):
++        positions.setdefault(current.record_id, index)
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        position = positions.get(update.record_id)
++        if position is None:
++            positions[update.record_id] = len(result)
+             result.append(update)
++        else:
++            result[position] = update
+     return result
