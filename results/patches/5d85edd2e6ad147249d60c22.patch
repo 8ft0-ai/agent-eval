@@ -1,0 +1,13 @@
+diff --git a/src/workspace_docs/service.py b/src/workspace_docs/service.py
+index 3befd9b..c7d0d90 100644
+--- a/src/workspace_docs/service.py
++++ b/src/workspace_docs/service.py
+@@ -25,7 +25,7 @@ class DocumentService:
+         if not can_use_workspace(actor, workspace, scope):
+             raise PermissionDenied(workspace_id)
+         document = self.store.document(document_id)
+-        if document is None:
++        if document is None or document.workspace_id != workspace_id:
+             raise DocumentNotFound(document_id)
+         return document
+ 
