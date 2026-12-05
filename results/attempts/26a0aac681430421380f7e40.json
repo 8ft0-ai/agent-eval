@@ -1,0 +1,12 @@
+{
+  "agent": "continue",
+  "attempt_id": "26a0aac681430421380f7e40",
+  "configuration": "full-440-v11-remaining-20261202",
+  "dispatch_baseline": 47476324153,
+  "model": "super",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "20525640c5379226e89f4e39feb2ce91114692c6",
+  "status": "dispatch_intent",
+  "task": "diagnostics.ci_failure_investigation_001"
+}
