@@ -1,0 +1,22 @@
+diff --git a/src/ci_probe/targets.py b/src/ci_probe/targets.py
+index 4b6dc6c..63d922c 100644
+--- a/src/ci_probe/targets.py
++++ b/src/ci_probe/targets.py
+@@ -8,11 +8,16 @@ DEFAULT_RULES = (
+ )
+ 
+ 
++def _path_in_root(path, root):
++    """True when path is root itself or a file/directory beneath root (POSIX)."""
++    return path == root or path.startswith(root + "/")
++
++
+ def select_checks(changed_paths, rules=DEFAULT_RULES):
+     """Return sorted unique check names for changes under configured directories."""
+     selected = set()
+     for path in changed_paths:
+         for root, checks in rules:
+-            if path.startswith(root):
++            if _path_in_root(path, root):
+                 selected.update(checks)
+     return tuple(sorted(selected))
