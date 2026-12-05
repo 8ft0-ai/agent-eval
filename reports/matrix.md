@@ -662,7 +662,7 @@ Known output token subtotal across graded tasks: 1422646 (coverage: 261/320 comp
 | 754b270273b5d5edecc6d454 | mini | super | feature.minimal_report_format_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47454648373) |
 | 75d48f405e2b130c0fab267f | mini | super | review.unsigned_observer_token_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47454962086) |
 | 761cd4923a36e4e8505b5715 | aider | lightning | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47062005341) |
-| 76bf5d804a9a31b8c9b8da8e | pi | super | diagnostics.ci_failure_investigation_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 76bf5d804a9a31b8c9b8da8e | pi | super | diagnostics.ci_failure_investigation_001 | 1 | running | — | — | — | — | — |
 | 76eeb9fb3423bb246b4e3529 | goose | lightning | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 3/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46594999458) |
 | 7736b1052701122862bed4ae | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46368805800) |
 | 784181b247b045c90e460ee7 | opencode | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232045405) |
