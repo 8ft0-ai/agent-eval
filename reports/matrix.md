@@ -761,7 +761,7 @@ Known output token subtotal across graded tasks: 1417919 (coverage: 259/318 comp
 | bac2ba07a995475f35ec5c6e | copilot | lightning | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46627719327) |
 | bb27217c54d37ec4d8ff18c1 | cline | bolt | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47310004239) |
 | bb33a2dc50ba323d21175c01 | aider | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46539911231) |
-| bc2671e30ddd234f6bbdab22 | pi | super | review.unsigned_observer_token_001 | 1 | dispatch_intent | — | — | — | — | — |
+| bc2671e30ddd234f6bbdab22 | pi | super | review.unsigned_observer_token_001 | 1 | running | — | — | — | — | — |
 | bc2ebc717d1795d8b6a11e28 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46362309698) |
 | be8ee99b9a1a53c46c7f3e69 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219746675) |
 | beddfd7a61084f60d5d7360e | opencode | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46361474864) |
