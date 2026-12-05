@@ -1,0 +1,21 @@
+diff --git a/src/ci_probe/Running `python scripts/reproduce_ci.py` would print b/src/ci_probe/Running `python scripts/reproduce_ci.py` would print
+new file mode 100644
+index 0000000..9273c47
+--- /dev/null
++++ b/src/ci_probe/Running `python scripts/reproduce_ci.py` would print	
+@@ -0,0 +1,3 @@
++expected checks: ('client-unit',)
++observed checks: ('api-contract', 'api-unit', 'client-unit')
++FAIL: CI selected a check owned by an untouched package
+diff --git a/src/ci_probe/targets.py b/src/ci_probe/targets.py
+index 4b6dc6c..9dddf34 100644
+--- a/src/ci_probe/targets.py
++++ b/src/ci_probe/targets.py
+@@ -13,6 +13,6 @@ def select_checks(changed_paths, rules=DEFAULT_RULES):
+     selected = set()
+     for path in changed_paths:
+         for root, checks in rules:
+-            if path.startswith(root):
++            if path == root or path.startswith(root + "/"):
+                 selected.update(checks)
+     return tuple(sorted(selected))

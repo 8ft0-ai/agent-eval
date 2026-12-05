@@ -8,7 +8,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 | Runner revision | Configuration | Graded | Terminal | Attempts |
 |---|---|---:|---:|---:|
-| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 144 | 197 | 198 |
+| `20525640c5379226e89f4e39feb2ce91114692c6` | `full-440-v11-remaining-20261202` | 144 | 198 | 198 |
 | `2370b8e0646922ee34a0f2fb0a41fcf646c4c29e` | `full-440-v10-remaining-20261201` | 45 | 47 | 47 |
 | `34553b200c0172cf5e35de844558d296967a635a` | `full-440-v7-route-qualified-20261130` | 73 | 77 | 77 |
 | `460b7d92f387db356bfbce38942502a7e67b5317` | `credential-acceptance-20261129` | 1 | 1 | 1 |
@@ -39,11 +39,11 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | continue | 8/8/8 | 8/8/8 | 0/8/8 | 7/8/8 | 0/0/0 |
 | qwen | 8/8/8 | 7/8/8 | 2/8/8 | 8/8/8 | 0/0/0 |
 | codex | 8/10/10 | 6/8/8 | 3/8/8 | 8/8/8 | 0/0/0 |
-| aider | 4/8/8 | 5/8/8 | 6/8/8 | 3/4/5 | 0/0/0 |
+| aider | 4/8/8 | 5/8/8 | 6/8/8 | 3/5/5 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 440; historical/unavailable: 3.
+Instrumented: 441; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -170,6 +170,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | 420acda943f7a965a0124fe8 | 28 | 0 | 0.0 | 1340.5 | 21357.1 | 352768 | 10209 | 352768 | 10209 | 1.0 |
 | 42a406f0fdfa39d745e3cb59 | 14 | 3 | 0.2143 | 2089.0 | 8476.3 | — | — | 66009 | 1463 | 1.0 |
 | 42d1862eea92c31c9d09ed77 | 8 | 0 | 0.0 | 1416.0 | 2419.2 | 20896 | 737 | 20896 | 737 | 1.0 |
+| 4350ffd7cf8b4468126d7b4f | 2 | 0 | 0.0 | 20793.0 | 25518.9 | 5310 | 5960 | 5310 | 5960 | 1.0 |
 | 44ad668eefe49f9cd15dc6bc | 23 | 0 | 0.0 | 900.0 | 2115.2 | 326796 | 1037 | 326796 | 1037 | 1.0 |
 | 44cde05260f02d6d7561f96e | 18 | 0 | 0.0 | 1668.0 | 6488.7 | 190580 | 7443 | 190580 | 7443 | 1.0 |
 | 450fcae5a79fd0455706bae2 | 23 | 0 | 0.0 | 1153.0 | 13713.2 | 359173 | 16046 | 359173 | 16046 | 1.0 |
@@ -508,7 +509,7 @@ Known output token subtotal across graded tasks: 1659658 (coverage: 307/366 comp
 | continue | 32 | 23 | 24 | 32 | 32 | 0 |
 | qwen | 32 | 25 | 32 | 32 | 32 | 0 |
 | codex | 34 | 25 | 30 | 34 | 34 | 0 |
-| aider | 29 | 18 | 28 | 28 | 28 | 0 |
+| aider | 29 | 18 | 29 | 29 | 29 | 0 |
 
 ## Attempts
 
@@ -635,7 +636,7 @@ Known output token subtotal across graded tasks: 1659658 (coverage: 307/366 comp
 | 420acda943f7a965a0124fe8 | goose | lightning | security.auth_boundary_repair_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46602388620) |
 | 42a406f0fdfa39d745e3cb59 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46306859633) |
 | 42d1862eea92c31c9d09ed77 | aider | bolt | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47446224231) |
-| 4350ffd7cf8b4468126d7b4f | aider | super | diagnostics.ci_failure_investigation_001 | 1 | running | — | — | — | — | — |
+| 4350ffd7cf8b4468126d7b4f | aider | super | diagnostics.ci_failure_investigation_001 | 1 | ungradeable | provider_route_alias_checkpoint_unverified | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47491671663) |
 | 44ad668eefe49f9cd15dc6bc | copilot | bolt | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | unclean | — | 2/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47333916975) |
 | 44cde05260f02d6d7561f96e | codex | super | performance.incremental_regression_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47480586801) |
 | 450fcae5a79fd0455706bae2 | goose | lightning | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46602768965) |
