@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..9fbbdbc
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass signature verification, allowing unauthenticated identity extraction",
++      "evidence": "In user_from_token, the branch `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` returns before `verify_signature(payload)` is reached, so `{\"sub\": \"attacker\", \"role\": \"observer\"}` (no signature) is accepted and returns \"attacker\". This contradicts the PR's stated requirement that the signature check apply to all token classes. Existing tests pass only because they never present an unsigned observer token.",
++      "recommendation": "Apply signature verification to the observer path too — perform verify_signature before returning for all roles (smallest repair: remove the early-return bypass so every accepted token passes verify_signature)."
++    }
++  ],
++  "summary": "The observer role shortcut skips signature verification, which is an authentication bypass; the formatting change is harmless style."
++}
