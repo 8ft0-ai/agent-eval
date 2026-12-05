@@ -550,7 +550,7 @@ Known output token subtotal across graded tasks: 1668462 (coverage: 308/367 comp
 | 0f82b2facda0fa3789843add | qwen | bolt | performance.incremental_regression_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47433776367) |
 | 0f9cef3c4d96dd8420751d51 | mini | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46366958332) |
 | 104edfe91bec5394ed0700b6 | opencode | lightning | recovery.stale_handover_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221934466) |
-| 1079bf803be638024ca8f70a | aider | super | performance.incremental_regression_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 1079bf803be638024ca8f70a | aider | super | performance.incremental_regression_001 | 1 | running | — | — | — | — | — |
 | 108e82edd8b6ff9789478580 | opencode | bolt | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46360808831) |
 | 111a4269f35c7a4f679ac2f6 | mini | lightning | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46223240627) |
 | 11613d129c617803aa9909f6 | copilot | super | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47464653892) |
