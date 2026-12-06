@@ -1,7 +1,7 @@
 """Bounded, non-recursive v11 scored continuation.
 
 Qualification establishes route reachability, not sustained capacity.
-Only verified isolated timeouts may be quarantined; no replay or replacement.
+Only verified operational timeout failures may be quarantined; no replay or replacement.
 """
 from hashlib import sha256
 import json

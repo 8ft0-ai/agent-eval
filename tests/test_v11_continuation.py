@@ -381,6 +381,48 @@ class ContinuationTests(TestCase):
             with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
                 q.verify_timeout(m, ident, config, changed)
 
+    def test_mixed_operational_quarantine(self):
+        ident = "9b77ae2c2fe1281f8536548e"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        raw = (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes()
+        path = self.root / "results/telemetry" / (ident + ".jsonl")
+        path.write_bytes(raw)
+        self.publish_test_receipt(ident, config, record)
+        quarantines = {1: [q.KNOWN_TIMEOUT]}
+        result, kind = q.disposition(m, ident, config, 203, quarantines, 16)
+        self.assertEqual(kind, "operational_quarantine")
+        self.assertEqual(result, record)
+        self.assertEqual(quarantines, {1: [q.KNOWN_TIMEOUT], 12: [ident]})
+        self.assertNotIn("grade", result)
+        with self.assertRaisesRegex(RuntimeError, "second operational failure"):
+            q.disposition(m, ident, config, 203, {12: ["previous"]}, 16)
+        for change in (
+            {"grade": {"score_percent": 0}}, {"patch_sha256": "0"*64},
+            {"failure_categories": ["upstream_transport"]},
+            {"termination_reason": "provider_transient_exhausted"},
+            {"reported_models": ["wrong"]}, {"status": "graded"},
+            {"reason": "test_integrity_failure"}, {"requests": 129},
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                q.verify_timeout(m, ident, config, {**record, **change})
+        llm = [e["data"] for e in map(json.loads, raw.splitlines()) if e["event_type"] == "llm"]
+        q.verify_operational_sequence(ident, config["model"], record["requested_model"], llm)
+        for index, change in (
+            (0, {"served_model": "wrong"}), (3, {"error": "transport"}),
+            (3, {"latency_ms": 1}), (3, {"completion_tokens": 1}),
+            (12, {"backoff_ms": 1}), (13, {"retry_ordinal": 0}),
+            (13, {"logical_request": 14, "retry_ordinal": 0}),
+            (14, {"status": 429}), (14, {"retry_ordinal": 1}),
+        ):
+            modified = json.loads(json.dumps(llm))
+            modified[index].update(change)
+            with self.subTest(index=index, change=change), self.assertRaises(RuntimeError):
+                q.verify_operational_sequence(ident, config["model"], record["requested_model"], modified)
+        path.write_bytes(raw + b" ")
+        with self.assertRaises(RuntimeError):
+            q.verify_timeout(m, ident, config, record)
+
     def copy_known_nochange(self):
         self.copy_genuine_prefix()
         ident = nc.KNOWN
