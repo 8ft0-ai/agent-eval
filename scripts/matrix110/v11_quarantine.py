@@ -39,13 +39,22 @@ def read_receipt(m, ident):
 
 
 def verify_timeout(m, ident, config, record):
-    """Only a single final pre-response timeout after verified successes.
+    """Quarantine an ungraded failed attempt ending in an authenticated timeout.
 
-    Unknown transport errors, absent/invalid telemetry, mixed failures, grades,
-    patches, uncertain model identity and incomplete provenance remain HOLD.
-    The controller has already validated and durably published candidate evidence.
+    Validate the frozen relay's mixed timeout/throttle ledger, including retries
+    that themselves time out before receiving a response. Never infer a grade
+    or authorise replay. Unknown failures, incomplete evidence and provider
+    exhaustion remain HOLD; the existing per-chunk circuit breaker still applies.
     """
     requests = record.get("requests")
+    statuses = record.get("provider_statuses")
+    if (not isinstance(statuses, list) or not statuses
+            or any(x is not None and (type(x) is not int or x not in (200, 429, 503, 502))
+                   for x in statuses)
+            or 200 not in statuses or statuses[-1] is not None):
+        reject(ident, "invalid operational status census")
+    categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
+    categories.append("upstream_transport")
     model = v10.STANDING_MODELS[config["model"]]
     run = record.get("run_id")
     baseline = record.get("dispatch_baseline")
@@ -59,7 +68,7 @@ def verify_timeout(m, ident, config, record):
             or record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
             or record.get("status") != "ungradeable"
             or record.get("reason") != "no_public_grade"
-            or record.get("failure_categories") != ["upstream_transport"]
+            or record.get("failure_categories") != categories
             or record.get("workflow_conclusion") != "failure"
             or record.get("clean_exit") is not False
             or type(exit_code) is not int or not -128 <= exit_code <= 255 or exit_code == 0
@@ -70,14 +79,15 @@ def verify_timeout(m, ident, config, record):
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
             or record.get("model_identity_qualification") != "provider_response_exact"
             or m.identity_qualification(reg.TAG, config["model"], record) != "provider_response_exact"
-            or m.provider_hold_reason(record) != "upstream_transport_failure"
+            or m.provider_hold_reason(record) not in {
+                "upstream_transport_failure", "upstream_transport_after_provider_retries"}
             or type(requests) is not int or not 2 <= requests <= 128
-            or record.get("provider_statuses") != [200] * (requests - 1) + [None]
+            or len(statuses) != requests
             or any(record.get(k) is not None for k in (
                 "grade", "grade_sha256", "patch_sha256", "non_source_change_count",
                 "non_source_paths", "non_source_paths_omitted", "score_percent",
                 "visible_passed", "visible_total", "test_outcomes", "score"))):
-        reject(ident, "receipt is not an isolated ungraded timeout")
+        reject(ident, "receipt is not a verified ungraded operational failure")
     m.execution_metadata(record)
     patch = m.ROOT / "results/patches" / (ident + ".patch")
     telemetry = m.ROOT / "results/telemetry" / (ident + ".jsonl")
@@ -104,25 +114,58 @@ def verify_timeout(m, ident, config, record):
             or [e.get("phase") for e in agent] != ["setup", "execution", "termination"]
             or [e.get("outcome") for e in agent] != ["ok", "failed", "failed"]
             or agent[1].get("exit_code") != exit_code
+            or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
             or agent[2].get("termination") is not None
             or validation != [{"phase": "public_checks", "outcome": "failed"}]
             or [e["status"] for e in llm] != record["provider_statuses"]):
         reject(ident, "lifecycle or evidence mismatch")
-    for i, event in enumerate(llm, 1):
-        if (event["logical_request"] != i or event["retry_ordinal"] != 0
-                or event["backoff_ms"] is not None
-                or (i < requests and (event["error"] is not None
-                                      or event["served_model"] != model))):
-            reject(ident, "mixed, retried or unverified requests")
-    last = llm[-1]
-    timeout_ms = 90000 if config["model"] in {"lightning", "ultra"} else 35000
-    if (last["error"] != "timeout" or last["status"] is not None
-            or any(last.get(k) is not None for k in (
-                "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
-                "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls"))
-            or not timeout_ms - 1000 <= last["latency_ms"] <= 900000):
-        reject(ident, "final timeout evidence mismatch")
+    verify_operational_sequence(ident, config["model"], model, llm)
     return record
+
+
+def verify_operational_sequence(ident, profile, model, llm):
+    """Verify bounded relay attempts, not a causal attribution of agent failure."""
+    if (not 2 <= len(llm) <= 128 or llm[-1]["status"] is not None
+            or not any(e["status"] == 200 for e in llm)):
+        reject(ident, "missing successful participation or final timeout")
+    timeout_ms = 90000 if profile in {"lightning", "ultra"} else 35000
+    previous = None
+    for event in llm:
+        status, logical, retry = event["status"], event["logical_request"], event["retry_ordinal"]
+        if type(logical) is not int or type(retry) is not int:
+            reject(ident, "invalid logical identity")
+        if previous is None or logical != previous["logical_request"]:
+            if (logical != (1 if previous is None else previous["logical_request"] + 1)
+                    or retry != 0 or (previous is not None and previous["status"] in (429, 503))):
+                reject(ident, "abandoned or invalid logical request")
+        elif (previous["status"] not in (429, 503)
+                or retry != previous["retry_ordinal"] + 1 or retry > 2):
+            reject(ident, "invalid relay retry")
+        if type(status) is int and status == 200:
+            if (event.get("error") is not None or event.get("served_model") != model
+                    or event.get("backoff_ms") is not None):
+                reject(ident, "invalid successful response")
+        else:
+            if any(event.get(k) is not None for k in (
+                    "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
+                    "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls")):
+                reject(ident, "unexpected failed response metadata")
+            if status is None:
+                if (event.get("error") != "timeout" or event.get("backoff_ms") is not None
+                        or type(event.get("latency_ms")) is not int
+                        or not timeout_ms - 1000 <= event["latency_ms"] <= 900000):
+                    reject(ident, "invalid pre-response timeout")
+            elif type(status) is int and status in (429, 503):
+                if (retry not in (0, 1) or event.get("error") != "http"
+                        or type(event.get("backoff_ms")) is not int
+                        or not (30000, 60000)[retry] <= event["backoff_ms"] <= 120000):
+                    reject(ident, "invalid throttling retry")
+            elif type(status) is int and status == 502:
+                if event.get("error") != "http" or event.get("backoff_ms") is not None:
+                    reject(ident, "invalid HTTP502")
+            else:
+                reject(ident, "unverified provider failure")
+        previous = event
 
 
 def disposition(m, ident, config, index, quarantines, chunk_size):
@@ -152,7 +195,9 @@ def disposition(m, ident, config, index, quarantines, chunk_size):
     if index >= nochange.FIRST_FUTURE_INDEX:
         nochange.verify_publication(m, ident, config, record)
     if ident == KNOWN_TIMEOUT or (record.get("status") != "graded"
-                                 and m.provider_hold_reason(record) == "upstream_transport_failure"):
+                                 and m.provider_hold_reason(record) in {
+                                     "upstream_transport_failure",
+                                     "upstream_transport_after_provider_retries"}):
         record = verify_timeout(m, ident, config, record)
         chunk = index // chunk_size
         bucket = quarantines.setdefault(chunk, [])
