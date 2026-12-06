@@ -1,0 +1,41 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..b1765e2 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,30 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    Keep an index from each ID to its first position in the snapshot.  The
++    previous implementation searched the entire result for every update,
++    making a reconciliation O(existing * incoming) in the worst case.  With
++    the index, each existing record and each update is inspected once, so
++    reconciliation is O(existing + incoming) expected time and O(existing)
++    additional space.
++    """
+     result = list(existing)
++    first_positions = {}
++
++    # setdefault deliberately retains the first position when the snapshot
++    # contains duplicate IDs.
++    for index, current in enumerate(result):
++        first_positions.setdefault(current.record_id, index)
++
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        record_id = update.record_id
++        index = first_positions.get(record_id)
++        if index is None:
++            first_positions[record_id] = len(result)
+             result.append(update)
++        else:
++            result[index] = update
++
+     return result
