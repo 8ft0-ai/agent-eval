@@ -792,7 +792,7 @@ Known output token subtotal across graded tasks: 1705590 (coverage: 309/372 comp
 | 93174836ec0a90f067c04b0d | continue | super | root_cause.relay_request_correlation_001 | 1 | graded | provider_route_alias_checkpoint_unverified | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47467392321) |
 | 93be37d3c83257ba87ffbf0d | claude | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46419205692) |
 | 93f0a4348a1061dc6f46bf95 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232888096) |
-| 94b15fd7200bbf4a033501fe | opencode | minimax | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 94b15fd7200bbf4a033501fe | opencode | minimax | security.auth_boundary_repair_001 | 1 | running | — | — | — | — | — |
 | 94b6be5fd4453ee62148687d | codex | lightning | performance.incremental_regression_001 | 1 | ungradeable | provider_response_exact | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47020671447) |
 | 958fa871194585d09a5d2f82 | cline | ultra | feature.minimal_report_format_001 | 1 | graded | — | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46238289364) |
 | 95ab289b1c2549d1a3d56591 | opencode | super | security.auth_boundary_repair_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47453390463) |
