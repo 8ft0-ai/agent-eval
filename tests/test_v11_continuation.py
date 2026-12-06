@@ -1417,6 +1417,63 @@ class ContinuationTests(TestCase):
             with self.subTest(seq_length=len(seq)), self.assertRaises(RuntimeError):
                 verify(seq)
 
+    def test_response_body_transport_interruption(self):
+        ident = "94b15fd7200bbf4a033501fe"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        patch = (ROOT / "results/patches" / (ident + ".patch")).read_bytes()
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes().splitlines()]
+        llm = [e["data"] for e in events if e["event_type"] == "llm"]
+        model = record["requested_model"]
+        self.assertEqual((llm[16]["status"], llm[16]["error"]), (200, "timeout"))
+        self.assertEqual(record["telemetry_metrics"]["successful_responses"], 18)
+        with mock.patch.object(nc, "verify_publication"):
+            v10._verified_v11_http502_continuation(m, ident, config, record, events, patch)
+            for change in (
+                {"failure_categories": ["upstream_transient"]},
+                {"grade_sha256": "0"*64}, {"candidate_telemetry_sha256": "0"*64},
+                {"termination_reason": "provider_transient_exhausted"}, {"status": "ungradeable"},
+            ):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    v10._verified_v11_http502_continuation(
+                        m, ident, config, {**record, **change}, events, patch)
+        def verify(seq):
+            v10._verified_v11_interruption_sequence(
+                {**record, "provider_statuses": [e["status"] for e in seq],
+                 "failure_categories": (["upstream_transient"] if any(
+                     e["status"] in (429,503) for e in seq) else []) + ["upstream_transport"]},
+                seq, ident, model)
+        failure, success = llm[16], llm[0]
+        for error in ("timeout", "transport"):
+            for partial in ({}, {"served_model": model, "prompt_tokens": 100}):
+                broken = dict(failure, error=error, **partial)
+                for seq in ([broken, success], [success, broken]):
+                    verify([dict(e, logical_request=i, retry_ordinal=0)
+                            for i,e in enumerate(seq,1)])
+        # A legitimate paced retry can itself fail while receiving the body.
+        verify([success, dict(llm[13], logical_request=2),
+                dict(failure, logical_request=2, retry_ordinal=1),
+                dict(success, logical_request=3)])
+        for change in (
+            {"served_model": "wrong"}, {"error": "budget"},
+            {"error": "stream_incomplete"}, {"latency_ms": 1},
+            {"backoff_ms": 30000}, {"retry_ordinal": 1},
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                verify([success, {**failure, "logical_request": 2, **change}])
+        for seq in (
+            [dict(failure, logical_request=1), dict(failure, logical_request=2)],
+            [success, dict(llm[13], logical_request=2), dict(failure, logical_request=3)],
+            [dict(success, logical_request=i) for i in range(1,129)]
+                + [dict(failure, logical_request=129)],
+        ):
+            with self.assertRaises(RuntimeError):
+                verify(seq)
+        # Legacy recovery must not treat a failed HTTP 200 as a recovery.
+        with self.assertRaises(RuntimeError):
+            v10._verified_provider_recovery(record, llm, ident)
+
     def test_http502_not_relay_retry_or_legacy_admission(self):
         ident, config, record, events, _ = self.http502_evidence()
         llm = [e["data"] for e in events if e["event_type"] == "llm"]

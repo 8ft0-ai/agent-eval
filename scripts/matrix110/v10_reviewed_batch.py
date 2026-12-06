@@ -400,21 +400,23 @@ COLLECTION_FAILURES = {
 def _verified_v11_interruption_sequence(record, llm, ident, model):
     """Separate agent-level continuation from same-logical-request relay retry.
 
-    A pre-response timeout/502 remains a failed request, never a successful
-    retry. Its count or position does not invalidate a separately verified
-    grade. Require at least one authenticated successful response and retain
-    the frozen request budget. Every 429/503 chain must finish with HTTP 200
-    in that same logical request.
+    A timeout or 502 remains a failed request even when HTTP 200 headers
+    arrived before the timeout. Its count or position does not invalidate a
+    separately verified grade. Require an authenticated, error-free response
+    and retain the frozen request budget. Every 429/503 chain must finish
+    within that same logical request; an exhausted retry remains HOLD.
     """
     statuses = record["provider_statuses"]
     expected_categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
-    if any(x is None for x in statuses):
+    if any(e["status"] is None or e.get("error") in ("timeout", "transport") for e in llm):
         expected_categories.append("upstream_transport")
     if (record.get("failure_categories") != expected_categories
             or len(llm) != len(statuses) or len(llm) > 128
             or [e["status"] for e in llm] != statuses
-            or 200 not in statuses
-            or not any(x is None or x == 502 for x in statuses)):
+            or not any(e["status"] == 200 and e.get("error") is None for e in llm)
+            or not any(e["status"] in (None, 502) or
+                       (e["status"] == 200 and e.get("error") in ("timeout", "transport"))
+                       for e in llm)):
         _fail("invalid v11 graded interruption census: " + ident)
     previous = None
     timeout_ms = 90000 if record["model"] in {"lightning", "ultra"} else 35000
@@ -427,12 +429,24 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
                 _fail("invalid v11 interruption logical sequence: " + ident)
             if previous is not None and previous["status"] in (429, 503):
                 _fail("unrecovered v11 transient request: " + ident)
-        elif previous["status"] not in (429, 503) or retry != previous["retry_ordinal"] + 1:
+        elif (previous["status"] not in (429, 503)
+              or retry != previous["retry_ordinal"] + 1 or retry > 2):
             _fail("invalid v11 interruption retry sequence: " + ident)
-        if status == 200:
-            if (type(status) is not int or e.get("error") is not None
-                    or e.get("served_model") != model or e.get("backoff_ms") is not None):
+        error = e.get("error")
+        if type(status) is int and status == 200 and error is None:
+            if e.get("served_model") != model or e.get("backoff_ms") is not None:
                 _fail("invalid v11 interruption successful response: " + ident)
+        elif type(status) is int and status == 200 and error in ("timeout", "transport"):
+            # The frozen relay can fail after headers, including after partial
+            # streaming metadata. Do not count this as a successful response.
+            # Partial metadata is schema-validated and must not contradict
+            # the exact model identity of the authenticated completed calls.
+            latency = e.get("latency_ms")
+            if (e.get("served_model") not in (None, model)
+                    or e.get("backoff_ms") is not None
+                    or type(latency) is not int or not 0 <= latency <= 3600000
+                    or (error == "timeout" and latency < timeout_ms - 1000)):
+                _fail("invalid v11 response-body transport evidence: " + ident)
         else:
             if any(e.get(k) is not None for k in (
                     "served_model", "prompt_tokens", "completion_tokens", "total_tokens",
@@ -461,8 +475,8 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
 def _verified_v11_http502_continuation(m, ident, expected, record, events, patch):
     """Accept an independently graded agent-level provider continuation.
 
-    The frozen relay does not retry 502 or pre-response timeout within its
-    logical request. Authenticated successful responses, clean completion
+    The frozen relay does not retry 502 or transport exceptions within the
+    same logical request. Authenticated successful responses, clean completion
     and independent grading establish a valid task result, not recovery of
     every provider request. Preserve all failures, their latency, and the
     scientific score. Provider exhaustion and ungraded operational failures
@@ -572,7 +586,8 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     continued_interruption = (runner_ref == "standalone-public-v11" and not adjudicated
                      and record.get("status") == "graded"
                      and isinstance(record.get("provider_statuses"), list)
-                     and any(x is None or x == 502 for x in record["provider_statuses"]))
+                     and (any(x is None or x == 502 for x in record["provider_statuses"])
+                          or "upstream_transport" in (record.get("failure_categories") or [])))
     allowed_statuses = (200, 429, 502, 503) if continued_interruption else (200, 429, 503)
     qualification = m.identity_qualification(runner_ref,
                                              expected["model"], record)
