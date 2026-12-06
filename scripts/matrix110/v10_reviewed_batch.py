@@ -410,6 +410,10 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
     expected_categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
     if any(e["status"] is None or e.get("error") in ("timeout", "transport") for e in llm):
         expected_categories.append("upstream_transport")
+    if record.get("termination_reason") == "request_budget_exhausted":
+        expected_categories.append("local_budget_exhausted")
+    if record.get("clean_exit") is False and not expected_categories:
+        expected_categories.append("agent_nonzero_exit")
     if (record.get("failure_categories") != expected_categories
             or len(llm) != len(statuses) or len(llm) > 128
             or [e["status"] for e in llm] != statuses
@@ -453,12 +457,12 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
                     "cached_tokens", "reasoning_tokens", "finish_reason", "tool_calls")):
                 _fail("invalid v11 interruption failed response metadata: " + ident)
             if status is None:
-                if (retry != 0 or e.get("error") != "timeout" or e.get("backoff_ms") is not None
+                if (e.get("error") != "timeout" or e.get("backoff_ms") is not None
                         or type(e.get("latency_ms")) is not int
                         or not timeout_ms - 1000 <= e["latency_ms"] <= 900000):
                     _fail("invalid v11 pre-response timeout evidence: " + ident)
             elif type(status) is int and status == 502:
-                if retry != 0 or e.get("error") != "http" or e.get("backoff_ms") is not None:
+                if e.get("error") != "http" or e.get("backoff_ms") is not None:
                     _fail("invalid v11 HTTP502 continuation evidence: " + ident)
             elif type(status) is int and status in (429, 503):
                 if (retry not in (0, 1) or e.get("error") != "http"
@@ -476,9 +480,9 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
     """Accept an independently graded agent-level provider continuation.
 
     The frozen relay does not retry 502 or transport exceptions within the
-    same logical request. Authenticated successful responses, clean completion
-    and independent grading establish a valid task result, not recovery of
-    every provider request. Preserve all failures, their latency, and the
+    same logical request. Authenticated successful responses and independent
+    grading establish a valid patch result, not clean agent completion or
+    recovery of every provider request. Preserve all failures, their latency, and the
     scientific score. Provider exhaustion and ungraded operational failures
     retain their existing fail-stop/quarantine rules.
     """
@@ -496,12 +500,24 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
     changes = [e["data"] for e in events if e["event_type"] == "code_change"]
     graders = [e for e in events if e["event_type"] == "grader"]
     grade = record["grade"]
+    # Reuse the frozen execution contract independently of patch correctness.
+    # Runner public_checks outcome is derived from overall passed, not the
+    # individual test exit codes: a non-clean run may still produce a grade.
+    m.execution_metadata(record)
+    exit_code = record.get("agent_exit")
+    clean = record.get("clean_exit")
+    termination = record.get("termination_reason")
+    outcome = "ok" if clean else "failed"
+    phase = "completion" if clean else "termination"
     if (record.get("repository") != "8ft0-ai/agent-eval"
             or record.get("protocol") != m.PROTOCOL
             or record.get("status") != "graded"
-            or record.get("workflow_conclusion") != "success"
-            or record.get("agent_exit") != 0 or record.get("clean_exit") is not True
-            or record.get("termination_reason") is not None
+            or record.get("workflow_conclusion") not in {"success", "failure"}
+            or type(exit_code) is not int or not -128 <= exit_code <= 255
+            or type(clean) is not bool or clean != (exit_code == 0)
+            or (not clean and record.get("workflow_conclusion") != "failure")
+            or termination not in (None, "agent_timeout", "request_budget_exhausted")
+            or (termination == "request_budget_exhausted" and record.get("requests") != 128)
             or record.get("model_identity_qualification") != "provider_response_exact"
             or record.get("reported_models") != [model]
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
@@ -516,12 +532,13 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
                 "non_source_paths_omitted", nc.FIELD, "workspace_rejection_attestation"))
             or sha256(m.telemetry_encode(source)).hexdigest() != record.get("candidate_telemetry_sha256")
             or any(e["event_type"] not in {"agent", "llm", "validation", "tool"} for e in source)
-            or [e.get("phase") for e in agent] != ["setup", "execution", "completion"]
-            or [e.get("outcome") for e in agent] != ["ok", "ok", "ok"]
-            or type(agent[1].get("exit_code")) is not int or agent[1]["exit_code"] != 0
+            or [e.get("phase") for e in agent] != ["setup", "execution", phase]
+            or [e.get("outcome") for e in agent] != ["ok", outcome, outcome]
+            or type(agent[1].get("exit_code")) is not int or agent[1]["exit_code"] != exit_code
             or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
-            or agent[2].get("termination") is not None
-            or validation != [{"phase": "public_checks", "outcome": "ok"}]
+            or agent[2].get("termination") != termination
+            or validation != [{"phase": "public_checks",
+                               "outcome": "ok" if record["workflow_conclusion"] == "success" else "failed"}]
             or changes != [m.patch_stats(patch)]):
         _fail("invalid v11 graded HTTP502 continuation evidence: " + ident)
     _verified_v11_interruption_sequence(record, llm, ident, model)
