@@ -1,0 +1,43 @@
+name: DeepSeek stock tool roundtrip (offline)
+on:
+  pull_request:
+    paths:
+      - 'scripts/deepseek/**'
+      - '.github/workflows/deepseek-offline-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Install pinned harness and sandbox before execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat
+          if ! bwrap --unshare-net --ro-bind / / -- /bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            bwrap --unshare-net --ro-bind / / -- /bin/true
+          fi
+          cli="$RUNNER_TEMP/cli"
+          mkdir -p "$cli/bin"
+          cp scripts/deepseek/npm/package*.json "$cli/"
+          cd "$cli"
+          printf '%s  package-lock.json\n' e698ccc70d017fca3d65f81e18cb6bcad74b51ba89117b3eb1e7b858aa8d5035 | sha256sum -c -
+          npm ci --engine-strict --no-audit --no-fund
+          printf '%s  package-lock.json\n' e698ccc70d017fca3d65f81e18cb6bcad74b51ba89117b3eb1e7b858aa8d5035 | sha256sum -c -
+          install "$(command -v node)" bin/node
+          ln -s ../node_modules/.bin/dsh bin/dsh
+          node -e 'if(require("./node_modules/@deepseek-ai/dsh/package.json").version!=="0.2.2-rc.5")process.exit(1)'
+      - name: Exercise two synthetic SSE responses through unchanged isolated relay
+        run: python3 scripts/deepseek/qualify_offline.py
