@@ -3,6 +3,7 @@
 No network provider, credentials, scoring, or changes to the frozen runner. The
 only upstream implementation in this process is a deterministic SSE fixture.
 """
+import hashlib
 import io
 import json
 import os
@@ -69,6 +70,17 @@ def sse(deltas, finish, seq):
                         + b"data: [DONE]\n\n")
 
 
+def verify_tool_result(content, expected):
+    """Pinned DSH renderResult omits success status; any extra marker fails."""
+    if isinstance(content, list):
+        assert len(content) == 1 and isinstance(content[0], dict)
+        assert content[0].get("type") == "text"
+        content = content[0].get("text")
+    assert isinstance(content, str)
+    # The fixture emits exactly one line via print; no stderr or status markers.
+    assert content in (expected, expected + "\n"), "unexpected native tool result"
+
+
 class FixtureConnection:
     """Intentionally no socket implementation or fallback."""
 
@@ -101,25 +113,18 @@ class FixtureConnection:
             results = [m for m in history if m["role"] == "tool"]
             assert len(calls) == len(results) == 1
             assert calls[0]["id"] == results[0]["tool_call_id"] == CALL_ID
-            result_text = json.dumps(results[0]["content"])
-            # Synthetic fixture only: report closed diagnostic facts, not content.
-            print(json.dumps({"fixture_tool_result": {
-                "marker": "SCREEN_TEST_PASS" in result_text,
-                "exit_zero": "[exit code: 0]" in result_text,
-                "permission_denied": "permission denied" in result_text.lower(),
-                "sandbox_denied": "sandbox: file access denied" in result_text.lower(),
-                "read_only_filesystem": "read-only file system" in result_text.lower(),
-                "command_not_found": "command not found" in result_text.lower(),
-                "not_found": "not found" in result_text.lower(),
-            }}), flush=True)
-            assert "SCREEN_TEST_PASS" in result_text
-            assert "[exit code: 0]" in result_text
-            import hashlib
             proof = FIXTURE_ROOT / "test-evidence" / "result"
             expected = "SCREEN_TEST_PASS " + hashlib.sha256(
                 (FIXTURE_ROOT / "task" / "input.txt").read_bytes()).hexdigest()
+            # Check the actual model-visible result against the exact digest,
+            # rather than accepting a substring or requiring a nonexistent
+            # success marker. No raw tool result is printed.
+            verify_tool_result(results[0]["content"], expected)
             assert proof.is_file() and not proof.is_symlink()
-            assert proof.read_text() == expected
+            assert proof.stat().st_nlink == 1
+            assert proof.stat().st_size == len(expected)
+            assert proof.read_bytes() == expected.encode()
+            print("PASS: native tool output and pre-replay proof match", flush=True)
             self.response = sse([{"role": "assistant"}, {"content": MARKER}], "stop", 2)
 
     def getresponse(self):

@@ -25,3 +25,15 @@ contain a zero exit marker and the genuine test marker; the fixture proof file
 must match the input digest before independent replay. No broad access, network,
 host path, approval escalation or scored execution permission is added.
 The exact original missing-marker cause remains a hypothesis until rerun.
+
+The second qualification (47907164619) restored the tool test marker and
+agent-side test evidence. It failed only on the erroneous requirement for
+a literal [exit code: 0]. The exact upstream renderer
+packages/shell/tool-bash/src/render.ts at 9c2670d3bce5275e0d1610272958121af87787bb
+omits the exit marker when exitCode is zero; nonzero exits, signals,
+timeouts, sandbox denials and stderr add extra text. Require the exact
+expected digest-bearing stdout line (optional final LF), and independently
+verify the regular single-link proof file before replay. Reject unexpected
+text, malformed content and wrong markers. No acceptance criterion is
+removed; the native success representation is corrected. Original missing
+marker cause was not isolated between the two initial changes.
