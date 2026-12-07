@@ -165,7 +165,7 @@ def qualification_authorised():
             and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
             and os.environ.get("V11_QUALIFICATION_AUTHORISED") == "true")
 
-def probe(runner, profile, key, run_id):
+def probe(runner, profile, key, run_id, prompt="Reply with OK."):
     os.environ["PILOT_MODEL_PROFILE"] = profile
     os.environ["SCREEN_PHASE"] = "score"
     os.environ["GITHUB_SHA"] = RUNNER
@@ -183,7 +183,7 @@ def probe(runner, profile, key, run_id):
             validated_model = None
             try:
                 body = json.dumps({"model": STANDING_MODELS[profile],
-                                   "messages": [{"role": "user", "content": "Reply with OK."}],
+                                   "messages": [{"role": "user", "content": prompt}],
                                    "max_tokens": 128, "stream": False})
                 connection.request("POST", "/v1/chat/completions", body,
                                    {"Content-Type": "application/json"})
@@ -199,7 +199,7 @@ def probe(runner, profile, key, run_id):
                 thread.join()
             return list(relay.telemetry_events), validated_model
 
-def run(runner, output):
+def run(runner, output, *, minimax_capacity=False):
     if not qualification_authorised():
         raise RuntimeError("HOLD: explicit first-attempt main qualification required")
     if (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=runner,
@@ -212,8 +212,20 @@ def run(runner, output):
     if not key or not re.fullmatch(r"[0-9]{1,20}", run_id):
         raise RuntimeError("HOLD: missing qualification credential or run identity")
     output.mkdir(parents=True, exist_ok=False)
-    for profile in m.MODELS:
-        events, validated_model = probe(runner, profile, key, run_id)
+    # Reuse the established twelve-request diagnostic size, but use the
+    # frozen scored relay, not a different direct HTTP transport. The result
+    # is a bounded synthetic sample, never a scored candidate or restart gate.
+    if minimax_capacity:
+        short = "Reply with OK."
+        medium = short + " " + ("Synthetic bounded capacity calibration text. "
+                                "No repository or user data is included. ") * 180
+        checks = [("minimax", f"minimax-{i:02}", short if i <= 6 else medium)
+                  for i in range(1, 13)]
+    else:
+        checks = [(profile, profile, None) for profile in m.MODELS]
+    for index, (profile, label, prompt) in enumerate(checks):
+        events, validated_model = (probe(runner, profile, key, run_id, prompt=prompt)
+                                   if minimax_capacity else probe(runner, profile, key, run_id))
         # Validate identity and completion on the original in-memory evidence;
         # sanitise independently before writing anything, even on failure.
         safe, redacted = sanitised_ledger(profile, events, run_id)
@@ -236,16 +248,18 @@ def run(runner, output):
                                    "route_or_completion_unqualified")
             raise
         finally:
-            (output / (profile + ".jsonl")).write_bytes(raw)
-            (output / (profile + ".json")).write_text(json.dumps(result, sort_keys=True) + "\n")
-            print(profile, result["status"], result["statuses"], flush=True)
+            (output / (label + ".jsonl")).write_bytes(raw)
+            (output / (label + ".json")).write_text(json.dumps(result, sort_keys=True) + "\n")
+            print(label, result["status"], result["statuses"], flush=True)
         # Conservative spacing across the independently instantiated routes.
-        if profile != m.MODELS[-1]:
+        if index + 1 < len(checks):
             time.sleep(5)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--runner", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--minimax-capacity", action="store_true",
+                        help="Twelve serial non-scored MiniMax probes; stop on first unqualified route.")
     args = parser.parse_args()
-    run(args.runner.resolve(), args.output.resolve())
+    run(args.runner.resolve(), args.output.resolve(), minimax_capacity=args.minimax_capacity)

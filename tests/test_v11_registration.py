@@ -112,6 +112,46 @@ class QualificationTests(TestCase):
             self.assertEqual(json.loads((output/"lightning.json").read_text())["status"], "HOLD")
             self.assertFalse((output/"bolt.json").exists())
 
+    def test_minimax_capacity_is_bounded_and_stops_on_failure(self):
+        enabled = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+                   "V11_QUALIFICATION_AUTHORISED": "true", "GITHUB_RUN_ID": "123",
+                   "PILOT_API_KEY": "synthetic"}
+        profile = "minimax"
+        model = qualify.STANDING_MODELS[profile]
+        success = ([self.event(profile)], model)
+        failure = ([self.event(profile, status=429)], None)
+        for complete in (True, False):
+            with (self.subTest(complete=complete), tempfile.TemporaryDirectory() as directory,
+                  mock.patch.dict(os.environ, enabled, clear=True),
+                  mock.patch.object(qualify.subprocess, "check_output", return_value=reg.RUNNER+"\n"),
+                  mock.patch.object(qualify.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(qualify.time, "sleep") as sleep,
+                  mock.patch.object(qualify, "probe", side_effect=[success]*12 if complete
+                                    else [success]*7+[failure]) as probe):
+                output = Path(directory)/"evidence"
+                if complete:
+                    qualify.run(ROOT, output, minimax_capacity=True)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        qualify.run(ROOT, output, minimax_capacity=True)
+                count = 12 if complete else 8
+                self.assertEqual(probe.call_count, count)
+                self.assertEqual(sleep.call_count, count-1)
+                self.assertTrue(all(c.args[1] == profile for c in probe.call_args_list))
+                self.assertTrue(all(c.kwargs["prompt"] == "Reply with OK."
+                                    for c in probe.call_args_list[:6]))
+                self.assertTrue(all(len(c.kwargs["prompt"]) > 1000
+                                    for c in probe.call_args_list[6:]))
+                self.assertEqual(len(list(output.glob("*.json"))), count)
+                self.assertEqual(len(list(output.glob("*.jsonl"))), count)
+                for i in range(1, count+1):
+                    label = f"minimax-{i:02}"
+                    summary = json.loads((output/(label+".json")).read_text())
+                    self.assertEqual(summary["status"], "HOLD" if not complete and i == count else "qualified")
+                    self.assertEqual(summary["telemetry_sha256"],
+                                     sha256((output/(label+".jsonl")).read_bytes()).hexdigest())
+
     def completion(self, profile, **changes):
         return {"model": qualify.STANDING_MODELS[profile],
                 "choices": [{"finish_reason": "stop",
