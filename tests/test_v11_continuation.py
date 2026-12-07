@@ -1474,6 +1474,109 @@ class ContinuationTests(TestCase):
         with self.assertRaises(RuntimeError):
             v10._verified_provider_recovery(record, llm, ident)
 
+    def test_interruption_grade_independent_of_execution_outcome(self):
+        ident = "853e38100e31c6792fdf8069"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        patch = (ROOT / "results/patches" / (ident + ".patch")).read_bytes()
+        events = [json.loads(line) for line in
+                  (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes().splitlines()]
+        llm = [e["data"] for e in events if e["event_type"] == "llm"]
+        self.assertEqual((record["agent_exit"], record["termination_reason"]), (124, "agent_timeout"))
+        self.assertEqual(record["grade"]["score_percent"], 100)
+        self.assertEqual(record["telemetry_metrics"]["successful_responses"], 8)
+        self.assertEqual((llm[11]["logical_request"], llm[11]["retry_ordinal"],
+                          llm[11]["status"], llm[11]["error"]), (11, 1, None, "timeout"))
+
+        def verify(rec, ledger):
+            v10._verified_v11_http502_continuation(m, ident, config, rec, ledger, patch)
+
+        def rehash(rec, ledger):
+            return {**rec, "candidate_telemetry_sha256": sha256(m.telemetry_encode(
+                [e for e in ledger if e["event_type"] not in {"code_change", "grader"}])).hexdigest()}
+
+        with mock.patch.object(nc, "verify_publication"):
+            verify(record, events)
+            for change in (
+                {"agent_exit": 0}, {"clean_exit": True}, {"workflow_conclusion": "success"},
+                {"termination_reason": "provider_transient_exhausted", "agent_exit": 126},
+                {"termination_reason": "request_budget_exhausted", "agent_exit": 125},
+                {"termination_reason": "unknown"}, {"grade_sha256": "0"*64},
+                {"candidate_telemetry_sha256": "0"*64}, {"status": "ungradeable"},
+                {"failure_categories": ["upstream_transport"]},
+            ):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    verify({**record, **change}, events)
+
+            # Ordinary nonzero exits, not just timeout 124, can have valid grades.
+            altered = json.loads(json.dumps(events))
+            agent = [e["data"] for e in altered if e["event_type"] == "agent"]
+            agent[1]["exit_code"] = 1
+            agent[2]["termination"] = None
+            verify(rehash({**record, "agent_exit": 1, "termination_reason": None}, altered), altered)
+
+            # A budget termination requires the full frozen request allowance.
+            altered = json.loads(json.dumps(events))
+            agent = [e["data"] for e in altered if e["event_type"] == "agent"]
+            agent[1]["exit_code"] = 125
+            agent[2]["termination"] = "request_budget_exhausted"
+            budget = {**record, "agent_exit": 125, "termination_reason": "request_budget_exhausted",
+                      "failure_categories": record["failure_categories"] + ["local_budget_exhausted"]}
+            with self.assertRaises(RuntimeError):
+                verify(rehash(budget, altered), altered)
+            source_llm = [e for e in altered if e["event_type"] == "llm"]
+            success = next(e for e in source_llm if e["data"]["status"] == 200
+                           and e["data"]["error"] is None)
+            extra = []
+            for logical in range(21,128):
+                event = json.loads(json.dumps(success))
+                event["data"].update(logical_request=logical, retry_ordinal=0)
+                extra.append(event)
+            at = max(i for i,e in enumerate(altered) if e["event_type"] == "llm")+1
+            altered[at:at] = extra
+            budget.update(requests=128, provider_statuses=record["provider_statuses"]+[200]*107)
+            verify(rehash(budget, altered), altered)
+
+            # Rehashed but contradictory execution/validation evidence stays HOLD.
+            for phase, change in (
+                ("setup", {"outcome": "failed"}),
+                ("execution", {"exit_code": 0}),
+                ("execution", {"interventions": 1}),
+                ("termination", {"termination": None}),
+                ("termination", {"phase": "completion"}),
+                ("public_checks", {"outcome": "ok"}),
+            ):
+                altered = json.loads(json.dumps(events))
+                next(e["data"] for e in altered if e["data"].get("phase") == phase).update(change)
+                with self.subTest(phase=phase, change=change), self.assertRaises(RuntimeError):
+                    verify(rehash(record, altered), altered)
+
+        def sequence(seq, cats):
+            v10._verified_v11_interruption_sequence(
+                {**record, "provider_statuses": [e["status"] for e in seq],
+                 "failure_categories": cats}, seq, ident, record["requested_model"])
+        success = dict(llm[4], logical_request=1)
+        throttle = dict(llm[10], logical_request=2)
+        timeout = dict(llm[11], logical_request=2)
+        cats = ["upstream_transient", "upstream_transport"]
+        for ordinal in (1,2):
+            prefix = [success, throttle]
+            if ordinal == 2:
+                prefix.append(dict(throttle, retry_ordinal=1, backoff_ms=60000))
+            sequence(prefix+[dict(timeout, retry_ordinal=ordinal)], cats)
+            sequence(prefix+[dict(timeout, retry_ordinal=ordinal, status=502, error="http")],
+                     ["upstream_transient"])
+        for bad in (
+            [success, throttle, dict(timeout, logical_request=3, retry_ordinal=0)],
+            [success, throttle, dict(timeout, retry_ordinal=2)],
+            [success, throttle, dict(throttle, retry_ordinal=1, backoff_ms=60000),
+             dict(timeout, retry_ordinal=3)],
+            [success, throttle, dict(throttle, retry_ordinal=1, backoff_ms=60000),
+             dict(throttle, retry_ordinal=2, backoff_ms=None)],
+        ):
+            with self.assertRaises(RuntimeError):
+                sequence(bad, cats)
+
     def test_http502_not_relay_retry_or_legacy_admission(self):
         ident, config, record, events, _ = self.http502_evidence()
         llm = [e["data"] for e in events if e["event_type"] == "llm"]
