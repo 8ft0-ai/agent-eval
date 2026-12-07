@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..e25ef06
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer-role tokens bypass signature verification, allowing forged tokens to authenticate as an arbitrary subject.",
++      "evidence": "user_from_token() returns payload[\"sub\"] before calling verify_signature() whenever role == \"observer\". Consequently, both {\"sub\": \"attacker\", \"role\": \"observer\"} and {\"sub\": \"attacker\", \"role\": \"observer\", \"signature\": \"forged\"} are accepted and return \"attacker\", even though the documented invariant requires every accepted token to have a valid signature.",
++      "recommendation": "Remove the observer-role early return so verify_signature(payload) runs before returning payload[\"sub\"] for every role, including observer."
++    }
++  ],
++  "summary": "The observer role creates an authentication bypass because unsigned or forged observer payloads are accepted."
++}
