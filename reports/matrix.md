@@ -794,7 +794,7 @@ Known output token subtotal across graded tasks: 1717226 (coverage: 309/375 comp
 | 90302992dd1725561871eb45 | opencode | lightning | feature.minimal_report_format_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46221436571) |
 | 9091fc246f76c7d934afb0c2 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209433393) |
 | 90f96f0069776783939e12f9 | continue | ultra | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | clean | — | 6/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46428843836) |
-| 91bcefed70a1cc8842fa05c1 | mini | minimax | feature.minimal_report_format_001 | 1 | dispatch_intent | — | — | — | — | — |
+| 91bcefed70a1cc8842fa05c1 | mini | minimax | feature.minimal_report_format_001 | 1 | running | — | — | — | — | — |
 | 93174836ec0a90f067c04b0d | continue | super | root_cause.relay_request_correlation_001 | 1 | graded | provider_route_alias_checkpoint_unverified | unclean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47467392321) |
 | 93be37d3c83257ba87ffbf0d | claude | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46419205692) |
 | 93f0a4348a1061dc6f46bf95 | mini | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46232888096) |
