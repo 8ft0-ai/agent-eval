@@ -24,6 +24,11 @@ FIXTURE_ROOT = None
 
 def configure(agent, model, settings, prompt, task):
     assert agent == "deepseek" and model == MODEL and task is None
+    return configure_native(agent, model, settings, prompt, task, max_tokens=512, idle_ms=10000)
+
+
+def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_ms):
+    assert agent == "deepseek" and task is None
     overlay = [
         {"id": "llm-deepseek", "disabled": True},
         {"id": "session-title-llm", "disabled": True},
@@ -32,8 +37,8 @@ def configure(agent, model, settings, prompt, task):
             "apiKeyEnv": "OPENAI_API_KEY", "api": "openai-completions",
             "baseURL": "http://127.0.0.1:8017/v1",
             "retryPolicy": {"mode": "normal", "maxRetries": 0},
-            "streamIdleTimeoutMs": 10000,
-            "models": [{"id": model, "contextWindow": 32768, "maxTokens": 512,
+            "streamIdleTimeoutMs": idle_ms,
+            "models": [{"id": model, "contextWindow": 32768, "maxTokens": max_tokens,
                         "input": ["text"], "reasoningEfforts": False}],
         }}}},
         {"id": "session-persistence-jsonl", "config": {
