@@ -18,7 +18,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `8c0795c5e107a3826a97503fa88c43fe04f74358` | `ultra-paced-v5-20261129` | 16 | 16 | 16 |
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `matched-2x2x8-v3-20261129` | 28 | 32 | 32 |
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `telemetry-v3-smoke` | 1 | 1 | 1 |
-| `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 0 | 1 | 1 |
+| `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 0 | 1 | 2 |
 | `a931a56c7d80d39f70f989f2f048dc0e7f226bb7` | `full-440-v4-20261129` | 25 | 28 | 28 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
@@ -31,7 +31,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 32/34/34 | 15/18/18 | 3/9/9 | 8/9/9 | 7/8/8 |
-| mini | 28/30/30 | 17/18/18 | 4/8/8 | 8/8/8 | 3/6/6 |
+| mini | 28/30/30 | 17/18/18 | 4/8/8 | 8/8/8 | 3/6/7 |
 | cline | 20/21/21 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
 | goose | 14/16/16 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
 | pi | 7/8/8 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
@@ -44,7 +44,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 457; historical/unavailable: 2.
+Instrumented: 457; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -517,7 +517,7 @@ Known output token subtotal across graded tasks: 1727030 (coverage: 309/377 comp
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 78 | 65 | 75 | 76 | 76 | 0 |
-| mini | 70 | 60 | 62 | 70 | 70 | 0 |
+| mini | 71 | 60 | 62 | 70 | 70 | 0 |
 | cline | 45 | 42 | 41 | 45 | 45 | 0 |
 | goose | 40 | 36 | 37 | 40 | 40 | 0 |
 | pi | 32 | 29 | 32 | 32 | 32 | 0 |
@@ -658,6 +658,7 @@ Known output token subtotal across graded tasks: 1727030 (coverage: 309/377 comp
 | 42a406f0fdfa39d745e3cb59 | goose | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46306859633) |
 | 42d1862eea92c31c9d09ed77 | aider | bolt | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47446224231) |
 | 4350ffd7cf8b4468126d7b4f | aider | super | diagnostics.ci_failure_investigation_001 | 1 | ungradeable | provider_route_alias_checkpoint_unverified | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47491671663) |
+| 435327bf720f69394c4ddfa1 | mini | minimax | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — | — | — | — |
 | 44ad668eefe49f9cd15dc6bc | copilot | bolt | diagnostics.ci_failure_investigation_001 | 1 | graded | provider_response_exact | unclean | — | 2/6 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47333916975) |
 | 44cde05260f02d6d7561f96e | codex | super | performance.incremental_regression_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47480586801) |
 | 450fcae5a79fd0455706bae2 | goose | lightning | performance.incremental_regression_001 | 1 | graded | provider_response_exact | clean | — | 2/2 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46602768965) |
