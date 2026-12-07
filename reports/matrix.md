@@ -18,7 +18,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `8c0795c5e107a3826a97503fa88c43fe04f74358` | `ultra-paced-v5-20261129` | 16 | 16 | 16 |
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `matched-2x2x8-v3-20261129` | 28 | 32 | 32 |
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `telemetry-v3-smoke` | 1 | 1 | 1 |
-| `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 0 | 0 | 1 |
+| `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 0 | 1 | 1 |
 | `a931a56c7d80d39f70f989f2f048dc0e7f226bb7` | `full-440-v4-20261129` | 25 | 28 | 28 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
@@ -31,7 +31,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | Agent | ultra | lightning | bolt | super | minimax |
 |---|---:|---:|---:|---:|---:|
 | opencode | 32/34/34 | 15/18/18 | 3/9/9 | 8/9/9 | 7/8/8 |
-| mini | 28/30/30 | 17/18/18 | 4/8/8 | 8/8/8 | 3/5/6 |
+| mini | 28/30/30 | 17/18/18 | 4/8/8 | 8/8/8 | 3/6/6 |
 | cline | 20/21/21 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
 | goose | 14/16/16 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
 | pi | 7/8/8 | 8/8/8 | 6/8/8 | 8/8/8 | 0/0/0 |
@@ -44,7 +44,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 456; historical/unavailable: 3.
+Instrumented: 457; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -393,6 +393,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | bac2ba07a995475f35ec5c6e | 21 | 0 | 0.0 | 1184.0 | 4346.0 | 384202 | 5017 | 384202 | 5017 | 1.0 |
 | bb27217c54d37ec4d8ff18c1 | 20 | 0 | 0.0 | 867.0 | 4246.3 | 110062 | 2162 | 110062 | 2162 | 1.0 |
 | bb33a2dc50ba323d21175c01 | 2 | 0 | 0.0 | 12779.0 | 13864.4 | — | — | — | — | 0.0 |
+| bbef9bca77613c2ba8437530 | 10 | 0 | 0.8 | 90075.5 | 90110.6 | — | — | 3162 | 352 | 1.0 |
 | bc2671e30ddd234f6bbdab22 | 8 | 0 | 0.0 | 820.0 | 6301.0 | 29751 | 1841 | 29751 | 1841 | 1.0 |
 | bc2ebc717d1795d8b6a11e28 | 32 | 11 | 0.3438 | 1271.0 | 7701.8 | — | — | 132693 | 3326 | 1.0 |
 | bc73044799cea35d16a607a6 | 16 | 0 | 0.0 | 1150.5 | 9882.8 | 75588 | 2511 | 75588 | 2511 | 1.0 |
@@ -516,7 +517,7 @@ Known output token subtotal across graded tasks: 1727030 (coverage: 309/377 comp
 | Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |
 |---|---:|---:|---:|---:|---:|---:|
 | opencode | 78 | 65 | 75 | 76 | 76 | 0 |
-| mini | 70 | 60 | 62 | 69 | 69 | 0 |
+| mini | 70 | 60 | 62 | 70 | 70 | 0 |
 | cline | 45 | 42 | 41 | 45 | 45 | 0 |
 | goose | 40 | 36 | 37 | 40 | 40 | 0 |
 | pi | 32 | 29 | 32 | 32 | 32 | 0 |
@@ -875,7 +876,7 @@ Known output token subtotal across graded tasks: 1727030 (coverage: 309/377 comp
 | bac2ba07a995475f35ec5c6e | copilot | lightning | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46627719327) |
 | bb27217c54d37ec4d8ff18c1 | cline | bolt | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47310004239) |
 | bb33a2dc50ba323d21175c01 | aider | ultra | recovery.stale_handover_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46539911231) |
-| bbef9bca77613c2ba8437530 | mini | minimax | refactor.backwards_compatible_api_001 | 1 | running | — | — | — | — | — |
+| bbef9bca77613c2ba8437530 | mini | minimax | refactor.backwards_compatible_api_001 | 1 | ungradeable | provider_response_exact | unclean | agent_timeout | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47763582785) |
 | bc2671e30ddd234f6bbdab22 | pi | super | review.unsigned_observer_token_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47462487921) |
 | bc2ebc717d1795d8b6a11e28 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46362309698) |
 | bc73044799cea35d16a607a6 | continue | super | feature.minimal_report_format_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47467599244) |
