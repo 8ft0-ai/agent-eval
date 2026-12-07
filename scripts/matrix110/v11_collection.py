@@ -560,7 +560,7 @@ def prove(files, raw):
     raise Unproved("no broken module required by frozen collection imports")
 
 
-def verify(m, ident, config, record):
+def verify(m, ident, config, record, *, cohort=reg):
     """Validate original publication, independent grader and candidate evidence."""
     def check(condition, reason):
         if not condition:
@@ -572,8 +572,8 @@ def verify(m, ident, config, record):
     grade = record.get("grade")
     check(record.get("attempt_id") == ident
           and all(record.get(k) == v for k, v in config.items())
-          and config.get("configuration") == reg.CONFIGURATION
-          and config.get("runner_revision") == reg.RUNNER
+          and config.get("configuration") == cohort.CONFIGURATION
+          and config.get("runner_revision") == cohort.RUNNER
           and record.get("repository") == "8ft0-ai/agent-eval"
           and record.get("protocol") == m.PROTOCOL
           and record.get("relay_pacing_policy") == "scored_nvidia_paced_v2"
@@ -586,7 +586,7 @@ def verify(m, ident, config, record):
           and record.get("termination_reason") is None
           and type(run) is int and type(baseline) is int and 0 <= baseline < run
           and record.get("requested_model") == model
-          and nc.identity_fields(record) is not None
+          and nc.identity_fields(record, cohort=cohort) is not None
           and m.provider_hold_reason(record) is None
           and nc.exact_statuses(record.get("provider_statuses"), requests)
           and all(record.get(k) is None for k in (
@@ -614,7 +614,7 @@ def verify(m, ident, config, record):
           and digest(ledger) == record.get("telemetry_sha256"), "evidence digest mismatch")
     events = m.validate_telemetry(ledger, {
         "hash": digest(ledger), "events": record["telemetry_event_count"],
-        "llm_attempts": requests, "run_id": str(run), "source_revision": reg.RUNNER,
+        "llm_attempts": requests, "run_id": str(run), "source_revision": cohort.RUNNER,
         "provider": "NVIDIA", "requested_model": model})
     source = [e for e in events if e["event_type"] not in {"code_change", "grader"}]
     agent = [e["data"] for e in source if e["event_type"] == "agent"]
@@ -624,7 +624,7 @@ def verify(m, ident, config, record):
     graders = [e for e in events if e["event_type"] == "grader"]
     outcome = "ok" if clean else "failed"
     expected_grade = {"protocol": m.PROTOCOL, "status": "ungradeable",
-                      "receipt_sha256": record["grade_sha256"], "revision": reg.RUNNER,
+                      "receipt_sha256": record["grade_sha256"], "revision": cohort.RUNNER,
                       "visible_passed": None, "visible_total": None}
     check(digest(m.telemetry_encode(source)) == record.get("candidate_telemetry_sha256")
           and all(e["event_type"] in {"agent", "llm", "validation", "tool"} for e in source)

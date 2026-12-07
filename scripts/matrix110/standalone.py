@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11", "standalone-public-v12"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -640,7 +640,9 @@ def execution_metadata(receipt):
     allowed = {"agent_timeout": 124, "request_budget_exhausted": 125}
     # The explicit relay HOLD termination exists only in the accepted v11
     # source. Do not reinterpret historical exit codes or older receipts.
-    if receipt.get("source_revision", receipt.get("runner_revision")) == "20525640c5379226e89f4e39feb2ce91114692c6":
+    if receipt.get("source_revision", receipt.get("runner_revision")) in {
+            "20525640c5379226e89f4e39feb2ce91114692c6",
+            "92a6ca69fb5bed578ee291894c3a722a49a63c13"}:
         allowed["provider_transient_exhausted"] = 126
     if reason is not None and (type(reason) is not str or reason not in allowed):
         raise RuntimeError("Invalid runner termination reason")
@@ -970,10 +972,10 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     record["workflow_conclusion"] = final["conclusion"]
     record["repository"] = repository
     candidate = (required_download(repository, run_id, f"candidate-{run_id}-1", "run.json")
-                 if REF == "standalone-public-v11"
+                 if REF in {"standalone-public-v11", "standalone-public-v12"}
                  else download(repository, run_id, f"candidate-{run_id}-1"))
     if not candidate or "run.json" not in candidate:
-        if REF == "standalone-public-v11":
+        if REF in {"standalone-public-v11", "standalone-public-v12"}:
             raise RuntimeError("HOLD: candidate artifact unavailable; retain running receipt")
         record["status"] = "execution_failed"
         record["reason"] = "candidate_receipt_missing"
@@ -1008,7 +1010,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "failure_categories": receipt.get("failure_categories"),
         **execution_metadata(receipt),
     })
-    if REF == "standalone-public-v11":
+    if REF in {"standalone-public-v11", "standalone-public-v12"}:
         if receipt.get("relay_pacing_policy") != "scored_nvidia_paced_v2":
             raise RuntimeError("HOLD: v11 pacing attestation missing or mismatched")
         record["relay_pacing_policy"] = "scored_nvidia_paced_v2"
@@ -1072,7 +1074,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     # Retrieve the independent grade before writing any result evidence.
     # A v11 patch without its grade may indicate a transient artifact read.
     grade_artifact = (required_download(repository, run_id, f"public-grade-{run_id}-1", "grade.json")
-                      if REF == "standalone-public-v11" and "result.patch" in candidate
+                      if REF in {"standalone-public-v11", "standalone-public-v12"} and "result.patch" in candidate
                       else download(repository, run_id, f"public-grade-{run_id}-1"))
     if "result.patch" in candidate:
         patch = candidate["result.patch"]
@@ -1150,11 +1152,15 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     record["model_identity_qualification"] = qualification
     if qualification == "model_identity_unverified":
         record["status"] = "model_identity_unverified"
-    if REF == "standalone-public-v11":
-        from scripts.matrix110 import v11_nochange
-        v11_nochange.capture(record, receipt, candidate, grade_artifact)
-        from scripts.matrix110 import v11_workspace
-        v11_workspace.capture(record, receipt, candidate, grade_artifact)
+    if REF in {"standalone-public-v11", "standalone-public-v12"}:
+        from scripts.matrix110 import v11_nochange, v11_workspace
+        from scripts.matrix110 import v11_registration, v12_registration
+        cohort = v12_registration if REF == v12_registration.TAG else v11_registration
+        if (record.get("configuration") != cohort.CONFIGURATION
+                or sha != cohort.RUNNER):
+            raise RuntimeError("HOLD: capture cohort mismatch")
+        v11_nochange.capture(record, receipt, candidate, grade_artifact, cohort=cohort)
+        v11_workspace.capture(record, receipt, candidate, grade_artifact, cohort=cohort)
     save(path, record, publish)
 
 
@@ -1168,7 +1174,8 @@ def provider_hold_reason(record):
         return ("upstream_transport_after_provider_retries"
                 if any(s in (429, 503) for s in statuses)
                 else "upstream_transport_failure")
-    if (record.get("runner_revision") == "20525640c5379226e89f4e39feb2ce91114692c6"
+    if (record.get("runner_revision") in {"20525640c5379226e89f4e39feb2ce91114692c6",
+                                          "92a6ca69fb5bed578ee291894c3a722a49a63c13"}
             and record.get("termination_reason") == "provider_transient_exhausted"):
         return "upstream_transient_exhausted"
     if record.get("status") == "graded":
@@ -1209,6 +1216,8 @@ def main():
                    help="Owner-authorised standing manifest of 298 remaining first passes")
     p.add_argument("--v11-reviewed-batch", action="store_true",
                    help="Explicit bounded v11 serial continuation after verified route qualification")
+    p.add_argument("--v12-reviewed-batch", action="store_true",
+                   help="Explicit bounded v12 MiniMax continuation after verified capacity qualification")
     args = p.parse_args()
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
@@ -1218,11 +1227,18 @@ def main():
     if args.auto_continue and (not args.publish or args.dry_run):
         p.error("--auto-continue requires live --publish")
     if not 1 <= args.repeats <= 10 or not (
-            1 <= args.max_cells <= 32 or (args.v11_reviewed_batch and args.max_cells == 64)):
+            1 <= args.max_cells <= 32 or ((args.v11_reviewed_batch or args.v12_reviewed_batch) and args.max_cells == 64)):
         p.error("repeats 1–10, max-cells 1–32 (64 only via reviewed v11 gate)")
     agents = selected(args.agents, AGENTS, "agents")
     models = selected(args.models, MODELS, "models")
     tasks = selected(args.tasks, TASKS, "tasks")
+    # A v12 ref, configuration or explicit flag cannot fall through to any
+    # historical controller, even when selectors or authority are inconsistent.
+    if (REF == "standalone-public-v12" or args.v12_reviewed_batch
+            or args.configuration == "full-440-v12-minimax-remaining-20261207"):
+        sys.path.insert(0, str(ROOT))
+        from scripts.matrix110 import v12_continuation
+        return v12_continuation.execute(sys.modules[__name__], args, p)
     # A v11 ref, configuration or explicit flag can only enter the v11 gate.
     if (REF == "standalone-public-v11" or args.v11_reviewed_batch
             or args.configuration == "full-440-v11-remaining-20261202"):

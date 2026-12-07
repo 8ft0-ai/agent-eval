@@ -35,7 +35,7 @@ on:
         default: false
         type: boolean
       max_cells:
-        description: Maximum new attempts this invocation, 1–32 (64 only for reviewed v11)
+        description: Maximum new attempts this invocation, 1–32 (64 only for reviewed v11/v12)
         required: true
         default: '8'
         type: string
@@ -79,6 +79,11 @@ on:
         required: true
         default: false
         type: boolean
+      v12_reviewed_batch:
+        description: Explicit authority for a reviewed v12 MiniMax window of 16 or 64 cells
+        required: false
+        default: false
+        type: boolean
 permissions:
   actions: write
   contents: write
@@ -118,8 +123,15 @@ jobs:
           V10_RECOVERY_SEVEN: ${{ inputs.v10_recovery_seven }}
           V10_STANDING_BATCH: ${{ inputs.v10_standing_batch }}
           V11_REVIEWED_AUTHORISED: ${{ inputs.v11_reviewed_batch }}
+          V12_REVIEWED_AUTHORISED: ${{ inputs.v12_reviewed_batch }}
         run: |
           set -euo pipefail
+          # v12 cannot fall through to an older runner or recursive dispatch.
+          if [[ "$CONFIGURATION" == "full-440-v12-minimax-remaining-20261207" || "$V12_REVIEWED_AUTHORISED" == "true" ]]; then
+            if [[ "$CONFIGURATION" != "full-440-v12-minimax-remaining-20261207" || "$V12_REVIEWED_AUTHORISED" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_RUN_ATTEMPT" != "1" || ( "$MAX_CELLS" != "16" && "$MAX_CELLS" != "64" ) || "$AUTO_CONTINUE" != "false" || "$V11_REVIEWED_AUTHORISED" == "true" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$V10_REVIEWED_BATCH" == "true" || "$V10_RECOVERY_SEVEN" == "true" || "$V10_STANDING_BATCH" == "true" || "$V10_BATCH_CHUNK" != "0" ]]; then
+              echo "HOLD: v12 requires explicit first-attempt main authority, a bounded 16- or 64-cell window and no legacy flags"; exit 1
+            fi
+          fi
           # v11 cannot fall through to an older runner or recursive dispatch.
           if [[ "$CONFIGURATION" == "full-440-v11-remaining-20261202" || "$V11_REVIEWED_AUTHORISED" == "true" ]]; then
             if [[ "$CONFIGURATION" != "full-440-v11-remaining-20261202" || "$V11_REVIEWED_AUTHORISED" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_RUN_ATTEMPT" != "1" || ( "$MAX_CELLS" != "16" && "$MAX_CELLS" != "64" ) || "$AUTO_CONTINUE" != "false" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$V10_REVIEWED_BATCH" == "true" || "$V10_RECOVERY_SEVEN" == "true" || "$V10_STANDING_BATCH" == "true" || "$V10_BATCH_CHUNK" != "0" ]]; then
@@ -148,7 +160,7 @@ jobs:
             echo "HOLD: chunk index requires reviewed manifest authority"; exit 1
           fi
           # All other historical configurations retain the v4 default runner.
-          if [[ "$CONFIGURATION" == "full-440-v11-remaining-20261202" ]]; then
+          if [[ "$CONFIGURATION" == "full-440-v12-minimax-remaining-20261207" || "$CONFIGURATION" == "full-440-v11-remaining-20261202" ]]; then
             for entry in \
               standalone-public-v7:34553b200c0172cf5e35de844558d296967a635a \
               standalone-public-v8:d862ada762deefe2c534d5a92e0ce549a315b4ec \
@@ -159,7 +171,14 @@ jobs:
               current="$(git ls-remote --tags --refs origin "refs/tags/$tag" | awk '{print $1}')"
               test "$current" = "$expected" || { echo "HOLD: $tag missing or moved"; exit 1; }
             done
-            export AGENT_EVAL_RUNNER_REF=standalone-public-v11
+            if [[ "$CONFIGURATION" == "full-440-v12-minimax-remaining-20261207" ]]; then
+              expected=92a6ca69fb5bed578ee291894c3a722a49a63c13
+              current="$(git ls-remote --tags --refs origin refs/tags/standalone-public-v12 | awk '{print $1}')"
+              test "$current" = "$expected" || { echo "HOLD: v12 frozen runner tag missing or moved"; exit 1; }
+              export AGENT_EVAL_RUNNER_REF=standalone-public-v12
+            else
+              export AGENT_EVAL_RUNNER_REF=standalone-public-v11
+            fi
           elif [[ "$CONFIGURATION" == "full-440-v6-20261130" ]]; then
             expected=d62bf8161aa269e217dc57595218c1ba8afd0e28
             current="$(git ls-remote --tags --refs origin 'refs/tags/standalone-public-v6' | awk '{print $1}')"
@@ -211,7 +230,9 @@ jobs:
             export AGENT_EVAL_RUNNER_REF=standalone-public-v10
           fi
           flags=()
-          if [[ "$CONFIGURATION" == "full-440-v11-remaining-20261202" ]]; then
+          if [[ "$CONFIGURATION" == "full-440-v12-minimax-remaining-20261207" ]]; then
+            flags+=(--v12-reviewed-batch)
+          elif [[ "$CONFIGURATION" == "full-440-v11-remaining-20261202" ]]; then
             flags+=(--v11-reviewed-batch)
           elif [[ "$CONFIGURATION" == "full-440-v9-remaining-20261201" ]]; then
             flags+=(--exclude-v7-completed)

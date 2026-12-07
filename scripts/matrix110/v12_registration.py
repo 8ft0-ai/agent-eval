@@ -8,6 +8,8 @@ from scripts.matrix110 import v11_registration as reg
 
 BASELINE = "1bf3668ced3c3ade41ef9ffeb8f2dc10a2032cd7"
 TAG = "standalone-public-v12"
+RUNNER = "92a6ca69fb5bed578ee291894c3a722a49a63c13"
+MINIMAX_TIMEOUT_MS = 90000
 CONFIGURATION = "full-440-v12-minimax-remaining-20261207"
 ATTEMPTED = 365
 PREFIX = 213

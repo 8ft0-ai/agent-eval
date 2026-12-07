@@ -208,8 +208,14 @@ def execute(m, args, parser):
             print(ident, config["agent"], config["model"], config["task"],
                   config["repetition"], flush=True)
         return
+    return execute_window(m, state, reg, plan, quarantine.disposition)
+
+
+def execute_window(m, state, cohort, plan_fn, disposition_fn):
+    """Execute the already verified bounded selection; never expand or recurse."""
+    label = "v11" if cohort is reg else "v12"
     repository = m.repo()
-    if repository != REPOSITORY or m.revision(repository) != reg.RUNNER:
+    if repository != REPOSITORY or m.revision(repository) != cohort.RUNNER:
         hold("repository or immutable runner mismatch")
     started = time.monotonic()
     expected_cursor = state["cursor"]
@@ -227,7 +233,7 @@ def execute(m, args, parser):
             run = m.read_gh("api", f"repos/{repository}/actions/runs/{record['run_id']}",
                             json_result=True)
             if (run.get("id") != record["run_id"] or run.get("run_attempt") != 1
-                    or run.get("head_sha") != reg.RUNNER or run.get("event") != "workflow_dispatch"
+                    or run.get("head_sha") != cohort.RUNNER or run.get("event") != "workflow_dispatch"
                     or run.get("path") != ".github/workflows/" + m.WORKFLOW
                     or run.get("head_repository", {}).get("full_name") != repository):
                 hold("recovered candidate workflow provenance mismatch")
@@ -236,21 +242,21 @@ def execute(m, args, parser):
             if path.exists() or path.is_symlink():
                 hold("new cell receipt appeared before dispatch")
             record = {"attempt_id": ident, **config, "status": "planned"}
-        m.evaluate(repository, ident, record, reg.RUNNER, path, True)
+        m.evaluate(repository, ident, record, cohort.RUNNER, path, True)
         # Evaluate publishes the original receipt before classification.
         # The quarantine budget is shared with the reconciled durable prefix.
-        terminal, kind = quarantine.disposition(
+        terminal, kind = disposition_fn(
             m, ident, config, index, state["quarantines"], CHUNK_SIZE)
         if terminal["run_id"] in state["used_runs"]:
             hold("reused candidate run ID")
         state["used_runs"].add(terminal["run_id"])
         expected_cursor = index + 1
-        print("Verified v11", kind, ident, terminal["status"], flush=True)
+        print("Verified " + label, kind, ident, terminal["status"], flush=True)
         # Reconcile the entire committed prefix at every original 16-cell
         # boundary before entering another chunk. Do not expand the original
         # selection or reset the clock/quarantine budget at checkpoints.
         if expected_cursor % CHUNK_SIZE == 0 and expected_cursor < state["cursor"] + len(state["selected"]):
-            checkpoint = plan(m)
+            checkpoint = plan_fn(m)
             remaining = state["selected"][expected_cursor - state["cursor"]:]
             expected_next = remaining[:CHUNK_SIZE]
             if (checkpoint["cursor"] != expected_cursor
@@ -258,13 +264,13 @@ def execute(m, args, parser):
                     or checkpoint["quarantines"] != state["quarantines"]
                     or checkpoint["selected"][:len(expected_next)] != expected_next):
                 hold("intermediate checkpoint reconciliation mismatch")
-            print("Verified v11 checkpoint", expected_cursor, "scientific terminals",
+            print("Verified " + label + " checkpoint", expected_cursor, "scientific terminals",
                   checkpoint["scientific_count"], "quarantines", checkpoint["quarantines"], flush=True)
-    final = plan(m)
+    final = plan_fn(m)
     if (final["cursor"] != expected_cursor or final["used_runs"] != state["used_runs"]
             or final["quarantines"] != state["quarantines"]):
         hold("final checkpoint reconciliation mismatch")
-    print(f"Verified durable v11 dispatch prefix {final['cursor']}/{reg.PENDING}; "
+    print(f"Verified durable {label} dispatch prefix {final['cursor']}/{cohort.PENDING}; "
           f"scientific terminals {final['scientific_count']}; "
           f"operational quarantines {final['quarantines']}; no-change {final['no_changes']}; "
           f"patch rejections {final['patch_rejections']}; no recursive dispatch", flush=True)

@@ -423,7 +423,10 @@ def _verified_v11_interruption_sequence(record, llm, ident, model):
                        for e in llm)):
         _fail("invalid v11 graded interruption census: " + ident)
     previous = None
-    timeout_ms = 90000 if record["model"] in {"lightning", "ultra"} else 35000
+    from scripts.matrix110 import v12_registration as v12
+    timeout_ms = (90000 if record["model"] in {"lightning", "ultra"} or
+                  (record["model"] == "minimax" and record.get("runner_revision") == v12.RUNNER
+                   and record.get("configuration") == v12.CONFIGURATION) else 35000)
     for e in llm:
         status, logical, retry = e["status"], e["logical_request"], e["retry_ordinal"]
         if type(logical) is not int or type(retry) is not int:
@@ -489,6 +492,9 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
     from scripts.matrix110 import v11_nochange as nc
     from scripts.matrix110 import v11_patch_rejection as pr
     from scripts.matrix110 import v11_registration as reg
+    from scripts.matrix110 import v12_registration as v12
+    cohort = v12 if (expected.get("configuration") == v12.CONFIGURATION
+                     and expected.get("runner_revision") == v12.RUNNER) else reg
 
     nc.verify_publication(m, ident, expected, record)
     model = STANDING_MODELS[expected["model"]]
@@ -522,7 +528,7 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
             or record.get("reported_models") != [model]
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
             or record.get("requested_model") != model
-            or nc.identity_fields(record) is None
+            or nc.identity_fields(record, cohort=cohort) is None
             or type(record.get("agent_exit")) is not int
             or not isinstance(statuses, list)
             or type(record.get("requests")) is not int
@@ -547,7 +553,7 @@ def _verified_v11_http502_continuation(m, ident, expected, record, events, patch
     outcomes = grade.get("test_outcomes")
     passed, total = grade["visible_passed"], grade["visible_total"]
     expected_summary = {"protocol": m.PROTOCOL, "status": "graded",
-                        "receipt_sha256": record["grade_sha256"], "revision": reg.RUNNER,
+                        "receipt_sha256": record["grade_sha256"], "revision": cohort.RUNNER,
                         "visible_passed": passed, "visible_total": total}
     if (sha256((json.dumps(grade, indent=2, sort_keys=True) + "\n").encode()).hexdigest()
             != record.get("grade_sha256")
@@ -580,11 +586,14 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     # v11 cohort may use the newer runner contract.
     if runner_ref == "standalone-public-v10":
         runner_revision = m.V10_RUNNER_REVISION
-    elif runner_ref == "standalone-public-v11":
+    elif runner_ref in {"standalone-public-v11", "standalone-public-v12"}:
         from scripts.matrix110 import v11_registration as reg
-        runner_revision = reg.RUNNER
-        if expected.get("configuration") != reg.CONFIGURATION:
-            _fail("v11 verifier requires frozen v11 configuration")
+        from scripts.matrix110 import v12_registration as v12
+        cohort = reg if runner_ref == reg.TAG else v12
+        runner_revision = cohort.RUNNER
+        if (expected.get("configuration") != cohort.CONFIGURATION
+                or (cohort is v12 and expected.get("model") != "minimax")):
+            _fail("verifier requires frozen runner configuration")
     else:
         _fail("unsupported scientific terminal runner")
     path = m.ROOT / "results/attempts" / (ident + ".json")
@@ -600,7 +609,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
         _fail("adjudicated collection receipt changed: " + ident)
     # Derive the exceptional route solely from immutable v11 graded evidence.
     # No caller flag; legacy v10 and same-logical-request retry rules stay strict.
-    continued_interruption = (runner_ref == "standalone-public-v11" and not adjudicated
+    continued_interruption = (runner_ref in {"standalone-public-v11", "standalone-public-v12"} and not adjudicated
                      and record.get("status") == "graded"
                      and isinstance(record.get("provider_statuses"), list)
                      and (any(x is None or x == 502 for x in record["provider_statuses"])
@@ -611,7 +620,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     if (record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in expected.items())
             or record.get("runner_revision") != runner_revision
-            or (runner_ref == "standalone-public-v11"
+            or (runner_ref in {"standalone-public-v11", "standalone-public-v12"}
                 and (record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
                      or record.get("termination_reason") == "provider_transient_exhausted"
                      or record.get("requests", 129) > 128))
@@ -672,7 +681,7 @@ def _verified_scientific_terminal(m, ident, expected, *, runner_ref="standalone-
     if not continued_interruption:
         _verified_provider_recovery(record, llm, ident,
                                     adjudicated_collection_failure=adjudicated)
-    if runner_ref == "standalone-public-v11":
+    if runner_ref in {"standalone-public-v11", "standalone-public-v12"}:
         for e in llm:
             if e["status"] in (429, 503):
                 ordinal = e["retry_ordinal"]
