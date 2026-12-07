@@ -18,6 +18,7 @@ MARKER = "DEEPSEEK_SYNTHETIC_COMPLETE"
 CALL_ID = "call_fixture_bash"
 KEY = "synthetic-only"
 REQUESTS = []
+FIXTURE_ROOT = None
 
 
 def configure(agent, model, settings, prompt, task):
@@ -43,7 +44,8 @@ def configure(agent, model, settings, prompt, task):
            "BENCHMARK_AGENT": agent, "BENCHMARK_MODEL": model,
            "DSH_TELEMETRY_DISABLED": "1", "NARB_DISABLE_NATIVE_CACHE": "1"}
     return env, ["dsh", "--profile", "headless", "--patch", "/settings/deepseek.json",
-                 "--json", "--approval-policy", "never", prompt]
+                 "--json", "--approval-policy", "never",
+                 "--add-dir", "/test-evidence", prompt]
 
 
 class FakeResponse(io.BytesIO):
@@ -90,7 +92,7 @@ class FixtureConnection:
             call = {"index": 0, "id": CALL_ID, "type": "function",
                     "function": {"name": tool["name"], "arguments": json.dumps({
                         "description": "Copy the synthetic identifier and run the fixture test",
-                        "command": "cat input.txt > answer.txt && probe-check",
+                        "command": "cat input.txt > answer.txt && /settings/probe-check",
                     })}}
             self.response = sse([{"role": "assistant"}, {"tool_calls": [call]}], "tool_calls", 1)
         else:
@@ -99,7 +101,25 @@ class FixtureConnection:
             results = [m for m in history if m["role"] == "tool"]
             assert len(calls) == len(results) == 1
             assert calls[0]["id"] == results[0]["tool_call_id"] == CALL_ID
-            assert "SCREEN_TEST_PASS" in json.dumps(results[0]["content"])
+            result_text = json.dumps(results[0]["content"])
+            # Synthetic fixture only: report closed diagnostic facts, not content.
+            print(json.dumps({"fixture_tool_result": {
+                "marker": "SCREEN_TEST_PASS" in result_text,
+                "exit_zero": "[exit code: 0]" in result_text,
+                "permission_denied": "permission denied" in result_text.lower(),
+                "sandbox_denied": "sandbox: file access denied" in result_text.lower(),
+                "read_only_filesystem": "read-only file system" in result_text.lower(),
+                "command_not_found": "command not found" in result_text.lower(),
+                "not_found": "not found" in result_text.lower(),
+            }}), flush=True)
+            assert "SCREEN_TEST_PASS" in result_text
+            assert "[exit code: 0]" in result_text
+            import hashlib
+            proof = FIXTURE_ROOT / "test-evidence" / "result"
+            expected = "SCREEN_TEST_PASS " + hashlib.sha256(
+                (FIXTURE_ROOT / "task" / "input.txt").read_bytes()).hexdigest()
+            assert proof.is_file() and not proof.is_symlink()
+            assert proof.read_text() == expected
             self.response = sse([{"role": "assistant"}, {"content": MARKER}], "stop", 2)
 
     def getresponse(self):
@@ -110,6 +130,7 @@ class FixtureConnection:
 
 
 def main():
+    global FIXTURE_ROOT
     os.environ["PILOT_MODEL_PROFILE"] = "lightning"
     os.environ["SCREEN_PHASE"] = "probe"
     screen = runpy.run_path(str(ROOT / "scripts/hosted-screen.py"))
@@ -121,6 +142,7 @@ def main():
     evidence = temp / "evidence"
     evidence.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=temp, prefix="dsh-offline-") as d:
+        FIXTURE_ROOT = Path(d)
         record = {}
         passed = screen["run_fixture"](Path(d), temp / "cli", "deepseek", "NVIDIA", KEY, evidence, record)
         assert passed, {k: record.get(k) for k in (

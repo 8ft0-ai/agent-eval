@@ -13,3 +13,15 @@ network namespace, disposable workspace and independent fixture test. No live
 credentials, external inference, graded benchmark cells or legacy runner
 changes. A successful probe is prerequisite to a separate bounded live
 qualification. The existing MiniMax latch and historical evidence are unchanged.
+
+The first qualification (47905939239) reached two requests, correctly modified
+the fixture, and correlated the tool result, but missed the agent-side test
+marker. Upstream workspace-write policy confines writes to /task and temporary
+directories; the existing fixture additionally requires /test-evidence, already
+a dedicated disposable writable mount in the unchanged outer sandbox. The
+offline-only invocation explicitly grants that directory using stock --add-dir
+and invokes the read-only test by absolute path. The second request must now
+contain a zero exit marker and the genuine test marker; the fixture proof file
+must match the input digest before independent replay. No broad access, network,
+host path, approval escalation or scored execution permission is added.
+The exact original missing-marker cause remains a hypothesis until rerun.
