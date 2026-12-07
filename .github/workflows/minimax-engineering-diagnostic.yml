@@ -1,0 +1,49 @@
+name: MiniMax non-scored engineering diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      authorise_diagnostic:
+        description: Two bounded synthetic engineering trials with the frozen mini adapter
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: standalone-master
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.authorise_diagnostic == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify frozen revision and stopped cohort without credentials
+        run: |
+          set -euo pipefail
+          revision=92a6ca69fb5bed578ee291894c3a722a49a63c13
+          test "$(git ls-remote --tags --refs origin refs/tags/standalone-public-v12 | awk '{print $1}')" = "$revision"
+          test "$(git rev-parse refs/tags/standalone-public-v12)" = "$revision"
+          python3 -m scripts.diagnose_minimax_engineering --preflight
+          git worktree add --detach "$RUNNER_TEMP/frozen-v12" "$revision"
+      - name: Install exact frozen mini adapter
+        env:
+          SCREEN_AGENT: mini
+        run: bash "$RUNNER_TEMP/frozen-v12/scripts/install-screen-cli.sh"
+      - name: Run matched synthetic engineering trials (never score)
+        env:
+          ENGINEERING_DIAGNOSTIC_AUTHORISED: ${{ inputs.authorise_diagnostic }}
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python3 -m scripts.diagnose_minimax_engineering --runner "$RUNNER_TEMP/frozen-v12" --output "$RUNNER_TEMP/minimax-diagnostic"
+      - name: Persist bounded content-free diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: minimax-engineering-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/minimax-diagnostic/
+          retention-days: 30
+          if-no-files-found: warn
