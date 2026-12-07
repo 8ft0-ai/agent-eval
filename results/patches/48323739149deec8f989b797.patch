@@ -1,0 +1,32 @@
+diff --git a/src/relay/registry.py b/src/relay/registry.py
+index bcdf5f8..ee79ca8 100644
+--- a/src/relay/registry.py
++++ b/src/relay/registry.py
+@@ -12,21 +12,16 @@ class PendingRegistry:
+         self._pending: dict[str, Request] = {}
+ 
+     def register(self, request: Request) -> None:
+-        if any(existing.request_id == request.request_id
+-               for existing in self._pending.values()):
++        if request.request_id in self._pending:
+             raise ValueError("duplicate request_id")
+-        self._pending[request.session_id] = request
++        self._pending[request.request_id] = request
+ 
+     def complete(self, response: Response) -> tuple[str, str]:
+         """Return the originating session and result; consume only this call."""
+-        key = next(
+-            (key for key, request in self._pending.items()
+-             if request.request_id == response.request_id),
+-            None,
+-        )
+-        if key is None:
+-            raise UnknownResponse(response.request_id)
+-        request = self._pending.pop(key)
++        try:
++            request = self._pending.pop(response.request_id)
++        except KeyError:
++            raise UnknownResponse(response.request_id) from None
+         return request.session_id, response.output
+ 
+     def outstanding(self) -> set[str]:
