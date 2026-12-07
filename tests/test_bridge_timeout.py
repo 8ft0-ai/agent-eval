@@ -170,6 +170,7 @@ class BridgeTimeoutTests(TestCase):
         server.provider_hold = threading.Event()
         server.stop_requested = threading.Event()
         server.lightning_scored_timeout = False
+        server.minimax_scored_timeout = False
         server.request_spacing = 0.0
         server.next_upstream_at = 0.0
         server.observe = lambda body: relay["ProviderRelay"].observe(server, body)

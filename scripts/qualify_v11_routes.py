@@ -94,7 +94,7 @@ def completion_model(profile, status, raw):
     return model
 
 
-def _validated_ledger(profile, events, run_id):
+def _validated_ledger(profile, events, run_id, runner_revision=RUNNER):
     from scripts.llm_telemetry import canonical, validate
     if not isinstance(events, list) or not 1 <= len(events) <= 3:
         raise RuntimeError("HOLD: route attempt bound or missing evidence")
@@ -102,7 +102,7 @@ def _validated_ledger(profile, events, run_id):
         raw = b"".join(canonical(event) for event in events)
         validated = validate(raw, {"upstream_requests": len(events),
             "telemetry_sha256": sha256(raw).hexdigest(), "run_id": run_id,
-            "source_revision": RUNNER, "provider": "NVIDIA",
+            "source_revision": runner_revision, "provider": "NVIDIA",
             "requested_model": STANDING_MODELS[profile]})
         # The generic validator only checks a suffix/length on timestamps.
         # Require the relay's exact UTC timestamp format before retaining it.
@@ -114,14 +114,14 @@ def _validated_ledger(profile, events, run_id):
     return validated
 
 
-def sanitised_ledger(profile, events, run_id):
+def sanitised_ledger(profile, events, run_id, runner_revision=RUNNER):
     """Retain only schema-validated fields and fixed allowlisted model IDs.
 
     Invalid ledgers produce empty evidence, not raw data or exception details.
     A rejected model is replaced with null, never hashed or echoed separately.
     """
     try:
-        validated = _validated_ledger(profile, events, run_id)
+        validated = _validated_ledger(profile, events, run_id, runner_revision)
     except RuntimeError:
         return [], False
     safe = []
@@ -138,8 +138,8 @@ def sanitised_ledger(profile, events, run_id):
     return safe, redacted
 
 
-def verify_route(profile, events, run_id, validated_model):
-    events = _validated_ledger(profile, events, run_id)
+def verify_route(profile, events, run_id, validated_model, runner_revision=RUNNER):
+    events = _validated_ledger(profile, events, run_id, runner_revision)
     requested = STANDING_MODELS[profile]
     if (any(e["logical_request"] != 1 or e["retry_ordinal"] != i
             for i, e in enumerate(events))
@@ -165,10 +165,10 @@ def qualification_authorised():
             and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
             and os.environ.get("V11_QUALIFICATION_AUTHORISED") == "true")
 
-def probe(runner, profile, key, run_id, prompt="Reply with OK."):
+def probe(runner, profile, key, run_id, prompt="Reply with OK.", *, runner_revision=RUNNER):
     os.environ["PILOT_MODEL_PROFILE"] = profile
     os.environ["SCREEN_PHASE"] = "score"
-    os.environ["GITHUB_SHA"] = RUNNER
+    os.environ["GITHUB_SHA"] = runner_revision
     os.environ["GITHUB_RUN_ID"] = run_id
     scope = runpy.run_path(str(runner / "scripts/hosted-screen.py"))
     with tempfile.TemporaryDirectory() as directory:
@@ -177,6 +177,11 @@ def probe(runner, profile, key, run_id, prompt="Reply with OK."):
             relay.request_limit = 3
             if not relay.scored_paced or relay.request_spacing != 5.0:
                 raise RuntimeError("HOLD: qualification transport pacing mismatch")
+            if runner_revision != RUNNER and (profile != "minimax"
+                    or not relay.minimax_scored_timeout
+                    or scope["upstream_socket_timeout"](relay.ultra_paced,
+                        relay.lightning_scored_timeout, relay.minimax_scored_timeout) != 90):
+                raise RuntimeError("HOLD: v12 MiniMax timeout policy mismatch")
             thread = threading.Thread(target=relay.serve_forever, daemon=True)
             thread.start()
             connection = UnixHTTPConnection(path)
@@ -199,11 +204,20 @@ def probe(runner, profile, key, run_id, prompt="Reply with OK."):
                 thread.join()
             return list(relay.telemetry_events), validated_model
 
-def run(runner, output, *, minimax_capacity=False):
+def run(runner, output, *, minimax_capacity=False, v12_revision=None):
     if not qualification_authorised():
         raise RuntimeError("HOLD: explicit first-attempt main qualification required")
+    runner_revision = RUNNER
+    if v12_revision is not None:
+        if (not minimax_capacity or not re.fullmatch(r"[0-9a-f]{40}", v12_revision)
+                or v12_revision == RUNNER
+                or subprocess.check_output(
+                    ["git", "rev-parse", "refs/tags/standalone-public-v12"], cwd=runner,
+                    text=True, timeout=20).strip() != v12_revision):
+            raise RuntimeError("HOLD: invalid v12 MiniMax qualification revision")
+        runner_revision = v12_revision
     if (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=runner,
-                                 text=True, timeout=20).strip() != RUNNER
+                                 text=True, timeout=20).strip() != runner_revision
             or subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=runner,
                               capture_output=True, timeout=20).returncode):
         raise RuntimeError("HOLD: frozen runner checkout mismatch")
@@ -224,14 +238,18 @@ def run(runner, output, *, minimax_capacity=False):
     else:
         checks = [(profile, profile, None) for profile in m.MODELS]
     for index, (profile, label, prompt) in enumerate(checks):
-        events, validated_model = (probe(runner, profile, key, run_id, prompt=prompt)
-                                   if minimax_capacity else probe(runner, profile, key, run_id))
+        if v12_revision is not None:
+            events, validated_model = probe(runner, profile, key, run_id, prompt=prompt,
+                                            runner_revision=runner_revision)
+        else:
+            events, validated_model = (probe(runner, profile, key, run_id, prompt=prompt)
+                                       if minimax_capacity else probe(runner, profile, key, run_id))
         # Validate identity and completion on the original in-memory evidence;
         # sanitise independently before writing anything, even on failure.
-        safe, redacted = sanitised_ledger(profile, events, run_id)
+        safe, redacted = sanitised_ledger(profile, events, run_id, runner_revision)
         from scripts.llm_telemetry import canonical
         raw = b"".join(canonical(event) for event in safe)
-        result = {"profile": profile, "runner_revision": RUNNER, "run_id": run_id,
+        result = {"profile": profile, "runner_revision": runner_revision, "run_id": run_id,
                   "requested_model": STANDING_MODELS[profile],
                   "statuses": [e["status"] for e in safe],
                   "telemetry_sha256": sha256(raw).hexdigest(), "status": "HOLD",
@@ -240,7 +258,7 @@ def run(runner, output, *, minimax_capacity=False):
                   "completion_validation": "valid" if validated_model in allowed_models(profile)
                                            else "invalid"}
         try:
-            result["identity_qualification"] = verify_route(profile, events, run_id, validated_model)
+            result["identity_qualification"] = verify_route(profile, events, run_id, validated_model, runner_revision)
             result["status"] = "qualified"
         except RuntimeError:
             result["rejection"] = ("invalid_ledger" if not safe else
@@ -261,5 +279,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--minimax-capacity", action="store_true",
                         help="Twelve serial non-scored MiniMax probes; stop on first unqualified route.")
+    parser.add_argument("--v12-revision", help="Exact frozen v12 SHA; MiniMax capacity only.")
     args = parser.parse_args()
-    run(args.runner.resolve(), args.output.resolve(), minimax_capacity=args.minimax_capacity)
+    run(args.runner.resolve(), args.output.resolve(), minimax_capacity=args.minimax_capacity,
+        v12_revision=args.v12_revision)
