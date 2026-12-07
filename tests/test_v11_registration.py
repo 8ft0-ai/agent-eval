@@ -152,6 +152,44 @@ class QualificationTests(TestCase):
                     self.assertEqual(summary["telemetry_sha256"],
                                      sha256((output/(label+".jsonl")).read_bytes()).hexdigest())
 
+    def test_v12_qualification_pins_revision_and_preserves_v11_default(self):
+        enabled = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+                   "V11_QUALIFICATION_AUTHORISED": "true", "GITHUB_RUN_ID": "123",
+                   "PILOT_API_KEY": "synthetic"}
+        revision = "c"*40
+        model = qualify.STANDING_MODELS["minimax"]
+        event = {**self.event("minimax"), "source_revision": revision}
+        for capacity, pin, tag, head, accepted in (
+            (True, revision, revision, revision, True),
+            (False, revision, revision, revision, False),
+            (True, "bad", revision, revision, False),
+            (True, reg.RUNNER, reg.RUNNER, reg.RUNNER, False),
+            (True, revision, "d"*40, revision, False),
+            (True, revision, revision, "d"*40, False),
+        ):
+            with (self.subTest(capacity=capacity, pin=pin, tag=tag, head=head),
+                  tempfile.TemporaryDirectory() as directory,
+                  mock.patch.dict(os.environ, enabled, clear=True),
+                  mock.patch.object(qualify.subprocess, "check_output", side_effect=[tag+"\n",head+"\n"]),
+                  mock.patch.object(qualify.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+                  mock.patch.object(qualify.time, "sleep"),
+                  mock.patch.object(qualify, "probe", return_value=([event], model)) as probe):
+                output = Path(directory)/"evidence"
+                if accepted:
+                    qualify.run(ROOT, output, minimax_capacity=capacity, v12_revision=pin)
+                    self.assertEqual(probe.call_count, 12)
+                    self.assertTrue(all(c.kwargs["runner_revision"] == revision for c in probe.call_args_list))
+                    self.assertEqual(json.loads((output/"minimax-01.json").read_text())["runner_revision"], revision)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        qualify.run(ROOT, output, minimax_capacity=capacity, v12_revision=pin)
+                    probe.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            qualify.verify_route("minimax", [event], "123", model)
+        self.assertEqual(qualify.verify_route("minimax", [event], "123", model, revision),
+                         "provider_response_exact")
+
     def completion(self, profile, **changes):
         return {"model": qualify.STANDING_MODELS[profile],
                 "choices": [{"finish_reason": "stop",

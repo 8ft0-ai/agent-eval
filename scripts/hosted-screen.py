@@ -117,24 +117,27 @@ MAX_RETRY_WAIT_SECONDS = 8
 # The immutable v4 runner is unchanged; this is for the next runner revision.
 ULTRA_PACED = PHASE == "score" and PROFILE == "ultra"
 # v11: apply the conservative pacing policy to every scored NVIDIA route.
-# Keep Ultra/Lightning socket inactivity policies independent of pacing.
+# Keep route-specific socket inactivity policies independent of pacing.
 SCORED_NVIDIA_PACED = PHASE == "score"
 ULTRA_REQUEST_SPACING_SECONDS = 5.0
 ULTRA_429_RETRY_SECONDS = (30.0, 60.0)
 ULTRA_MAX_RETRY_WAIT_SECONDS = 120
-# Candidate v10: bound socket inactivity, never the whole request. Scored
-# NVIDIA Ultra (unchanged from v9) and scored Lightning each get 90s; other
-# models and all diagnostic/probe calls keep 35s. Frozen v9 tag is untouched.
+# v12: extend the 90s inactivity limit to scored NVIDIA MiniMax only.
+# Ultra and Lightning retain 90s; all other routes and diagnostic/probe
+# calls retain 35s. The immutable v11 runner remains unchanged.
 UPSTREAM_SOCKET_TIMEOUT_SECONDS = 35
 ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
 LIGHTNING_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
+MINIMAX_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS = 90
 
 
-def upstream_socket_timeout(ultra_paced, lightning_scored=False):
+def upstream_socket_timeout(ultra_paced, lightning_scored=False, minimax_scored=False):
     if ultra_paced:
         return ULTRA_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
     if lightning_scored:
         return LIGHTNING_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
+    if minimax_scored:
+        return MINIMAX_SCORED_UPSTREAM_SOCKET_TIMEOUT_SECONDS
     return UPSTREAM_SOCKET_TIMEOUT_SECONDS
 
 
@@ -223,6 +226,8 @@ class ProviderRelay(socketserver.UnixStreamServer):
         self.stop_requested = threading.Event()
         self.lightning_scored_timeout = (
             PHASE == "score" and PROFILE == "lightning" and provider == "NVIDIA")
+        self.minimax_scored_timeout = (
+            PHASE == "score" and PROFILE == "minimax" and provider == "NVIDIA")
         self.request_spacing = ULTRA_REQUEST_SPACING_SECONDS if self.scored_paced else 0.0
         self.next_upstream_at = 0.0
         self.run_id = os.environ.get("GITHUB_RUN_ID", "")
@@ -301,7 +306,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(
                 self.server.host, timeout=upstream_socket_timeout(
-                    self.server.ultra_paced, self.server.lightning_scored_timeout))
+                    self.server.ultra_paced, self.server.lightning_scored_timeout,
+                    self.server.minimax_scored_timeout))
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()

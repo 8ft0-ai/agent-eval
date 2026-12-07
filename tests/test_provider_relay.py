@@ -43,7 +43,7 @@ class RelayTests(TestCase):
             budget_exhausted=threading.Event(), transient_retries=0,
             retry_wait_seconds=[], transport_error_types=[],
             logical_requests=0, telemetry_events=[], run_id="synthetic",
-            ultra_paced=False, lightning_scored_timeout=False,
+            ultra_paced=False, lightning_scored_timeout=False, minimax_scored_timeout=False,
             scored_paced=False, provider_hold=threading.Event(),
             stop_requested=threading.Event(),
             request_spacing=0.0, next_upstream_at=0.0,
@@ -249,6 +249,36 @@ class RelayTests(TestCase):
         self.assertFalse(handler.server.budget_exhausted.is_set())
         handler.send_response.assert_not_called()
 
+    def test_v12_scored_minimax_socket_policy_and_timeout_boundary(self):
+        observed = []
+        class DelayedHeaders:
+            delay = 40
+            def __init__(self, _host, timeout):
+                self.timeout = timeout
+                observed.append(timeout)
+            def request(self, *_args, **_kwargs):
+                pass
+            def getresponse(self):
+                if self.delay >= self.timeout:
+                    raise TimeoutError("synthetic_header_inactivity")
+                return FakeResponse(200)
+            def close(self):
+                pass
+        for scored, delay, status, error in (
+            (False, 40, None, "timeout"), (True, 40, 200, None),
+            (True, 89, 200, None), (True, 90, None, "timeout"),
+        ):
+            handler, _, _ = self.handler([])
+            handler.server.minimax_scored_timeout = scored
+            DelayedHeaders.delay = delay
+            with mock.patch.object(module.http.client, "HTTPSConnection", DelayedHeaders):
+                handler.do_POST()
+            self.assertEqual(handler.server.statuses, [status])
+            self.assertEqual(handler.server.telemetry_events[0]["error"], error)
+            self.assertEqual(handler.server.transient_retries, 0)
+            self.assertFalse(handler.server.budget_exhausted.is_set())
+        self.assertEqual(observed, [35, 90, 90, 90])
+
     def test_v9_real_90s_upstream_timeout_fails_closed_without_retry(self):
         handler, _, _ = self.handler([])
         handler.server.ultra_paced = True
@@ -368,8 +398,8 @@ class RelayTests(TestCase):
                         self.assertFalse(relay.provider_hold.is_set())
                         self.assertEqual(relay.request_limit, 128 if paced else scope["REQUEST_LIMIT"])
                         self.assertEqual(scope["upstream_socket_timeout"](
-                            relay.ultra_paced, relay.lightning_scored_timeout),
-                            90 if paced and profile in ("ultra", "lightning") else 35)
+                            relay.ultra_paced, relay.lightning_scored_timeout, relay.minimax_scored_timeout),
+                            90 if paced and profile in ("ultra", "lightning", "minimax") else 35)
 
     def test_v11_conservative_429_and_503_delays_respect_provider(self):
         for code in (429, 503):

@@ -12,6 +12,11 @@ on:
         type: boolean
         required: false
         default: false
+      v12_revision:
+        description: Exact reviewed v12 freeze SHA (optional; MiniMax capacity only)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -28,6 +33,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verify immutable runner and untouched cohort without credentials
+        env:
+          V12_REVISION: ${{ inputs.v12_revision }}
+          MINIMAX_CAPACITY: ${{ inputs.minimax_capacity }}
         run: |
           set -euo pipefail
           for entry in \
@@ -41,16 +49,31 @@ jobs:
             test "$actual" = "$expected" || { echo "HOLD: frozen tag mismatch: $tag"; exit 1; }
           done
           python3 -m scripts.matrix110.v11_registration
-          git worktree add --detach "$RUNNER_TEMP/frozen-v11" 20525640c5379226e89f4e39feb2ce91114692c6
+          revision=20525640c5379226e89f4e39feb2ce91114692c6
+          if [[ -n "$V12_REVISION" ]]; then
+            # First qualification is bound to the exact reviewed merge and
+            # its immutable tag, not a caller-selected branch or source tree.
+            test "$MINIMAX_CAPACITY" = true
+            [[ "$V12_REVISION" =~ ^[0-9a-f]{40}$ ]]
+            test "$V12_REVISION" = "$(git rev-parse HEAD)"
+            test "$V12_REVISION" != "$revision"
+            test "$V12_REVISION" = "$(git ls-remote --tags --refs origin refs/tags/standalone-public-v12 | awk '{print $1}')"
+            test "$V12_REVISION" = "$(git rev-parse refs/tags/standalone-public-v12)"
+            python3 -m scripts.matrix110.v12_registration
+            revision="$V12_REVISION"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/frozen-v11" "$revision"
       - name: Qualify fixed free routes or bounded MiniMax capacity, no engineering task or scoring
         env:
           V11_QUALIFICATION_AUTHORISED: ${{ inputs.authorise_qualification }}
           PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           V11_MINIMAX_CAPACITY: ${{ inputs.minimax_capacity }}
+          V12_REVISION: ${{ inputs.v12_revision }}
         run: |
           set -euo pipefail
           args=()
           if [[ "$V11_MINIMAX_CAPACITY" == "true" ]]; then args+=(--minimax-capacity); fi
+          if [[ -n "$V12_REVISION" ]]; then args+=(--v12-revision "$V12_REVISION"); fi
           python3 -m scripts.qualify_v11_routes --runner "$RUNNER_TEMP/frozen-v11" --output "$RUNNER_TEMP/v11-route-evidence" "${args[@]}"
       - name: Persist bounded qualification evidence
         if: always()
