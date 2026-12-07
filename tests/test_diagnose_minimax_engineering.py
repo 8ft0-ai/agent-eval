@@ -1,5 +1,7 @@
 """Offline diagnostic safeguards and content-free observations."""
 import http.client
+import io
+import ssl
 import json
 import os
 from pathlib import Path
@@ -59,6 +61,58 @@ class DiagnosticTests(TestCase):
             self.assertEqual(traces[0]["phase"],stage or "headers_received")
             self.assertNotIn("SENSITIVE",json.dumps(traces))
             self.assertEqual(traces[0]["sequence"],1)
+
+    def test_real_stdlib_https_scoped_instrumentation(self):
+        # Real Python HTTPS constructor, request, connect and response methods;
+        # only the network socket and TLS handshake are replaced.
+        original = http.client.HTTPSConnection
+        traces = []
+        scope = {"http": http}
+        d.install_trace(scope, traces)
+        self.assertIs(http.client.HTTPSConnection, original)
+        connection = scope["http"].client.HTTPSConnection("example.invalid", timeout=90)
+        self.assertIsInstance(connection, original)
+        raw = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
+        sock = mock.Mock()
+        sock.makefile.return_value = io.BytesIO(raw)
+        with (mock.patch.object(connection, "_create_connection", return_value=sock) as connect,
+              mock.patch.object(ssl.SSLContext, "wrap_socket", return_value=sock)):
+            try:
+                connection.request("POST", "/v1/chat/completions", body(),
+                                   {"Authorization":"SENSITIVE_CREDENTIAL"})
+                response = connection.getresponse()
+                self.assertEqual((response.status, response.read()), (200,b"OK"))
+                connect.assert_called_once()
+                self.assertEqual(traces[0]["phase"], "headers_received")
+                self.assertEqual(traces[0]["matched_tool_results"], 2)
+                self.assertNotIn("SENSITIVE", json.dumps(traces))
+            finally:
+                connection.close()
+        self.assertIs(http.client.HTTPSConnection, original)
+        # An independent real constructor still works in the same process.
+        original("example.invalid", timeout=90).close()
+
+    def test_real_stdlib_https_timeout_preserves_phase(self):
+        traces = []
+        scope = {"http": http}
+        d.install_trace(scope, traces)
+        sock = mock.Mock()
+        sock.makefile.side_effect = TimeoutError("synthetic header timeout")
+        connection = scope["http"].client.HTTPSConnection("example.invalid", timeout=90)
+        with (mock.patch.object(connection, "_create_connection", return_value=sock),
+              mock.patch.object(ssl.SSLContext, "wrap_socket", return_value=sock)):
+            try:
+                connection.request("POST", "/v1/chat/completions", body())
+                with self.assertRaises(TimeoutError):
+                    connection.getresponse()
+                self.assertEqual(traces[0]["phase"], "waiting_headers")
+            finally:
+                connection.close()
+
+    def test_empty_trace_is_not_aligned(self):
+        result = d.assess("single", {}, [], [], False)
+        self.assertFalse(result["trace_alignment"])
+        self.assertEqual(result["status"], "HOLD")
 
     def test_qualification_requires_real_representative_turns(self):
         record = {"clean_exit":True,"agent_exit":0,"local_budget_rejections":0}
