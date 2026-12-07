@@ -976,7 +976,7 @@ Known output token subtotal across graded tasks: 1724531 (coverage: 309/376 comp
 | fb377dd9aeb022f8a98ee829 | mini | bolt | diagnostics.ci_failure_investigation_001 | 1 | ungradeable | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47263232936) |
 | fb594d8ab4e30a9407899a38 | mini | ultra | security.auth_boundary_repair_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220436354) |
 | fb692c82d3952a92a1774e7c | opencode | super | refactor.backwards_compatible_api_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47452979575) |
-| fcc37499d6b0e643f0267a61 | mini | minimax | review.unsigned_observer_token_001 | 1 | dispatch_intent | — | — | — | — | — |
+| fcc37499d6b0e643f0267a61 | mini | minimax | review.unsigned_observer_token_001 | 1 | running | — | — | — | — | — |
 | fcfdbd7fc3bedb700c52b1da | aider | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46539398518) |
 | fd05de68e8c14525c8092222 | opencode | ultra | review.unsigned_observer_token_001 | 1 | graded | — | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46218486409) |
 | fe32d8d73665b6a5510f8f99 | copilot | bolt | recovery.stale_handover_001 | 1 | ungradeable | provider_response_exact | unclean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47324064084) |
