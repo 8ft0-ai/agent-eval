@@ -37,3 +37,21 @@ verify the regular single-link proof file before replay. Reject unexpected
 text, malformed content and wrong markers. No acceptance criterion is
 removed; the native success representation is corrected. Original missing
 marker cause was not isolated between the two initial changes.
+
+## Bounded live route candidate
+
+Separate trusted manual first-attempt workflow, never default CI. Uses the same
+stock configuration and existing isolated relay; checks the synthetic fixture
+proof before independent replay. Fixed order Lightning, Ultra, Super; stop on
+first failed route. Maximum eight upstream requests per route, no upstream or
+agent-provider retries, maximum 4096 output tokens per request, 240 seconds
+agent wall-clock bound, 25-minute workflow bound. A 200 must be SSE and ledger
+must attest successful tool-call and stop, consistent allowlisted identity,
+complete provider-reported usage, and genuine proof. The Super alias is
+explicitly route-qualified only, not verified checkpoint identity. No alternate
+provider, no score, no replay, no billable fallback. Actual charges remain
+unverified by this technical probe. Sanitised receipt and validated request
+ledger retained as bounded Actions artefacts; no prompts, content or tool args.
+No change to frozen runner files, old registration, controller or result rows.
+The live workflow must be integrated and offline checks pass before one manual
+dispatch. This is a separate qualification, not authority to start scoring.
