@@ -1,0 +1,12 @@
+{
+  "agent": "mini",
+  "attempt_id": "bbef9bca77613c2ba8437530",
+  "configuration": "full-440-v12-minimax-remaining-20261207",
+  "dispatch_baseline": 47733122111,
+  "model": "minimax",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "92a6ca69fb5bed578ee291894c3a722a49a63c13",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
