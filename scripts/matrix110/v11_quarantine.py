@@ -55,6 +55,9 @@ def verify_timeout(m, ident, config, record):
         reject(ident, "invalid operational status census")
     categories = (["upstream_transient"] if any(x in (429, 503) for x in statuses) else [])
     categories.append("upstream_transport")
+    termination = record.get("termination_reason")
+    if termination == "request_budget_exhausted":
+        categories.append("local_budget_exhausted")
     model = v10.STANDING_MODELS[config["model"]]
     run = record.get("run_id")
     baseline = record.get("dispatch_baseline")
@@ -72,7 +75,8 @@ def verify_timeout(m, ident, config, record):
             or record.get("workflow_conclusion") != "failure"
             or record.get("clean_exit") is not False
             or type(exit_code) is not int or not -128 <= exit_code <= 255 or exit_code == 0
-            or record.get("termination_reason") is not None
+            or termination not in (None, "agent_timeout", "request_budget_exhausted")
+            or (termination == "request_budget_exhausted" and requests != 128)
             or type(run) is not int or type(baseline) is not int or not 0 <= baseline < run
             or record.get("requested_model") != model
             or record.get("reported_models") != [model]
@@ -115,7 +119,7 @@ def verify_timeout(m, ident, config, record):
             or [e.get("outcome") for e in agent] != ["ok", "failed", "failed"]
             or agent[1].get("exit_code") != exit_code
             or type(agent[1].get("interventions")) is not int or agent[1]["interventions"] != 0
-            or agent[2].get("termination") is not None
+            or agent[2].get("termination") != termination
             or validation != [{"phase": "public_checks", "outcome": "failed"}]
             or [e["status"] for e in llm] != record["provider_statuses"]):
         reject(ident, "lifecycle or evidence mismatch")

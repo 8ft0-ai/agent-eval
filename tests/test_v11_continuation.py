@@ -381,6 +381,46 @@ class ContinuationTests(TestCase):
             with self.subTest(change=change), self.assertRaises((RuntimeError, ValueError)):
                 q.verify_timeout(m, ident, config, changed)
 
+    def test_timed_out_quarantine_preserves_persistent_circuit_breaker(self):
+        ident = "62cd6be132ba34a068488976"
+        prior = "69bb94fa8beeb1d7e49bbf7d"
+        config = dict(self.pending)[ident]
+        record = json.loads((ROOT / "results/attempts" / (ident + ".json")).read_bytes())
+        raw = (ROOT / "results/telemetry" / (ident + ".jsonl")).read_bytes()
+        self.publish_test_receipt(ident, config, record)
+        path = self.root / "results/telemetry" / (ident + ".jsonl")
+        path.write_bytes(raw)
+        self.assertEqual((record["agent_exit"], record["termination_reason"]), (124, "agent_timeout"))
+        self.assertEqual(q.verify_timeout(m, ident, config, record), record)
+        self.assertEqual(q.disposition(m, ident, config, 212, {}, 16)[1], "operational_quarantine")
+        for _ in range(2):
+            quarantines = {13: [prior]}
+            with self.assertRaisesRegex(RuntimeError, "second operational failure"):
+                q.disposition(m, ident, config, 212, quarantines, 16)
+            self.assertEqual(quarantines, {13: [prior]})
+        for change in (
+            {"agent_exit": 1}, {"termination_reason": None},
+            {"agent_exit": 126, "termination_reason": "provider_transient_exhausted"},
+            {"agent_exit": 125, "termination_reason": "request_budget_exhausted",
+             "failure_categories": record["failure_categories"]+["local_budget_exhausted"]},
+            {"grade": {"score_percent": 100}}, {"patch_sha256": "0"*64},
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                q.verify_timeout(m, ident, config, {**record, **change})
+        events = [json.loads(line) for line in raw.splitlines()]
+        for phase, change in (("termination", {"termination": None}),
+                              ("execution", {"exit_code": 1}),
+                              ("execution", {"interventions": 1})):
+            altered = json.loads(json.dumps(events))
+            next(e["data"] for e in altered if e["data"].get("phase") == phase).update(change)
+            encoded = m.telemetry_encode(altered)
+            path.write_bytes(encoded)
+            changed = {**record, "telemetry_sha256": sha256(encoded).hexdigest(),
+                       "candidate_telemetry_sha256": sha256(encoded).hexdigest()}
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                q.verify_timeout(m, ident, config, changed)
+        path.write_bytes(raw)
+
     def test_mixed_operational_quarantine(self):
         ident = "9b77ae2c2fe1281f8536548e"
         config = dict(self.pending)[ident]
