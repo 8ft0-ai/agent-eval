@@ -16,6 +16,7 @@ import runpy
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 
 from scripts import llm_telemetry
 from scripts.matrix110 import standalone as m
@@ -131,6 +132,19 @@ def traced_connection(base, traces):
     return Traced
 
 
+def install_trace(runner_globals, traces):
+    """Scope instrumentation to the frozen runner's own HTTP name binding.
+
+    CPython 3.12 HTTPSConnection.__init__ uses super(HTTPSConnection, self)
+    in the stdlib module. Replacing that module's class changes the meaning
+    of super and breaks construction. Leave the stdlib untouched.
+    """
+    if runner_globals.get("http") is not http:
+        raise RuntimeError("HOLD: unexpected frozen runner HTTP binding")
+    runner_globals["http"] = SimpleNamespace(
+        client=SimpleNamespace(HTTPSConnection=traced_connection(http.client.HTTPSConnection, traces)))
+
+
 def fixture(work, arm):
     """Identical synthetic project and task; only inspection grouping differs."""
     for folder in ("src", "tests", "fixtures"):
@@ -199,7 +213,7 @@ def safe_ledger(raw, run_id, count):
 
 def assess(arm, record, events, traces, redacted):
     """Conservative transport qualification, not proof of coding correctness."""
-    aligned = (len(traces) == len(events) and all(t["sequence"] == e["sequence"]
+    aligned = (bool(events) and len(traces) == len(events) and all(t["sequence"] == e["sequence"]
                and t.get("shape_valid") is True for t,e in zip(traces,events)))
     successful = [e for e in events if e["status"] == 200 and e["error"] is None
                   and e["served_model"] == MODEL]
@@ -250,9 +264,11 @@ def trial(runner, cli, arm, key, run_id, output):
             or glob["upstream_socket_timeout"](False,False,True) != 90):
         raise RuntimeError("HOLD: diagnostic runner contract mismatch")
     traces, record = [], {}
-    original = http.client.HTTPSConnection
+    install_trace(glob, traces)
     old_temp = os.environ["RUNNER_TEMP"]
     events, redacted = [], False
+    failure_stage = "execution"
+    diagnostic_error = None
     try:
         with tempfile.TemporaryDirectory(prefix="engineering-diagnostic-",dir=old_temp) as directory:
             root = Path(directory)
@@ -260,22 +276,21 @@ def trial(runner, cli, arm, key, run_id, output):
             work.mkdir(); settings.mkdir(); (root/"evidence").mkdir()
             prompt = fixture(work,arm)
             os.environ["RUNNER_TEMP"] = directory
-            http.client.HTTPSConnection = traced_connection(original,traces)
             try:
                 scope["run_agent"](root,work,settings,cli,"mini","NVIDIA",key,record,prompt,work)
             finally:
-                http.client.HTTPSConnection = original
                 os.environ["RUNNER_TEMP"] = old_temp
+            failure_stage = "ledger_validation"
             raw = (root/"evidence/telemetry.jsonl").read_bytes()
             events, redacted = safe_ledger(raw,run_id,record["upstream_requests"])
             if sha256(raw).hexdigest() != record.get("telemetry_sha256"):
                 raise ValueError("diagnostic ledger receipt mismatch")
     except Exception:
-        # Never persist arbitrary exceptions or agent output.
+        # Retain only a closed stage label, not exception text or agent output.
+        diagnostic_error = failure_stage
         events = []
         record = {}
     finally:
-        http.client.HTTPSConnection = original
         os.environ["RUNNER_TEMP"] = old_temp
     raw = b"".join(llm_telemetry.canonical(e) for e in events)
     trace_raw = (json.dumps(traces,sort_keys=True,separators=(",",":"))+"\n").encode()
@@ -283,6 +298,7 @@ def trial(runner, cli, arm, key, run_id, output):
               "schema": "minimax_engineering_diagnostic_v1", "run_id": run_id,
               "runner_revision": reg.RUNNER, "agent": "mini", "agent_version": "2.4.6",
               "request_limit": LIMIT, "agent_limit_seconds": 900, "scored": False,
+              "diagnostic_error": diagnostic_error,
               "telemetry_sha256": sha256(raw).hexdigest(), "trace_sha256": sha256(trace_raw).hexdigest()}
     (output/(arm+".jsonl")).write_bytes(raw)
     (output/(arm+".trace.json")).write_bytes(trace_raw)
