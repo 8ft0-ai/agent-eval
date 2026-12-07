@@ -6,7 +6,8 @@
   "model": "minimax",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 47763582785,
   "runner_revision": "92a6ca69fb5bed578ee291894c3a722a49a63c13",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "refactor.backwards_compatible_api_001"
 }
