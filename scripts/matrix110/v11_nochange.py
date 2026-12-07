@@ -104,10 +104,10 @@ def attestation_exit_fields(code):
              "failure_categories": ["agent_nonzero_exit"]})
 
 
-def identity_fields(record):
+def identity_fields(record, *, cohort=reg):
     """Apply the existing frozen route policy, not a new alias matcher."""
     from scripts.matrix110 import standalone as m
-    qualification = m.identity_qualification(reg.TAG, record.get("model"), record)
+    qualification = m.identity_qualification(cohort.TAG, record.get("model"), record)
     if (record.get("requested_model") != v10.STANDING_MODELS.get(record.get("model"))
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
             or record.get("model_identity_qualification") != qualification):
@@ -121,13 +121,13 @@ def identity_fields(record):
     return None
 
 
-def project(receipt, record, raw_hash):
+def project(receipt, record, raw_hash, *, cohort=reg):
     """Validate original runner attestation, retain only content-free facts."""
     model = record.get("requested_model")
     requests = record.get("requests")
     checks = receipt.get("check_exit_codes")
     code = exit_contract(record)
-    identity = identity_fields(record)
+    identity = identity_fields(record, cohort=cohort)
     if (identity is None or code is None or exit_contract(receipt) != code
             or receipt.get("candidate") is not False
             or receipt.get("registry_only") is not False
@@ -145,7 +145,7 @@ def project(receipt, record, raw_hash):
             or receipt.get("provider") != "NVIDIA"
             or receipt.get("mode") != "score"
             or receipt.get("run_attempt") != "1"
-            or receipt.get("source_revision") != reg.RUNNER
+            or receipt.get("source_revision") != cohort.RUNNER
             or receipt.get("run_id") != str(record.get("run_id"))
             or receipt.get("agent") != record.get("agent")
             or receipt.get("model_profile") != record.get("model")
@@ -171,7 +171,7 @@ def project(receipt, record, raw_hash):
     return {**attestation_exit_fields(code), **identity, "original_receipt_sha256": raw_hash,
             "candidate": False, "registry_only": False, "passed": False,
             "check_exit_codes": checks, "run_id": receipt["run_id"],
-            "source_revision": reg.RUNNER,
+            "source_revision": cohort.RUNNER,
             "telemetry_sha256": receipt["telemetry_sha256"],
             "telemetry_event_count": receipt["telemetry_event_count"],
             "agent": receipt["agent"], "model_profile": receipt["model_profile"],
@@ -179,9 +179,9 @@ def project(receipt, record, raw_hash):
             "upstream_requests": requests}
 
 
-def capture(record, receipt, candidate, grade_artifact):
+def capture(record, receipt, candidate, grade_artifact, *, cohort=reg):
     """Called after candidate provenance and telemetry validation, before save."""
-    if (record.get("configuration") != reg.CONFIGURATION
+    if (record.get("configuration") != cohort.CONFIGURATION
             or record.get("status") != "ungradeable"
             or record.get("reason") != "no_public_grade"
             or set(candidate) != {"run.json", "telemetry.jsonl"} or grade_artifact):
@@ -196,21 +196,21 @@ def capture(record, receipt, candidate, grade_artifact):
             return
     except (ValueError, TypeError):
         return
-    attestation = project(original, record, digest(candidate["run.json"]))
+    attestation = project(original, record, digest(candidate["run.json"]), cohort=cohort)
     if attestation is not None:
         record[FIELD] = attestation
 
 
-def verify(m, ident, config, record):
+def verify(m, ident, config, record, *, cohort=reg):
     model = v10.STANDING_MODELS[config["model"]]
     requests = record.get("requests")
     run, baseline = record.get("run_id"), record.get("dispatch_baseline")
     code = exit_contract(record)
-    identity = identity_fields(record)
+    identity = identity_fields(record, cohort=cohort)
     if (identity is None or code is None or record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
-            or config.get("configuration") != reg.CONFIGURATION
-            or config.get("runner_revision") != reg.RUNNER
+            or config.get("configuration") != cohort.CONFIGURATION
+            or config.get("runner_revision") != cohort.RUNNER
             or record.get("repository") != "8ft0-ai/agent-eval"
             or record.get("protocol") != m.PROTOCOL
             or record.get("status") != "ungradeable"
@@ -235,7 +235,7 @@ def verify(m, ident, config, record):
                 or not incident.is_file() or incident.is_symlink()
                 or digest(incident.read_bytes()) != KNOWN_ORIGINAL):
             reject(ident, "pinned incident changed")
-        att = project(json.loads(incident.read_bytes()), record, KNOWN_ORIGINAL)
+        att = project(json.loads(incident.read_bytes()), record, KNOWN_ORIGINAL, cohort=cohort)
     else:
         verify_publication(m, ident, config, record)
         if ident == KNOWN_NONZERO:
@@ -245,7 +245,7 @@ def verify(m, ident, config, record):
                     or not incident.is_file() or incident.is_symlink()
                     or digest(incident.read_bytes()) != KNOWN_NONZERO_ORIGINAL):
                 reject(ident, "pinned nonzero incident changed")
-            att = project(json.loads(incident.read_bytes()), record, KNOWN_NONZERO_ORIGINAL)
+            att = project(json.loads(incident.read_bytes()), record, KNOWN_NONZERO_ORIGINAL, cohort=cohort)
         elif ident == KNOWN_ALIAS:
             path = m.ROOT / "results/attempts" / (ident + ".json")
             incident = m.ROOT / ALIAS_INCIDENT
@@ -253,7 +253,7 @@ def verify(m, ident, config, record):
                     or not incident.is_file() or incident.is_symlink()
                     or digest(incident.read_bytes()) != KNOWN_ALIAS_ORIGINAL):
                 reject(ident, "pinned alias incident changed")
-            att = project(json.loads(incident.read_bytes()), record, KNOWN_ALIAS_ORIGINAL)
+            att = project(json.loads(incident.read_bytes()), record, KNOWN_ALIAS_ORIGINAL, cohort=cohort)
         else:
             att = record.get(FIELD)
     if not isinstance(att, dict):
@@ -262,7 +262,7 @@ def verify(m, ident, config, record):
     original_hash = att.get("original_receipt_sha256")
     expected_att = {**attestation_exit_fields(code), **identity, "original_receipt_sha256": original_hash,
             "candidate": False, "registry_only": False, "passed": False,
-            "check_exit_codes": checks, "run_id": str(run), "source_revision": reg.RUNNER,
+            "check_exit_codes": checks, "run_id": str(run), "source_revision": cohort.RUNNER,
             "telemetry_sha256": record.get("candidate_telemetry_sha256"),
             "telemetry_event_count": record.get("telemetry_event_count"),
             "agent": config["agent"], "model_profile": config["model"],
@@ -291,7 +291,7 @@ def verify(m, ident, config, record):
         reject(ident, "missing or conflicting telemetry")
     events = m.validate_telemetry(telemetry.read_bytes(), {
         "hash": sha, "events": record["telemetry_event_count"], "llm_attempts": requests,
-        "run_id": str(run), "source_revision": reg.RUNNER,
+        "run_id": str(run), "source_revision": cohort.RUNNER,
         "provider": "NVIDIA", "requested_model": model})
     agent = [e["data"] for e in events if e["event_type"] == "agent"]
     validation = [e["data"] for e in events if e["event_type"] == "validation"]

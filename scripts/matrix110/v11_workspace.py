@@ -30,7 +30,7 @@ def reject(ident, reason):
     raise RuntimeError("HOLD: v11 workspace rejection " + reason + ": " + ident)
 
 
-def project(receipt, record, raw_hash):
+def project(receipt, record, raw_hash, *, cohort=reg):
     """Content-free attestation of the original runner branch, not a diagnosis."""
     requests = record.get("requests")
     model = record.get("requested_model")
@@ -57,7 +57,7 @@ def project(receipt, record, raw_hash):
             or receipt.get("provider") != "NVIDIA"
             or receipt.get("mode") != "score"
             or receipt.get("run_attempt") != "1"
-            or receipt.get("source_revision") != reg.RUNNER
+            or receipt.get("source_revision") != cohort.RUNNER
             or receipt.get("run_id") != str(record.get("run_id"))
             or receipt.get("agent") != record.get("agent")
             or receipt.get("model_profile") != record.get("model")
@@ -82,14 +82,14 @@ def project(receipt, record, raw_hash):
     return {"schema": "v11_workspace_rejection_v1", "original_receipt_sha256": raw_hash,
             "patch_withheld": REASON, "passed": False, "agent_exit": 0, "clean_exit": True,
             "failure_categories": ["source_rejected"], "run_id": receipt["run_id"],
-            "source_revision": reg.RUNNER, "telemetry_sha256": receipt["telemetry_sha256"],
+            "source_revision": cohort.RUNNER, "telemetry_sha256": receipt["telemetry_sha256"],
             "telemetry_event_count": receipt["telemetry_event_count"],
             "agent": receipt["agent"], "model_profile": receipt["model_profile"],
             "task": receipt["task"], "requested_model": model, "upstream_requests": requests}
 
 
-def capture(record, receipt, candidate, grade_artifact):
-    if (record.get("configuration") != reg.CONFIGURATION
+def capture(record, receipt, candidate, grade_artifact, *, cohort=reg):
+    if (record.get("configuration") != cohort.CONFIGURATION
             or record.get("status") != "ungradeable" or record.get("reason") != REASON
             or set(candidate) != {"run.json", "telemetry.jsonl"} or grade_artifact):
         return
@@ -99,7 +99,7 @@ def capture(record, receipt, candidate, grade_artifact):
                 or nc.digest(candidate["telemetry.jsonl"]) != record.get("candidate_telemetry_sha256")
                 or record.get("telemetry_sha256") != record.get("candidate_telemetry_sha256")):
             return
-        att = project(original, record, nc.digest(candidate["run.json"]))
+        att = project(original, record, nc.digest(candidate["run.json"]), cohort=cohort)
     except (ValueError, TypeError):
         return
     if att is not None:
@@ -147,14 +147,14 @@ def verify_frozen_fixture(m, task):
         raise ValueError("incomplete frozen fixture")
 
 
-def verify(m, ident, config, record):
+def verify(m, ident, config, record, *, cohort=reg):
     nc.verify_publication(m, ident, config, record)
     model = v10.STANDING_MODELS[config["model"]]
     requests, run, baseline = (record.get(k) for k in ("requests", "run_id", "dispatch_baseline"))
     if (record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
-            or config.get("configuration") != reg.CONFIGURATION
-            or config.get("runner_revision") != reg.RUNNER
+            or config.get("configuration") != cohort.CONFIGURATION
+            or config.get("runner_revision") != cohort.RUNNER
             or record.get("repository") != "8ft0-ai/agent-eval"
             or record.get("protocol") != m.PROTOCOL
             or record.get("status") != "ungradeable" or record.get("reason") != REASON
@@ -168,7 +168,7 @@ def verify(m, ident, config, record):
             or record.get("requested_model") != model or record.get("reported_models") != [model]
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
             or record.get("model_identity_qualification") != "provider_response_exact"
-            or m.identity_qualification(reg.TAG, config["model"], record) != "provider_response_exact"
+            or m.identity_qualification(cohort.TAG, config["model"], record) != "provider_response_exact"
             or m.provider_hold_reason(record) is not None
             or not nc.exact_statuses(record.get("provider_statuses"), requests)
             or any(record.get(k) is not None for k in ABSENT + NO_OUTPUT)):
@@ -182,7 +182,7 @@ def verify(m, ident, config, record):
                 or nc.digest(incident.read_bytes()) != KNOWN_ORIGINAL
                 or FIELD in record):
             reject(ident, "pinned original incident changed")
-        att = project(json.loads(incident.read_bytes()), record, KNOWN_ORIGINAL)
+        att = project(json.loads(incident.read_bytes()), record, KNOWN_ORIGINAL, cohort=cohort)
     else:
         att = record.get(FIELD)
     if not isinstance(att, dict):
@@ -191,7 +191,7 @@ def verify(m, ident, config, record):
     expected = {"schema": "v11_workspace_rejection_v1", "original_receipt_sha256": original_hash,
                 "patch_withheld": REASON, "passed": False, "agent_exit": 0, "clean_exit": True,
                 "failure_categories": ["source_rejected"], "run_id": str(run),
-                "source_revision": reg.RUNNER, "telemetry_sha256": record.get("candidate_telemetry_sha256"),
+                "source_revision": cohort.RUNNER, "telemetry_sha256": record.get("candidate_telemetry_sha256"),
                 "telemetry_event_count": record.get("telemetry_event_count"),
                 "agent": config["agent"], "model_profile": config["model"], "task": config["task"],
                 "requested_model": model, "upstream_requests": requests}
@@ -211,7 +211,7 @@ def verify(m, ident, config, record):
         reject(ident, "missing or conflicting evidence")
     events = m.validate_telemetry(telemetry.read_bytes(), {
         "hash": sha, "events": record["telemetry_event_count"], "llm_attempts": requests,
-        "run_id": str(run), "source_revision": reg.RUNNER, "provider": "NVIDIA",
+        "run_id": str(run), "source_revision": cohort.RUNNER, "provider": "NVIDIA",
         "requested_model": model})
     agent = [e["data"] for e in events if e["event_type"] == "agent"]
     llm = [e["data"] for e in events if e["event_type"] == "llm"]

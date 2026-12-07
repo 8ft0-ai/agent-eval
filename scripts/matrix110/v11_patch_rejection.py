@@ -172,7 +172,7 @@ def valid_utc_timestamp(value):
         return False
 
 
-def verify(m, ident, config, record):
+def verify(m, ident, config, record, *, cohort=reg):
     """Accept only the original ungradeable result and independently match
     its deterministic rejection; publication history is checked on entry.
     """
@@ -187,8 +187,8 @@ def verify(m, ident, config, record):
     grade = record.get("grade")
     if (record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
-            or config.get("configuration") != reg.CONFIGURATION
-            or config.get("runner_revision") != reg.RUNNER
+            or config.get("configuration") != cohort.CONFIGURATION
+            or config.get("runner_revision") != cohort.RUNNER
             or record.get("repository") != "8ft0-ai/agent-eval"
             or record.get("protocol") != m.PROTOCOL
             or record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
@@ -207,7 +207,7 @@ def verify(m, ident, config, record):
                 "provider_response_exact", "provider_route_alias_checkpoint_unverified")
             or not isinstance(record.get("reported_models"), list)
             or len(record["reported_models"]) != 1
-            or nc.identity_fields(record) is None
+            or nc.identity_fields(record, cohort=cohort) is None
             or (ident == KNOWN and record.get("model_identity_qualification") != "provider_response_exact")
             or m.provider_hold_reason(record) is not None
             or not nc.exact_statuses(record.get("provider_statuses"), requests)
@@ -251,7 +251,7 @@ def verify(m, ident, config, record):
         reject(ident, "telemetry digest mismatch")
     events = m.validate_telemetry(ledger, {
         "hash": sha, "events": record["telemetry_event_count"], "llm_attempts": requests,
-        "run_id": str(run), "source_revision": reg.RUNNER, "provider": "NVIDIA",
+        "run_id": str(run), "source_revision": cohort.RUNNER, "provider": "NVIDIA",
         "requested_model": model})
     source = [e for e in events if e["event_type"] not in {"code_change", "grader"}]
     if digest(m.telemetry_encode(source)) != record.get("candidate_telemetry_sha256"):
@@ -262,7 +262,7 @@ def verify(m, ident, config, record):
     changes = [e["data"] for e in events if e["event_type"] == "code_change"]
     graders = [e for e in events if e["event_type"] == "grader"]
     expected_grade = {"protocol": m.PROTOCOL, "status": "ungradeable",
-                      "receipt_sha256": record["grade_sha256"], "revision": reg.RUNNER,
+                      "receipt_sha256": record["grade_sha256"], "revision": cohort.RUNNER,
                       "visible_passed": None, "visible_total": None}
     if (any(e["event_type"] not in {"agent", "llm", "validation"} for e in source)
             or [e.get("phase") for e in agent] != ["setup", "execution", "completion"]

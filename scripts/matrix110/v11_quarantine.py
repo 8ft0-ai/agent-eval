@@ -38,7 +38,7 @@ def read_receipt(m, ident):
     return record
 
 
-def verify_timeout(m, ident, config, record):
+def verify_timeout(m, ident, config, record, *, cohort=reg):
     """Quarantine an ungraded failed attempt ending in an authenticated timeout.
 
     Validate the frozen relay's mixed timeout/throttle ledger, including retries
@@ -64,8 +64,8 @@ def verify_timeout(m, ident, config, record):
     exit_code = record.get("agent_exit")
     if (record.get("attempt_id") != ident
             or any(record.get(k) != v for k, v in config.items())
-            or config.get("configuration") != reg.CONFIGURATION
-            or config.get("runner_revision") != reg.RUNNER
+            or config.get("configuration") != cohort.CONFIGURATION
+            or config.get("runner_revision") != cohort.RUNNER
             or record.get("repository") != "8ft0-ai/agent-eval"
             or record.get("protocol") != m.PROTOCOL
             or record.get("relay_pacing_policy") != "scored_nvidia_paced_v2"
@@ -82,7 +82,7 @@ def verify_timeout(m, ident, config, record):
             or record.get("reported_models") != [model]
             or record.get("model_identity_policy") != m.IDENTITY_POLICY
             or record.get("model_identity_qualification") != "provider_response_exact"
-            or m.identity_qualification(reg.TAG, config["model"], record) != "provider_response_exact"
+            or m.identity_qualification(cohort.TAG, config["model"], record) != "provider_response_exact"
             or m.provider_hold_reason(record) not in {
                 "upstream_transport_failure", "upstream_transport_after_provider_retries"}
             or type(requests) is not int or not 2 <= requests <= 128
@@ -108,7 +108,7 @@ def verify_timeout(m, ident, config, record):
         reject(ident, "telemetry digest mismatch")
     events = m.validate_telemetry(raw, {
         "hash": expected, "events": record["telemetry_event_count"],
-        "llm_attempts": requests, "run_id": str(run), "source_revision": reg.RUNNER,
+        "llm_attempts": requests, "run_id": str(run), "source_revision": cohort.RUNNER,
         "provider": "NVIDIA", "requested_model": model,
     })
     llm = [e["data"] for e in events if e["event_type"] == "llm"]
@@ -123,16 +123,17 @@ def verify_timeout(m, ident, config, record):
             or validation != [{"phase": "public_checks", "outcome": "failed"}]
             or [e["status"] for e in llm] != record["provider_statuses"]):
         reject(ident, "lifecycle or evidence mismatch")
-    verify_operational_sequence(ident, config["model"], model, llm)
+    verify_operational_sequence(ident, config["model"], model, llm, cohort=cohort)
     return record
 
 
-def verify_operational_sequence(ident, profile, model, llm):
+def verify_operational_sequence(ident, profile, model, llm, *, cohort=reg):
     """Verify bounded relay attempts, not a causal attribution of agent failure."""
     if (not 2 <= len(llm) <= 128 or llm[-1]["status"] is not None
             or not any(e["status"] == 200 for e in llm)):
         reject(ident, "missing successful participation or final timeout")
-    timeout_ms = 90000 if profile in {"lightning", "ultra"} else 35000
+    timeout_ms = (90000 if profile in {"lightning", "ultra"} else
+                  getattr(cohort, "MINIMAX_TIMEOUT_MS", 35000) if profile == "minimax" else 35000)
     previous = None
     for event in llm:
         status, logical, retry = event["status"], event["logical_request"], event["retry_ordinal"]
@@ -172,41 +173,41 @@ def verify_operational_sequence(ident, profile, model, llm):
         previous = event
 
 
-def disposition(m, ident, config, index, quarantines, chunk_size):
+def disposition(m, ident, config, index, quarantines, chunk_size, *, cohort=reg):
     """Advance a dispatch cursor only; quarantine does not resolve the science."""
     record = read_receipt(m, ident)
     if ident in v10.COLLECTION_FAILURES:
-        if index >= nochange.FIRST_FUTURE_INDEX:
+        if cohort is not reg or index >= nochange.FIRST_FUTURE_INDEX:
             nochange.verify_publication(m, ident, config, record)
-        return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"
+        return v10._verified_scientific_terminal(m, ident, config, runner_ref=cohort.TAG), "scientific_terminal"
     # Original collection-failure evidence must never enter an alternative
     # no-change or quarantine classification. Previously adjudicated pins
     # retain precedence; every new incident must establish a static witness.
     if (record.get("reason") == "test_integrity_failure"
             or (isinstance(record.get("grade"), dict)
                 and record["grade"].get("reason") == "test_integrity_failure")):
-        terminal, witness = collection.verify(m, ident, config, record)
+        terminal, witness = collection.verify(m, ident, config, record, cohort=cohort)
         return terminal, "scientific_collection_failure"
     if ident == workspace.KNOWN or record.get("reason") == workspace.REASON or workspace.FIELD in record:
-        return workspace.verify(m, ident, config, record), "scientific_workspace_rejection"
+        return workspace.verify(m, ident, config, record, cohort=cohort), "scientific_workspace_rejection"
     if (ident == patch_rejection.KNOWN or record.get("reason") in patch_rejection.REASONS
             or (isinstance(record.get("grade"), dict)
                 and record["grade"].get("reason") in patch_rejection.REASONS)):
-        return patch_rejection.verify(m, ident, config, record), "scientific_patch_rejection"
+        return patch_rejection.verify(m, ident, config, record, cohort=cohort), "scientific_patch_rejection"
     if (ident in {nochange.KNOWN, nochange.KNOWN_NONZERO, nochange.KNOWN_ALIAS}
             or (ident != KNOWN_TIMEOUT and nochange.FIELD in record)):
-        return nochange.verify(m, ident, config, record), "scientific_no_change"
-    if index >= nochange.FIRST_FUTURE_INDEX:
+        return nochange.verify(m, ident, config, record, cohort=cohort), "scientific_no_change"
+    if cohort is not reg or index >= nochange.FIRST_FUTURE_INDEX:
         nochange.verify_publication(m, ident, config, record)
     if ident == KNOWN_TIMEOUT or (record.get("status") != "graded"
                                  and m.provider_hold_reason(record) in {
                                      "upstream_transport_failure",
                                      "upstream_transport_after_provider_retries"}):
-        record = verify_timeout(m, ident, config, record)
+        record = verify_timeout(m, ident, config, record, cohort=cohort)
         chunk = index // chunk_size
         bucket = quarantines.setdefault(chunk, [])
         if len(bucket) >= MAX_PER_CHUNK:
             reject(ident, "second operational failure in frozen chunk")
         bucket.append(ident)
         return record, "operational_quarantine"
-    return v10._verified_scientific_terminal(m, ident, config, runner_ref=reg.TAG), "scientific_terminal"
+    return v10._verified_scientific_terminal(m, ident, config, runner_ref=cohort.TAG), "scientific_terminal"
