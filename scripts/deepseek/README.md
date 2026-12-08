@@ -76,3 +76,30 @@ only; exact package, adapter, relay, fixture, request limits and evidence
 contract remain unchanged. Dispatch once on reviewed main with scope
 super-only and authorise_qualification=true, first attempt only. Stop
 again on failure; no automatic retry or further follow-up authorisation.
+
+## Scored cohort
+
+Super-only follow-up 47968135873 PASS: six successful requests, 42568
+reported tokens, 29.26 s, zero retries, clean exit, independent test and
+pre-replay proof PASS. Artifact 16125993146, ZIP SHA256
+897b272db4471da545794ff46945045fc04d891eeaa8dd730ddaafbeb5c29eeb;
+both evidence files, hashes, identities, sequence and usage independently
+verified. Preserve the original 503 failure. Lightning and Ultra remain PASS.
+
+Owner authorised scored integration and evaluation: separate
+deepseek-24-v1-20261208 cohort, one repetition of each of eight existing
+tasks on Lightning, Ultra and Super (24 total). Freeze the reviewed merged
+source as standalone-deepseek-v1, pass the exact SHA to the existing master
+controller, first-attempt main workflow only, max_cells=24, no recursion.
+No changes to v11/v12 tags, tasks, independent grader or historical receipts.
+Use existing sandbox, scored pacing, retry/circuit breakers and source-only
+collection. Stock DSH configuration retains qualified 32768 context and
+4096 output ceiling, native retries disabled; existing relay retries remain
+bounded as with other scored agents. No alternate provider/paid fallback.
+All input is public benchmark material; previously documented dependency
+risks are restricted to this isolated execution. Super alias is a route
+claim, not checkpoint verification. Billing is unverified.
+Stop on provenance, provider or collection HOLD; no automatic replay.
+Offline smoke uses a synthetic edit of a real frozen task, verifies native
+tool result, patch, telemetry and independent grader; no inference and no
+publication of a score from that test.

@@ -84,6 +84,11 @@ on:
         required: false
         default: false
         type: boolean
+      deepseek_runner_sha:
+        description: Explicitly authorise fixed DeepSeek 24-cell cohort at this immutable SHA
+        required: false
+        default: ''
+        type: string
 permissions:
   actions: write
   contents: write
@@ -108,6 +113,7 @@ jobs:
       - name: Serial dispatch, grading receipts and durable results
         env:
           GH_TOKEN: ${{ github.token }}
+          DEEPSEEK_RUNNER_SHA: ${{ inputs.deepseek_runner_sha }}
           SELECTED_AGENTS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'opencode,mini,cline,goose,pi,copilot,claude,continue,qwen,codex,aider' || github.event_name == 'push' && 'opencode' || inputs.agents }}
           SELECTED_MODELS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'ultra,lightning,bolt,super,minimax' || github.event_name == 'push' && 'ultra' || inputs.models }}
           SELECTED_TASKS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[full-440-v4-20261129]') && 'root_cause.relay_request_correlation_001,feature.minimal_report_format_001,review.unsigned_observer_token_001,recovery.stale_handover_001,diagnostics.ci_failure_investigation_001,refactor.backwards_compatible_api_001,security.auth_boundary_repair_001,performance.incremental_regression_001' || github.event_name == 'push' && 'feature.minimal_report_format_001' || inputs.tasks }}
@@ -126,6 +132,14 @@ jobs:
           V12_REVIEWED_AUTHORISED: ${{ inputs.v12_reviewed_batch }}
         run: |
           set -euo pipefail
+          if [[ -n "$DEEPSEEK_RUNNER_SHA" || "$CONFIGURATION" == "deepseek-24-v1-20261208" ]]; then
+            [[ "$CONFIGURATION" == "deepseek-24-v1-20261208" && "$DEEPSEEK_RUNNER_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_RUN_ATTEMPT" == "1" && "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$AUTO_CONTINUE" == "false" && "$MAX_CELLS" == "24" && "$V11_REVIEWED_AUTHORISED" != "true" && "$V12_REVIEWED_AUTHORISED" != "true" && "$V10_CONTINUATION" != "true" && "$V10_THIRD_EIGHT" != "true" && "$V10_FOURTH_EIGHT" != "true" && "$V10_REVIEWED_BATCH" != "true" && "$V10_RECOVERY_SEVEN" != "true" && "$V10_STANDING_BATCH" != "true" && "$V10_BATCH_CHUNK" == "0" ]] || { echo "HOLD: invalid DeepSeek authority"; exit 1; }
+            test "$(git ls-remote --tags --refs origin refs/tags/standalone-deepseek-v1 | awk '{print $1}')" = "$DEEPSEEK_RUNNER_SHA"
+            git diff --quiet "$DEEPSEEK_RUNNER_SHA" HEAD -- scripts .github/workflows tasks || { echo "HOLD: controller or fixture source drift"; exit 1; }
+            export AGENT_EVAL_RUNNER_REF=standalone-deepseek-v1 DEEPSEEK_SCORED_AUTHORISED=true
+            python3 scripts/deepseek/controller.py --sha "$DEEPSEEK_RUNNER_SHA"
+            exit
+          fi
           # v12 cannot fall through to an older runner or recursive dispatch.
           if [[ "$CONFIGURATION" == "full-440-v12-minimax-remaining-20261207" || "$V12_REVIEWED_AUTHORISED" == "true" ]]; then
             if [[ "$CONFIGURATION" != "full-440-v12-minimax-remaining-20261207" || "$V12_REVIEWED_AUTHORISED" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_RUN_ATTEMPT" != "1" || ( "$MAX_CELLS" != "16" && "$MAX_CELLS" != "64" ) || "$AUTO_CONTINUE" != "false" || "$V11_REVIEWED_AUTHORISED" == "true" || "$V10_CONTINUATION" == "true" || "$V10_THIRD_EIGHT" == "true" || "$V10_FOURTH_EIGHT" == "true" || "$V10_REVIEWED_BATCH" == "true" || "$V10_RECOVERY_SEVEN" == "true" || "$V10_STANDING_BATCH" == "true" || "$V10_BATCH_CHUNK" != "0" ]]; then

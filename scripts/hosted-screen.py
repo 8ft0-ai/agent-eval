@@ -89,6 +89,7 @@ REQUEST_LIMIT = (SCORED_CIRCUIT_BREAKER_REQUESTS if PHASE == "score" else
                  18 if PHASE == "diagnostic" and PROFILE in {"ultra", "lightning"} else 16)
 AGENT_STEP_LIMIT = SCORED_CIRCUIT_BREAKER_STEPS if PHASE == "score" else 16
 VERSIONS = {
+    "deepseek": "0.2.2-rc.5",
     "qwen": "0.28.6", "goose": "1.61.1", "pi": "1.6.1", "aider": "0.86.2",
     "cline": "3.0.76", "continue": "1.5.47", "claude": "2.1.332",
     "opencode": "2.4.2", "codex": "0.172.0", "copilot": "1.0.116", "mini": "2.4.6",
@@ -278,6 +279,11 @@ class ProviderRequest(BaseHTTPRequestHandler):
             if (not isinstance(body, dict) or body.get("model") != self.server.model
                     or {"models", "route", "provider"}.intersection(body)):
                 raise ValueError
+            if os.environ.get("SCREEN_AGENT") == "deepseek":
+                bounds = [body[k] for k in ("max_tokens", "max_completion_tokens") if k in body]
+                if (body.get("stream") is not True or not bounds
+                        or any(type(n) is not int or not 0 < n <= 4096 for n in bounds)):
+                    raise ValueError("DeepSeek request bound")
         except ValueError:
             self.send_error(400)
             return
@@ -415,6 +421,11 @@ def configure(agent, model, settings, prompt, task):
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1",
            "OPENAI_API_KEY": "local-relay", "OPENAI_BASE_URL": BASE_URL + "/v1",
            "BENCHMARK_AGENT": agent, "BENCHMARK_MODEL": model}
+    if agent == "deepseek":
+        if PHASE != "score" or task is None or PROFILE not in {"lightning", "ultra", "super"}:
+            raise ValueError("DeepSeek scored cohort only")
+        native = runpy.run_path(str(ROOT / "scripts/deepseek/qualify_offline.py"))["configure_native"]
+        return native(agent, model, settings, prompt, task, max_tokens=4096, idle_ms=100000)
     if agent == "qwen":
         env["QWEN_CODE_DISABLE_TELEMETRY"] = "1"
         command = ["qwen", "--auth-type", "openai", "--model", model,
