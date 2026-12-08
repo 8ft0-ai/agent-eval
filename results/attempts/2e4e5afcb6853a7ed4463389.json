@@ -1,0 +1,12 @@
+{
+  "agent": "deepseek",
+  "attempt_id": "2e4e5afcb6853a7ed4463389",
+  "configuration": "deepseek-24-v1-20261208",
+  "dispatch_baseline": 48001241221,
+  "model": "super",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
