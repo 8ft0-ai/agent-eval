@@ -55,3 +55,24 @@ ledger retained as bounded Actions artefacts; no prompts, content or tool args.
 No change to frozen runner files, old registration, controller or result rows.
 The live workflow must be integrated and offline checks pass before one manual
 dispatch. This is a separate qualification, not authority to start scoring.
+
+## Live qualification disposition (8 December 2026)
+
+Run 47952895894, exact revision fb68db6f1c5a9f76c2edb8890886fd8af6ac139d,
+artefact 16120611230 (ZIP SHA256
+107474d71c2f2b974ab433b305338c9cac41fc6d7563554ed3fb84a537eed083):
+Lightning PASS (4/4, 28437 tokens, 18.18 s), Ultra PASS (5/5, 34019
+tokens, 24.27 s); Super HOLD (3/4, 20160 known tokens, 17.14 s,
+final HTTP 503, exit 126, independent and pre-replay proof PASS).
+All six files, per-route ledger hashes, identities and request sequences
+independently verified. Super served the previously qualified route alias;
+checkpoint identity remains unverified. No retries or fallback; billing
+unverified. These are non-scored qualification observations only.
+
+Owner authorised one additional Super-only qualification after the above
+failure. Retain Lightning and Ultra passes, never replay those fixtures
+for this follow-up. The new explicit workflow scope changes selection
+only; exact package, adapter, relay, fixture, request limits and evidence
+contract remain unchanged. Dispatch once on reviewed main with scope
+super-only and authorise_qualification=true, first attempt only. Stop
+again on failure; no automatic retry or further follow-up authorisation.
