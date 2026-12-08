@@ -2,6 +2,14 @@ name: DeepSeek bounded live route qualification
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: Select initial full qualification or authorised Super-only follow-up
+        type: choice
+        options:
+          - all
+          - super-only
+        default: all
+        required: true
       authorise_qualification:
         description: Authorise bounded non-scored NVIDIA engineering fixtures
         type: boolean
@@ -49,11 +57,17 @@ jobs:
         run: python3 scripts/deepseek/qualify_offline.py
       - name: Execute bounded non-scored live fixtures in fixed order
         env:
+          QUALIFICATION_SCOPE: ${{ inputs.scope }}
           DEEPSEEK_LIVE_AUTHORISED: ${{ inputs.authorise_qualification }}
           PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
           set -euo pipefail
-          for profile in lightning ultra super; do
+          case "$QUALIFICATION_SCOPE" in
+            all) profiles=(lightning ultra super) ;;
+            super-only) profiles=(super) ;;
+            *) echo "HOLD: invalid qualification scope"; exit 1 ;;
+          esac
+          for profile in "${profiles[@]}"; do
             python3 scripts/deepseek/qualify_live.py --profile "$profile"
           done
       - name: Upload sanitised route evidence
