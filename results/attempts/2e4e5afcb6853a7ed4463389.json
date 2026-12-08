@@ -6,7 +6,8 @@
   "model": "super",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 48001602370,
   "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "feature.minimal_report_format_001"
 }
