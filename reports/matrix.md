@@ -20,7 +20,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `telemetry-v3-smoke` | 1 | 1 | 1 |
 | `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 1 | 3 | 3 |
 | `a931a56c7d80d39f70f989f2f048dc0e7f226bb7` | `full-440-v4-20261129` | 25 | 28 | 28 |
-| `c5713fe31adebbd1a4fb3833e26664f806ee740e` | `deepseek-24-v1-20261208` | 12 | 14 | 14 |
+| `c5713fe31adebbd1a4fb3833e26664f806ee740e` | `deepseek-24-v1-20261208` | 12 | 14 | 15 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
 | `d862ada762deefe2c534d5a92e0ce549a315b4ec` | `v8-bridge-recovery-20261201` | 0 | 1 | 1 |
@@ -42,11 +42,11 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | qwen | 8/8/8 | 7/8/8 | 2/8/8 | 8/8/8 | 0/0/0 |
 | codex | 8/10/10 | 6/8/8 | 3/8/8 | 8/8/8 | 0/0/0 |
 | aider | 4/8/8 | 5/8/8 | 6/8/8 | 5/8/8 | 0/0/0 |
-| deepseek | 6/6/6 | 6/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
+| deepseek | 6/6/7 | 6/8/8 | 0/0/0 | 0/0/0 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 473; historical/unavailable: 2.
+Instrumented: 473; historical/unavailable: 3.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -545,7 +545,7 @@ Known output token subtotal across graded tasks: 1778625 (coverage: 321/390 comp
 | qwen | 32 | 25 | 32 | 32 | 32 | 0 |
 | codex | 34 | 25 | 30 | 34 | 34 | 0 |
 | aider | 32 | 20 | 32 | 32 | 32 | 0 |
-| deepseek | 14 | 12 | 12 | 14 | 14 | 0 |
+| deepseek | 15 | 12 | 12 | 14 | 14 | 0 |
 
 ## Attempts
 
@@ -913,6 +913,7 @@ Known output token subtotal across graded tasks: 1778625 (coverage: 321/390 comp
 | bc2671e30ddd234f6bbdab22 | pi | super | review.unsigned_observer_token_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47462487921) |
 | bc2ebc717d1795d8b6a11e28 | opencode | ultra | root_cause.relay_request_correlation_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46362309698) |
 | bc73044799cea35d16a607a6 | continue | super | feature.minimal_report_format_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47467599244) |
+| bd07a4628fb5f3978e5abde2 | deepseek | ultra | security.auth_boundary_repair_001 | 1 | dispatch_intent | — | — | — | — | — |
 | be8ee99b9a1a53c46c7f3e69 | mini | ultra | recovery.stale_handover_001 | 1 | ungradeable | — | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46219746675) |
 | beddfd7a61084f60d5d7360e | opencode | lightning | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46361474864) |
 | c086bddef797b98ed27beaa3 | claude | super | security.auth_boundary_repair_001 | 1 | graded | provider_route_alias_checkpoint_unverified | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47466982960) |

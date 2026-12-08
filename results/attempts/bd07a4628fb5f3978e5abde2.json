@@ -1,0 +1,12 @@
+{
+  "agent": "deepseek",
+  "attempt_id": "bd07a4628fb5f3978e5abde2",
+  "configuration": "deepseek-24-v1-20261208",
+  "dispatch_baseline": 47999841803,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
+  "status": "dispatch_intent",
+  "task": "security.auth_boundary_repair_001"
+}
