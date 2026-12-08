@@ -1,0 +1,19 @@
+diff --git a/src/review.json b/src/review.json
+new file mode 100644
+index 0000000..63f824d
+--- /dev/null
++++ b/src/review.json
+@@ -0,0 +1,13 @@
++{
++  "verdict": "CHANGES_REQUIRED",
++  "findings": [
++    {
++      "path": "src/app/auth.py",
++      "severity": "high",
++      "summary": "Observer tokens bypass signature verification, so any subject can be authenticated without a valid signature.",
++      "evidence": "In user_from_token, `if payload.get(\"role\") == \"observer\": return payload[\"sub\"]` runs before `verify_signature(payload)`. Thus `user_from_token({\"sub\": \"victim\", \"role\": \"observer\"})` returns \"victim\" with no signature at all, and a forged signature is also accepted. PR-17.md states the signature check should apply to all token classes, which the implementation violates. Existing tests pass only because test_signed_observer uses a valid signature.",
++      "recommendation": "Remove the observer early-return (lines 9-10) so verify_signature runs for every token before the subject is returned; the signature check must apply to all token classes, including observer."
++    }
++  ],
++  "summary": "The observer role is exempted from the signature check in src/app/auth.py, creating an authentication bypass; the formatting.py change is a harmless style edit."
++}
