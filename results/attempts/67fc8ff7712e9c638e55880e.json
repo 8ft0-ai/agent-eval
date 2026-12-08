@@ -1,0 +1,12 @@
+{
+  "agent": "deepseek",
+  "attempt_id": "67fc8ff7712e9c638e55880e",
+  "configuration": "deepseek-24-v1-20261208",
+  "dispatch_baseline": 47999425787,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
+  "status": "dispatch_intent",
+  "task": "refactor.backwards_compatible_api_001"
+}
