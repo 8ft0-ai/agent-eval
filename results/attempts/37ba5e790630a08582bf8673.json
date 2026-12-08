@@ -1,0 +1,12 @@
+{
+  "agent": "deepseek",
+  "attempt_id": "37ba5e790630a08582bf8673",
+  "configuration": "deepseek-24-v1-20261208",
+  "dispatch_baseline": 47998923915,
+  "model": "ultra",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
+  "status": "dispatch_intent",
+  "task": "diagnostics.ci_failure_investigation_001"
+}
