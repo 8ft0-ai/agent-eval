@@ -6,7 +6,8 @@
   "model": "ultra",
   "protocol": "public_visible_v1",
   "repetition": 1,
+  "run_id": 47999425787,
   "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
-  "status": "dispatch_intent",
+  "status": "running",
   "task": "diagnostics.ci_failure_investigation_001"
 }
