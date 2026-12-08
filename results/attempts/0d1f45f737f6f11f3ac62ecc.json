@@ -1,0 +1,12 @@
+{
+  "agent": "deepseek",
+  "attempt_id": "0d1f45f737f6f11f3ac62ecc",
+  "configuration": "deepseek-24-v1-20261208",
+  "dispatch_baseline": 47995014680,
+  "model": "lightning",
+  "protocol": "public_visible_v1",
+  "repetition": 1,
+  "runner_revision": "c5713fe31adebbd1a4fb3833e26664f806ee740e",
+  "status": "dispatch_intent",
+  "task": "feature.minimal_report_format_001"
+}
