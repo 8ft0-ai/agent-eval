@@ -20,7 +20,7 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | `8ec369e22e5b4473ee455eea2ed93a554d742c46` | `telemetry-v3-smoke` | 1 | 1 | 1 |
 | `92a6ca69fb5bed578ee291894c3a722a49a63c13` | `full-440-v12-minimax-remaining-20261207` | 1 | 3 | 3 |
 | `a931a56c7d80d39f70f989f2f048dc0e7f226bb7` | `full-440-v4-20261129` | 25 | 28 | 28 |
-| `c5713fe31adebbd1a4fb3833e26664f806ee740e` | `deepseek-24-v1-20261208` | 2 | 2 | 3 |
+| `c5713fe31adebbd1a4fb3833e26664f806ee740e` | `deepseek-24-v1-20261208` | 3 | 3 | 3 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `full-440-v6-20261130` | 1 | 2 | 2 |
 | `d62bf8161aa269e217dc57595218c1ba8afd0e28` | `timeout-900-v6-20261130` | 1 | 1 | 1 |
 | `d862ada762deefe2c534d5a92e0ce549a315b4ec` | `v8-bridge-recovery-20261201` | 0 | 1 | 1 |
@@ -42,11 +42,11 @@ Across-revision totals are inventory ONLY, never a comparable leaderboard.
 | qwen | 8/8/8 | 7/8/8 | 2/8/8 | 8/8/8 | 0/0/0 |
 | codex | 8/10/10 | 6/8/8 | 3/8/8 | 8/8/8 | 0/0/0 |
 | aider | 4/8/8 | 5/8/8 | 6/8/8 | 5/8/8 | 0/0/0 |
-| deepseek | 0/0/0 | 2/2/3 | 0/0/0 | 0/0/0 | 0/0/0 |
+| deepseek | 0/0/0 | 3/3/3 | 0/0/0 | 0/0/0 | 0/0/0 |
 
 ## LLM telemetry (instrumented attempts only)
 
-Instrumented: 461; historical/unavailable: 3.
+Instrumented: 462; historical/unavailable: 2.
 Strict token totals remain unavailable if *any* upstream attempt lacks usage.
 Known subtotals include only provider-reported usage; they are not full billed totals or estimates.
 
@@ -363,6 +363,7 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | a6e3804fa5ec7b06e3c922f0 | 13 | 0 | 0.0 | 4656.0 | 31396.0 | 224982 | 3190 | 224982 | 3190 | 1.0 |
 | a7559ced7dde1cd1a1e5a46e | 34 | 0 | 0.0294 | 648.0 | 5244.1 | — | — | 224273 | 5674 | 1.0 |
 | a88d1552133d4b2ade3348bb | 27 | 0 | 0.0 | 1483.0 | 10203.6 | 184510 | 5628 | 184510 | 5628 | 1.0 |
+| a8d06c6773b701def2bd5228 | 8 | 0 | 0.0 | 1369.0 | 8622.4 | 69830 | 2351 | 69830 | 2351 | 1.0 |
 | a9f72c8a77eed810ba80b624 | 36 | 8 | 0.2222 | 2303.5 | 8043.8 | — | — | 251643 | 2578 | 1.0 |
 | aa7992a7e0dfe38a20ff7876 | 15 | 0 | 0.0 | 3702.0 | 12294.9 | 208518 | 5541 | 208518 | 5541 | 1.0 |
 | ac1bec68e33353563ab4a177 | 25 | 1 | 0.04 | 1543.0 | 5854.6 | — | — | 87277 | 3394 | 1.0 |
@@ -513,10 +514,10 @@ Known subtotals include only provider-reported usage; they are not full billed t
 | fe76106ebc6c2ee1997529e7 | 15 | 0 | 0.0 | 1779.0 | 3304.3 | 133438 | 2323 | 133438 | 2323 | 1.0 |
 | ff5cf41ad34a9748b8acd04c | 11 | 0 | 0.0 | 7142.0 | 20805.0 | 144116 | 1903 | 144116 | 1903 | 1.0 |
 | ff8860a7778b53a018751f7b | 9 | 0 | 0.0 | 2789.0 | 22865.8 | 114361 | 7147 | 114361 | 7147 | 1.0 |
-Input tokens per successfully graded task (strict): unavailable (n=380).
-Known input token subtotal across graded tasks: 50431624 (coverage: 311/380 complete attempt totals; not a full billing estimate).
-Output tokens per successfully graded task (strict): unavailable (n=380).
-Known output token subtotal across graded tasks: 1745955 (coverage: 311/380 complete attempt totals; not a full billing estimate).
+Input tokens per successfully graded task (strict): unavailable (n=381).
+Known input token subtotal across graded tasks: 50501454 (coverage: 312/381 complete attempt totals; not a full billing estimate).
+Output tokens per successfully graded task (strict): unavailable (n=381).
+Known output token subtotal across graded tasks: 1748306 (coverage: 312/381 complete attempt totals; not a full billing estimate).
 
 ## Instrumentation and outcome coverage
 
@@ -533,7 +534,7 @@ Known output token subtotal across graded tasks: 1745955 (coverage: 311/380 comp
 | qwen | 32 | 25 | 32 | 32 | 32 | 0 |
 | codex | 34 | 25 | 30 | 34 | 34 | 0 |
 | aider | 32 | 20 | 32 | 32 | 32 | 0 |
-| deepseek | 3 | 2 | 2 | 2 | 2 | 0 |
+| deepseek | 3 | 3 | 3 | 3 | 3 | 0 |
 
 ## Attempts
 
@@ -850,7 +851,7 @@ Known output token subtotal across graded tasks: 1745955 (coverage: 311/380 comp
 | a6e3804fa5ec7b06e3c922f0 | copilot | ultra | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46416621403) |
 | a7559ced7dde1cd1a1e5a46e | mini | lightning | refactor.backwards_compatible_api_001 | 1 | provider_blocked | provider_response_exact | clean | — | — | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46556999231) |
 | a88d1552133d4b2ade3348bb | mini | ultra | refactor.backwards_compatible_api_001 | 1 | graded | — | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46220189446) |
-| a8d06c6773b701def2bd5228 | deepseek | lightning | review.unsigned_observer_token_001 | 1 | running | — | — | — | — | — |
+| a8d06c6773b701def2bd5228 | deepseek | lightning | review.unsigned_observer_token_001 | 1 | graded | provider_response_exact | clean | — | 3/3 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/47995745580) |
 | a9f72c8a77eed810ba80b624 | codex | ultra | feature.minimal_report_format_001 | 1 | graded | provider_response_exact | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46532560351) |
 | aa7992a7e0dfe38a20ff7876 | qwen | lightning | refactor.backwards_compatible_api_001 | 1 | graded | provider_response_exact | clean | — | 4/4 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46841091427) |
 | ac1bec68e33353563ab4a177 | mini | ultra | feature.minimal_report_format_001 | 1 | graded | — | clean | — | 5/5 | [run](https://github.com/8ft0-ai/agent-eval/actions/runs/46209990140) |
