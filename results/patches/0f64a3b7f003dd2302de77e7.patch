@@ -1,0 +1,47 @@
+diff --git a/src/stream_merge/merge.py b/src/stream_merge/merge.py
+index ec13303..02da208 100644
+--- a/src/stream_merge/merge.py
++++ b/src/stream_merge/merge.py
+@@ -3,13 +3,36 @@ from .models import Record
+ 
+ 
+ def reconcile(existing: list[Record], incoming) -> list[Record]:
+-    """Preserve first-seen positions; updates replace the first matching ID."""
++    """Preserve first-seen positions; updates replace the first matching ID.
++
++    The previous implementation scanned ``result`` linearly for every update,
++    which is O(n * m) and repeatedly reads record IDs and runs equality
++    probes.  Instead we keep an index mapping each record ID to the position
++    of its *first* occurrence:
++
++    * existing ID  -> replace that position in place, order unchanged;
++    * new ID       -> append the update and record its position.
++
++    Duplicate IDs already in the snapshot keep their first position
++    (only the first occurrence is indexed), so later duplicates are never
++    touched.  Each record ID is read once per existing record and once per
++    update, giving O(n + m) time and O(n) extra space.  The caller's list
++    is never mutated; result identity/type rules are unchanged.
++    """
+     result = list(existing)
++    first_position = {}
++    for position, record in enumerate(result):
++        # Record only the first occurrence: duplicates already in the
++        # snapshot must remain in their original positions.
++        key = record.record_id
++        if key not in first_position:
++            first_position[key] = position
+     for update in incoming:
+-        for index, current in enumerate(result):
+-            if current.record_id == update.record_id:
+-                result[index] = update
+-                break
+-        else:
++        key = update.record_id
++        position = first_position.get(key)
++        if position is None:
+             result.append(update)
++            first_position[key] = len(result) - 1
++        else:
++            result[position] = update
+     return result
