@@ -41,3 +41,7 @@ jobs:
           node -e 'if(require("./node_modules/@deepseek-ai/dsh/package.json").version!=="0.2.2-rc.5")process.exit(1)'
       - name: Exercise two synthetic SSE responses through unchanged isolated relay
         run: python3 scripts/deepseek/qualify_offline.py
+      - name: Exercise actual scored execution and independent grader with synthetic SSE
+        run: |
+          rm -rf "$RUNNER_TEMP/evidence"
+          python3 scripts/deepseek/validate_scored_offline.py

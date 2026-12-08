@@ -36,7 +36,7 @@ WORKFLOW = "standalone-eval.yml"
 # Default stays v4 for historical replays; new runners opt in explicitly.
 # Never dispatch an unverified branch, mutable ref or paid-provider route.
 REF = os.environ.get("AGENT_EVAL_RUNNER_REF", "standalone-public-v4")
-if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11", "standalone-public-v12"}:
+if REF not in {"standalone-public-v4", "standalone-public-v5", "standalone-public-v6", "standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11", "standalone-public-v12", "standalone-deepseek-v1"}:
     raise ValueError("unsupported immutable benchmark runner ref")
 PROTOCOL = "public_visible_v1"
 TERMINAL = {"graded", "ungradeable", "execution_failed", "model_identity_unverified", "provider_blocked", "setup_blocked", "telemetry_invalid"}
@@ -644,6 +644,9 @@ def execution_metadata(receipt):
             "20525640c5379226e89f4e39feb2ce91114692c6",
             "92a6ca69fb5bed578ee291894c3a722a49a63c13"}:
         allowed["provider_transient_exhausted"] = 126
+    if (REF == "standalone-deepseek-v1" and receipt.get("agent") == "deepseek"
+            and receipt.get("source_revision") == os.environ.get("DEEPSEEK_RUNNER_SHA")):
+        allowed["provider_transient_exhausted"] = 126
     if reason is not None and (type(reason) is not str or reason not in allowed):
         raise RuntimeError("Invalid runner termination reason")
     if reason is not None and (code != allowed[reason] or receipt.get("clean_exit") is not False):
@@ -668,7 +671,7 @@ def identity_qualification(ref, model, receipt):
         return "model_identity_unverified"
     if served == [requested]:
         return "provider_response_exact"
-    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11"}
+    if (ref in {"standalone-public-v7", "standalone-public-v8", "standalone-public-v9", "standalone-public-v10", "standalone-public-v11", "standalone-deepseek-v1"}
             and receipt.get("model_identity_policy") == IDENTITY_POLICY
             and model == "super"
             and requested == SUPER_REQUESTED
@@ -756,7 +759,7 @@ def render_reports():
         "| Agent | " + " | ".join(MODELS) + " |",
         "|---|" + "|".join("---:" for _ in MODELS) + "|",
     ])
-    for agent in AGENTS:
+    for agent in AGENTS + (("deepseek",) if any(r.get("agent") == "deepseek" for r in records) else ()):
         values = []
         for model in MODELS:
             group = [r for r in records if r.get("agent") == agent and r.get("model") == model]
@@ -795,7 +798,7 @@ def render_reports():
     lines.extend(["", "## Instrumentation and outcome coverage", "",
                   "| Agent | Attempts | Graded | Clean exits | LLM covered | Lifecycle covered | Tool execution covered |",
                   "|---|---:|---:|---:|---:|---:|---:|"])
-    for agent in AGENTS:
+    for agent in AGENTS + (("deepseek",) if any(r.get("agent") == "deepseek" for r in records) else ()):
         group = [r for r in records if r.get("agent") == agent]
         count = lambda predicate: sum(bool(predicate(r)) for r in group)
         covered = lambda category: count(lambda r: (r.get("telemetry_metrics") or {}).get("coverage", {}).get(category, 0) > 0)
@@ -952,7 +955,8 @@ def evaluate(repository, ident, record, sha, path, publish=False):
             record["status"] = "dispatch_intent"
             save(path, record, publish)
             gh("workflow", "run", WORKFLOW, "-R", repository, "--ref", REF,
-               "-f", f"task={record['task']}", "-f", f"agent={record['agent']}",
+               "-f", f"task={record['task']}",
+               *([] if REF == "standalone-deepseek-v1" else ["-f", f"agent={record['agent']}"]),
                "-f", f"model={record['model']}")
         # Never dispatch a second time after recording intent.
         for _ in range(18):
@@ -972,10 +976,10 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     record["workflow_conclusion"] = final["conclusion"]
     record["repository"] = repository
     candidate = (required_download(repository, run_id, f"candidate-{run_id}-1", "run.json")
-                 if REF in {"standalone-public-v11", "standalone-public-v12"}
+                 if REF in {"standalone-public-v11", "standalone-public-v12", "standalone-deepseek-v1"}
                  else download(repository, run_id, f"candidate-{run_id}-1"))
     if not candidate or "run.json" not in candidate:
-        if REF in {"standalone-public-v11", "standalone-public-v12"}:
+        if REF in {"standalone-public-v11", "standalone-public-v12", "standalone-deepseek-v1"}:
             raise RuntimeError("HOLD: candidate artifact unavailable; retain running receipt")
         record["status"] = "execution_failed"
         record["reason"] = "candidate_receipt_missing"
@@ -987,6 +991,17 @@ def evaluate(repository, ident, record, sha, path, publish=False):
                          ("run_id", str(run_id)), ("provider", "NVIDIA"), ("mode", "score")):
         if receipt.get(field) != value:
             raise RuntimeError("Candidate receipt provenance mismatch: " + field)
+    if REF == "standalone-deepseek-v1":
+        expected_models = {
+            "lightning": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "ultra": "nvidia/nemotron-3-ultra-550b-a55b",
+            "super": SUPER_REQUESTED,
+        }
+        if (receipt.get("version") != "0.2.2-rc.5"
+                or receipt.get("requested_model") != expected_models[record["model"]]
+                or receipt.get("request_limit") != 128
+                or receipt.get("run_attempt") != "1"):
+            raise RuntimeError("HOLD: DeepSeek candidate contract mismatch")
     if receipt.get("task") != record["task"]:
         # The original runner records the task only after provider preflight.
         # Its missing-credential receipt has no task or patch. Preserve the
@@ -1010,7 +1025,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
         "failure_categories": receipt.get("failure_categories"),
         **execution_metadata(receipt),
     })
-    if REF in {"standalone-public-v11", "standalone-public-v12"}:
+    if REF in {"standalone-public-v11", "standalone-public-v12", "standalone-deepseek-v1"}:
         if receipt.get("relay_pacing_policy") != "scored_nvidia_paced_v2":
             raise RuntimeError("HOLD: v11 pacing attestation missing or mismatched")
         record["relay_pacing_policy"] = "scored_nvidia_paced_v2"
@@ -1074,7 +1089,7 @@ def evaluate(repository, ident, record, sha, path, publish=False):
     # Retrieve the independent grade before writing any result evidence.
     # A v11 patch without its grade may indicate a transient artifact read.
     grade_artifact = (required_download(repository, run_id, f"public-grade-{run_id}-1", "grade.json")
-                      if REF in {"standalone-public-v11", "standalone-public-v12"} and "result.patch" in candidate
+                      if REF in {"standalone-public-v11", "standalone-public-v12", "standalone-deepseek-v1"} and "result.patch" in candidate
                       else download(repository, run_id, f"public-grade-{run_id}-1"))
     if "result.patch" in candidate:
         patch = candidate["result.patch"]
@@ -1219,6 +1234,8 @@ def main():
     p.add_argument("--v12-reviewed-batch", action="store_true",
                    help="Explicit bounded v12 MiniMax continuation after verified capacity qualification")
     args = p.parse_args()
+    if REF == "standalone-deepseek-v1":
+        p.error("Use dedicated fixed DeepSeek cohort entrypoint")
     if args.configuration not in ("default",) and not (
         1 <= len(args.configuration) <= 64
         and all(c.isalnum() or c in "-_." for c in args.configuration)

@@ -28,7 +28,7 @@ def configure(agent, model, settings, prompt, task):
 
 
 def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_ms):
-    assert agent == "deepseek" and task is None
+    assert agent == "deepseek"
     overlay = [
         {"id": "llm-deepseek", "disabled": True},
         {"id": "session-title-llm", "disabled": True},
@@ -51,7 +51,7 @@ def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_m
            "DSH_TELEMETRY_DISABLED": "1", "NARB_DISABLE_NATIVE_CACHE": "1"}
     return env, ["dsh", "--profile", "headless", "--patch", "/settings/deepseek.json",
                  "--json", "--approval-policy", "never",
-                 "--add-dir", "/test-evidence", prompt]
+                 * (["--add-dir", "/test-evidence"] if task is None else []), prompt]
 
 
 class FakeResponse(io.BytesIO):
