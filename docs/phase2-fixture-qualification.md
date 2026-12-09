@@ -69,3 +69,20 @@ runtime/dependency/fixture pins; common adapter/runner integration;
 resource and route limits; offline resume/stop tests; fresh scientific
 review and separate bounded execution authorisation. No acceptance
 checkbox on #94 is closed by adding these candidates.
+
+## Offline scoring contract
+
+`scripts/phase2/scoring.py` defines the prospective `phase2_heldout_candidate_v1`
+observation contract. It derives group pass/fail and score solely from complete
+assertion counts against independently supplied frozen group sizes. Each
+observation must match the expected task, attempt, fixture, patch, holdout and
+grader revision. Missing evidence and infrastructure failures are ungradeable
+with null scores, not zero. The synthetic unit tests cover all 16 combinations
+of four group outcomes and malformed or mismatched observations.
+
+This validates arithmetic and receipt shape only. It neither authenticates a
+receipt nor demonstrates that a candidate cannot influence a trusted grader.
+The separately controlled execution boundary, independent assertion authorship,
+actual bundle commitments and trusted observation provenance remain release gates.
+Run `python3 -m unittest discover -s tests -p 'test_phase2_*.py'` for the local
+starter and synthetic scoring qualifications.
