@@ -673,6 +673,22 @@ def source_scope_report(changed):
     }
 
 
+def phase2_candidate_patch(task, work, key=""):
+    """Offline-qualified Phase 2 source artefact collector.
+
+    Uses the flat pinned public fixture; never supplies the private evaluator.
+    Existing hosted execution paths remain disabled for Phase 2 until freeze.
+    """
+    from phase2.integration import collect_patch
+    patch = collect_patch(task, work)
+    markers = (b"nvapi-", b"sk-or-", b"github_pat_")
+    if key:
+        markers += (key.encode(), base64.b64encode(key.encode()))
+    if any(marker in patch for marker in markers):
+        raise ValueError("output_validation")
+    return patch
+
+
 def run_score(root, cli, agent, provider, key, evidence, record):
     started = time.monotonic()
     work = root / "task"

@@ -1200,6 +1200,13 @@ def provider_hold_reason(record):
     return None
 
 
+def phase2_offline_cell(cell, **kwargs):
+    """Trusted local synthetic integration; never invokes a workflow dispatch."""
+    sys.path.insert(0, str(ROOT))
+    from scripts.phase2 import integration
+    return integration.offline_cell(sys.modules[__name__], cell, **kwargs)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--agents", default="opencode")
@@ -1234,6 +1241,17 @@ def main():
     p.add_argument("--v12-reviewed-batch", action="store_true",
                    help="Explicit bounded v12 MiniMax continuation after verified capacity qualification")
     args = p.parse_args()
+    # Phase 2 is a separate, explicitly unfrozen offline catalogue. Never
+    # allow it to fall through to the historical dispatch or reporting path.
+    if args.configuration.startswith("phase2"):
+        sys.path.insert(0, str(ROOT))
+        from scripts.phase2 import integration
+        if (args.configuration != integration.CONFIG or not args.dry_run
+                or args.publish or args.auto_continue or not 1 <= args.max_cells <= 12):
+            p.error("HOLD: Phase 2 supports only the unfrozen offline plan")
+        for cell in integration.plan()[:args.max_cells]:
+            print(cell["ordinal"], cell["agent"], cell["model"], cell["task"], cell["repetition"])
+        return
     if REF == "standalone-deepseek-v1":
         p.error("Use dedicated fixed DeepSeek cohort entrypoint")
     if args.configuration not in ("default",) and not (
