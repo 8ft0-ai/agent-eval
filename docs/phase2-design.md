@@ -1,6 +1,6 @@
 # Phase 2 — design candidate (issue #94)
 
-Status: **design only / NOT FROZEN / NO LIVE EXECUTION**. The companion
+Status: **revised offline fixture candidate / NOT FROZEN / NO LIVE EXECUTION**. The companion
 `phase2-design-candidate.json` is a proposed order, not a controller input
 or dispatch manifest. Null pins and limits intentionally block release.
 The historical comparison remains at 32bba91237057f47c1ec61b0014124524732f8e2;
@@ -10,20 +10,19 @@ this design starts from 69ca39bfa27f9c3a96287bef9bde34dbdbc6e2e4.
 
 Create eight independent, small but nontrivial synthetic repositories with
 multi-file changes, realistic public requirements and executable visible
-smoke tests. No original task is renamed or reused. The following are
-candidate task briefs, not complete fixtures, and do not contain holdout
-test implementations or expected reference patches.
+smoke tests. No original task is renamed or reused. The following revised task contracts are implemented as public starter fixtures;
+no actual holdout tests or reference patches are included.
 
 | Candidate | Engineering problem | Primary discriminating capability |
 | --- | --- | --- |
-| reconcile_event_ledger | Correct reconciliation of an append-only event ledger after late corrections and duplicate input; preserve accounting invariants. | Cross-module state and invariant reasoning |
-| resumable_import | Restore deterministic continuation of a streaming file importer across interrupted commits and changed batch sizes. | Failure recovery and durable checkpoints |
-| schema_evolution | Evolve a local document store to support two persisted formats and safe migration while keeping existing readers working. | Data compatibility and migration |
-| interval_scheduler | Repair a resource scheduler with overlapping intervals, calendar boundaries and cancellation semantics. | Ambiguous interacting defects and boundary reasoning |
-| snapshot_consistency | Implement consistent snapshots across a local index and materialised view with staged writes and failures. | Architectural reasoning and atomicity |
-| plugin_lifecycle | Repair dependency ordering and rollback of a synthetic in-process plugin manager; preserve documented public interfaces. | Lifecycle and recovery across modules |
-| typed_config_precedence | Repair typed configuration merging across defaults, file and explicit overrides; distinguish missing from explicitly empty values. | API contracts and configuration semantics |
-| bounded_batch_processing | Fix a local batch processor that retains unnecessary intermediate data; preserve order and output semantics under a specified memory bound. | Resource reasoning and regression prevention |
+| reconcile_event_ledger | Journal replay, incremental account and daily projections after historical corrections; preserve accounting invariants. | Cross-module state and invariant reasoning |
+| resumable_import | Restore atomic SQLite continuation, audit history, immutable source identity and legacy-state compatibility. | Failure recovery and durable checkpoints |
+| schema_evolution | Evolve a document catalogue with atomic format migration, legacy export and consistent search. | Data compatibility and migration |
+| interval_scheduler | Repair interacting opening-window, conflict, atomic rescheduling and reporting policies. | Ambiguous interacting defects and boundary reasoning |
+| snapshot_consistency | Maintain transactional records, incremental category index and aggregate summary. | Architectural reasoning and atomicity |
+| plugin_lifecycle | Repair dependency closure, incremental reconfiguration and rollback across lifecycle components. | Lifecycle and recovery across modules |
+| configuration_subsystem_migration | Versioned configuration migration across legacy workers, reporting and live reload. | Cross-component compatibility and publication |
+| incremental_pipeline_regression | Repair repeated whole-source work in an existing report pipeline with deterministic work bounds. | Algorithmic diagnosis and regression prevention |
 
 Each fixture needs a clear public behaviour contract, pinned dependencies,
 initial failing smoke tests where appropriate, known-good reference
@@ -137,5 +136,47 @@ scores without recording the selection rule.
    separate owner authorisation of the pinned bounded live execution.
 5. Publish Phase 2 results separately and retain all original evidence.
 
-This candidate closes no acceptance checkbox. It introduces no executable
-runner, grading fixture, credentials, workflow change or hosted inference.
+This candidate closes no acceptance checkbox. It introduces no dispatchable
+runner, private holdout, credentials, workflow change or hosted inference.
+
+## Revised analysis decision rules (prospective)
+
+Use full correctness AND clean termination as a combined engineering success
+endpoint over all attempted cells, while reporting both marginal endpoints.
+Ungradeable, setup, provider and candidate failures are not combined successes.
+Distinguish candidate-attributable unsuccessful execution from infrastructure
+failure; neither receives a numerical correctness score without complete
+trusted assertion evidence. Report incomplete dispatch separately.
+
+Exact-checkpoint and unresolved alias results are separate strata. Do not
+pool them into a decision ranking. For the planned exact-model 16 matched
+cells per harness, two net additional combined successes (12.5 percentage
+points) is a provisional material difference; the original two-of-24
+threshold describes only the overall route-labelled screening grid, not
+exact-model superiority. If identity evidence reduces coverage, report the
+actual paired denominator and leave the ranking unresolved. The eight
+task clusters and shared routes preclude treating ordinary paired McNemar
+results as confirmatory. Report leave-one-task-out differences and whether
+direction or materiality changes, alongside the fixed-seed cluster bootstrap.
+
+Only compare resource efficiency on mutually combined-successful cells;
+report all-attempt duration and failure/timeout distributions separately.
+Provisional meaningful efficiency difference: at least 15% median paired
+relative reduction in wall time or strict reported tokens, with at least
+80% coverage of the eligible matched cells for that metric, a positive
+baseline denominator, and no material loss of combined success. Report
+coverage, missingness and the matched denominator, not imputed zeros.
+For paired ratios use a fixed lexicographic harness ordering and report
+both directional comparisons. If coverage is inadequate, direction changes
+under task omission, or measures conflict materially, mark unresolved.
+
+Replication is not part of this release. If a decision is unresolved due to
+task-sensitive effectiveness or efficiency after the complete first pass,
+propose one additional matched repeat of the discordant or influential
+task/route cells for both relevant harnesses, capped at 12 total cells.
+Select deterministically by descending absolute contribution to the
+decision difference, then manifest ordinal; if more are needed, request
+a new design decision. Missing/infrastructure outcomes stay in first-pass
+evidence and are not silently replaced. Keep replication separately
+labelled and subject to separate owner authority. Finalise all provisional
+thresholds before freeze, not after observing scores.
