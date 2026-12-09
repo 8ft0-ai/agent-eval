@@ -153,3 +153,51 @@ yield no numerical score. Preserve group outcomes and failure attribution.
 
 No independent reference, alternative repair, private assertion bundle,
 difficulty result or isolation acceptance is claimed in this revision.
+
+## Re-review F1–F3 closure design (prospective)
+
+The re-review of 073dee831ceb3fd26029f5918ddbd0324d458f13 accepted the
+portfolio and identified remaining public-contract clarifications. The v3
+candidate retains all eight identities, starter modules, smoke tests and
+96 cell positions. It permits indexed historical revision lookup in the
+ledger, binds empty import sources, clarifies catalogue enumeration and
+malformed-document behaviour, validates scheduler construction and reporting,
+and preserves requested plugin state on failed reconfiguration. Canonical
+active order is distinct from chronological start order.
+
+### Resource evidence
+
+Resource constraints concern externally specified work, not named internal
+classes, containers, functions or a particular reference algorithm.
+For the pipeline, the trusted driver counts calls to the public supplied
+transform callback for each apply and compares against the contractual count
+derived from the before/after records. No wall-clock cutoffs or candidate
+self-reported counters serve as correctness evidence. A separate public
+contract requires incremental source access for ledger, snapshot and
+pipeline; transform counts alone cannot establish that requirement.
+
+For each of these three tasks, the independent grader must predeclare one
+mandatory recovery/resources assertion for incremental-work compliance.
+Use a deterministic, implementation-neutral observation where demonstrably
+valid for both correct alternatives; otherwise use documented independent
+inspection of the exact submitted patch and resulting source. Inspect
+reachable update paths (including helpers, copies, queries, rebuilds and
+fallbacks) and whether work enumerates unrelated records/categories or
+replays the full journal. Indexed key lookups, affected-record/category
+updates and valid initial reconstruction or output enumeration are permitted
+as stated in the public contracts. The reviewer records the task/patch/
+fixture identity, inspected paths, concrete evidence and pass or fail,
+without requiring a particular representation or reference code match.
+Keep review evidence privately auditable; publish only the group outcome
+and integrity metadata. The trusted driver combines this mandatory assertion
+with other frozen group counts; no candidate-supplied assertion outcome is
+accepted. A demonstrated prohibited scan is a failed assertion; uncertainty,
+missing review or insufficient evidence yields ungradeable, not an invented
+pass or failure. Apply the same procedure to the starter, reference, alternate
+correct implementation and incomplete controls before freeze. If a fair,
+reproducible judgement cannot be demonstrated, revise the requirement before
+freeze; do not silently drop it or change it after observing scores.
+
+Actual independent references, private cases, evidence procedures and
+custody/isolation acceptance remain pending. These changes resolve design
+wording only; no difficulty or live-execution qualification is claimed.
