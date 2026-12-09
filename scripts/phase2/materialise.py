@@ -8,7 +8,7 @@ CATALOGUE = ROOT / "tasks/phase2/candidate-fixtures.json"
 
 def load_tasks():
     data = json.loads(CATALOGUE.read_text(encoding="utf-8"))
-    if data["schema"] != "phase2_public_fixture_candidates_v1" or data["status"] != "not_frozen":
+    if data["schema"] != "phase2_public_fixture_candidates_v2" or data["status"] != "not_frozen":
         raise ValueError("unsupported fixture catalogue")
     tasks = {}
     for task in data["tasks"]:
@@ -16,7 +16,7 @@ def load_tasks():
         if not re.fullmatch(r"phase2\.[a-z_]+", ident) or ident in tasks:
             raise ValueError("invalid task identity")
         files = task["files"]
-        if not task["instructions"].strip() or "test_smoke.py" not in files or len(files) < 3:
+        if not task["instructions"].strip() or "test_smoke.py" not in files or len(files) < 5:
             raise ValueError("incomplete fixture")
         for name, source in files.items():
             if not re.fullmatch(r"[a-z_]+\.py", name) or not isinstance(source, str):
