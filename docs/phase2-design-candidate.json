@@ -1,7 +1,7 @@
 {
   "schema": "phase2_design_candidate_v1",
   "dispatch_authorised": false,
-  "configuration": "phase2-design-candidate-v2",
+  "configuration": "phase2-design-candidate-v3",
   "baseline_revision": "32bba91237057f47c1ec61b0014124524732f8e2",
   "design_base_revision": "69ca39bfa27f9c3a96287bef9bde34dbdbc6e2e4",
   "runner_revision": null,
