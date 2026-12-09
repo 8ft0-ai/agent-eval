@@ -38,7 +38,7 @@ class Phase2StarterTests(unittest.TestCase):
             self.assertEqual(cell, dict(ordinal=i+1, block=block+1,
                 agent=agents[pair // 3], model=models[pair % 3],
                 task=task_ids[(block+pair) % 8], repetition=1))
-        self.assertEqual(manifest["configuration"], "phase2-design-candidate-v2")
+        self.assertEqual(manifest["configuration"], "phase2-design-candidate-v3")
         for field in ("runner_revision", "task_revisions", "grader_revision", "route_identity_receipts"):
             self.assertIsNone(manifest[field])
         for field in ("provider_request_cap", "token_cap"):
