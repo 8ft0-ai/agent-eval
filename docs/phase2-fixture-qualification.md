@@ -1,7 +1,7 @@
 # Phase 2 fixture qualification and independent grading
 
 Status: prospective, not frozen. This public catalogue contains eight separate
-two-module Python starters, each with a written contract and two visible smoke
+multi-component Python starters, each with a written contract and three visible smoke
 checks. They are deliberately defective. No reference implementations or
 actual held-out tests are stored here. Use Python 3.13 standard library only;
 pin the exact runner image/runtime before freezing.
@@ -12,7 +12,7 @@ Materialise one task into a new directory:
 Run the offline starter qualification with
 `python3 -m unittest discover -s tests -p test_phase2_starters.py`.
 Only trusted starter code is executed by this qualification. Never run a
-submitted patch directly on the controller or host. The two smoke checks
+submitted patch directly on the controller or host. The three smoke checks
 per task are not a difficulty qualification or evidence of correctness.
 
 ## Independent grading plan
@@ -56,7 +56,8 @@ interface; do not claim isolation merely from Docker use. No hidden test
 inputs, outputs or failure diagnostics are sent back to the candidate.
 Only sanitised group outcomes and integrity metadata leave the grader.
 
-The final grader architecture and holdout storage are not selected or
+The selected architecture is a locally controlled private bundle and trusted
+external driver. Its concrete custody location and execution boundary are not
 qualified by this commit. No actual blind grade exists yet. If separate
 holdout handling proves unavailable, stop for a scientific decision rather
 than call visible testing blind. The original #5 grader remains unchanged.
@@ -86,3 +87,69 @@ The separately controlled execution boundary, independent assertion authorship,
 actual bundle commitments and trusted observation provenance remain release gates.
 Run `python3 -m unittest discover -s tests -p 'test_phase2_*.py'` for the local
 starter and synthetic scoring qualifications.
+
+## Review corrections and qualification plan
+
+The independent CHANGES REQUIRED review of head
+74a3e88ef13a0ca08b7aaeb4ad3c53e6b291dbe5 identified a second ceiling risk.
+The revised catalogue v2 expands all six retained tasks and replaces the
+two weakest tasks; the manifest changes only their identities and prospective
+configuration version, retaining the same 96 positions. The public tests
+require two existing behaviours to pass and one target regression to fail
+by assertion, rather than a broken import or unexpected exception.
+
+The following is the public partition of contractual behaviour, not actual
+private test cases or frozen assertion counts. Each behaviour has one primary
+group; the independent grader author must resolve overlap and freeze counts.
+
+| Task | Correctness | Boundaries | Compatibility | Recovery/resources |
+| --- | --- | --- | --- | --- |
+| Ledger | Current winning revisions and reports | Validation and conflict rejection | Journal replay and duplicate semantics | Incremental work and detached results |
+| Import | Final committed row ordering | Source identity and argument validation | Legacy schema and cross-source semantics | Atomic audit/checkpoint and resume |
+| Catalogue | Canonical reads, search and export | Invalid formats and identifiers | Legacy projections and lossless migration | Rejected writes preserve disk; atomic replacement |
+| Scheduler | Reservation policies and reports | Offset, endpoints and invalid requests | Existing reserve/cancel/booked interfaces | Failed reschedule preserves old booking |
+| Snapshot | Consistent record/index/summary views | Batch validation and repeated-key semantics | Revision rules and detached snapshots | Rollback and incremental update scope |
+| Lifecycle | Dependency closure and activation order | Graph and target validation | Existing start/stop/status semantics | Shared dependency preservation and rollback |
+| Configuration migration | Canonical precedence across consumers | Type and format validation | Legacy shape and v2 migration | Atomic publication and reload generation |
+| Pipeline regression | Report/detail/snapshot correctness | Invalid and repeated changes | Public API and output semantics | Deterministic transform count and incremental scope |
+
+For each task, independent authors supply a correct reference, at least one
+alternative correct solution, and representative incomplete repairs spanning
+the main obligations. Require both correct implementations to pass all
+groups, original starter not full pass, and incomplete repairs to fail
+their intended groups. Repeat grading at least twice with identical
+outcomes. Inspect complexity claims against actual code/data access and
+measure deterministic operation counts using public contracts; do not
+enforce private implementation structure or noisy wall-clock cutoffs.
+Where an incremental complexity constraint cannot be tested or independently
+reviewed fairly across alternative designs, revise the public contract
+before freeze. This is objective offline qualification, not an empirical
+estimate of agent solve rate.
+
+## Selected private custody and execution architecture
+
+Use an owner-local private, versioned bundle outside public Git and candidate
+workspace, backed up by the owner. No additional service or repository is
+required. A fresh author receives only the public contracts and starter;
+a separate reviewer or author develops and qualifies held-out assertions.
+Record bundle digest, grader revision, fixture digest and frozen assertion
+counts before execution. No private cases, reference sources or candidate
+feedback in public logs. Forks may supply their own bundles. Actual location,
+access control, backup verification and immutable digest remain outstanding;
+do not pretend they have been provisioned.
+
+The trusted external driver retains tests and expected results outside the
+candidate runtime. The isolated candidate process receives only public
+fixture source, source-only patch and test inputs required for its operations;
+the driver alone evaluates responses, verifies termination and emits counts
+bound to the frozen identity. Use the existing networkless/unprivileged
+grader infrastructure as a starting point, not as proof of score integrity.
+Test each boundary with synthetic trusted fixtures before admitting any
+candidate code. No scoring assertion or reference material is mounted in
+the candidate execution environment. The driver must retain infrastructure
+errors separately from candidate-attributable failures. A valid negative
+assertion yields a group failure; malformed or incomplete observations
+yield no numerical score. Preserve group outcomes and failure attribution.
+
+No independent reference, alternative repair, private assertion bundle,
+difficulty result or isolation acceptance is claimed in this revision.
