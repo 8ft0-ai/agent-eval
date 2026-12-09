@@ -91,34 +91,85 @@ silently repeated. Reconcile durable receipts before continuation.
 Pause on uncertain accounting, identity, isolation, telemetry or persistent
 provider failure. No live inference is authorised by this document.
 
-## Predeclared analysis proposal
+## Predeclared analysis and decision rules (prospective)
 
-Report planned, dispatched, attempted and terminal counts, with all attempted
-cells in the full-pass denominator; ungradeable outcomes are not successes.
-Report partial/zero/ung­radeable outcomes and distinguish provider, setup,
-agent, timeout and collection failures. Also report clean termination,
-wall time, provider requests, retries and strict reported tokens with coverage;
-known token subtotals are not billed cost or complete totals.
+This section is the single authoritative analysis proposal. Finalise it
+before freeze and before observing Phase 2 scores. This is an exploratory
+screening experiment, not a confirmatory superiority trial.
 
-Compare harnesses on the same task/route combinations; show paired full-pass
-differences, discordant counts and raw denominators. Use an exact paired
-McNemar/binomial comparison descriptively, and task-cluster bootstrap
-intervals (resample eight task blocks with replacement, fixed seed, 10,000
-replicates), explicitly noting the small number of tasks and shared provider
-effects. Report per-route and pooled route-stratified results; keep exact
-identity and alias strata separate. No causal or general population claim.
+Report planned, dispatched, attempted and terminal counts. Full correctness
+AND clean termination is the primary combined engineering-success endpoint.
+Report both marginal endpoints and the full-pass denominator over all
+attempted cells. Ungradeable, setup, provider and candidate failures are not
+combined successes; incomplete dispatch is reported separately. Distinguish
+candidate-attributable failures from grading infrastructure errors. Numerical
+correctness scores require complete trusted assertion evidence. Report partial,
+zero and ungradeable outcomes, wall time, provider requests, retries, strict
+reported tokens and coverage. Known token subtotals are not billed cost or
+complete token totals.
 
-Prioritise effectiveness and clean termination. A provisional practical
-difference is two of 24 matched first-pass cells per harness (8.3 percentage
-points); finalise this threshold before seeing any Phase 2 scores. If
-effectiveness/reliability differences are smaller or uncertainty spans a
-material difference, treat the result as unresolved rather than force a
-ranking. Compare time and tokens on mutually successful matched cells,
-alongside all-attempt wall time and coverage; report medians, paired
-differences and uncertainty. Efficiency cannot compensate for material
-effectiveness loss. If ambiguous, propose a separately authorised
-targeted repeat or fresh holdout; do not select repeats after observing
-scores without recording the selection rule.
+Compare harnesses on matched task/route cells. Report paired differences,
+discordant counts and raw denominators. Exact-checkpoint and unresolved
+route-alias results are separate strata. Do not pool them for decision ranking.
+The primary comparison uses Lightning and Ultra (16 matched cells per harness,
+subject to exact identity verification); report Super separately even if its
+identity is later established, unless the design is explicitly revised before
+freeze. The route-labelled 24-cell grid may be summarised descriptively but
+cannot establish exact-model superiority. If paired identity or attempt
+coverage is incomplete, report actual denominators and leave the ranking
+unresolved. An exact paired McNemar/binomial comparison is descriptive only,
+because observations within tasks and routes share influences.
+
+Use a task-cluster percentile bootstrap for each paired combined-success
+difference: resample eight task IDs with replacement, keeping all eligible
+matched route observations for each sampled task and counting repeated task
+clusters with multiplicity. For each of 10,000 replicates compute the
+difference in combined-success proportions using the resulting paired
+denominator. Sort the eight task IDs lexicographically; initialise a fresh
+Python random.Random(94) per comparison and sample eight indices with
+randrange(8) per replicate. Report a two-sided 95% percentile interval using
+the 2.5th and 97.5th percentiles, with linear interpolation at index
+(N-1)*p in the sorted replicate values. For incomplete descriptive strata,
+omit and count zero-denominator replicates, report the valid replicate count,
+and mark an interval unavailable if fewer than 9,500 replicates are valid.
+Do not use the interval as a confirmatory claim. Report all eight
+leave-one-task-out paired differences and whether direction or materiality
+changes. Eight clusters and shared provider effects limit inference.
+
+For the complete primary 16-cell paired comparison, two net additional
+combined successes (12.5 percentage points) is the provisional material
+effectiveness difference. Treat differences smaller than this threshold,
+intervals spanning zero or the material threshold, or direction/materiality
+changes under task omission as unresolved rather than claiming superiority.
+The original two-of-24 threshold is only a descriptive comparison for the
+route-labelled grid, not an alternative decision rule.
+
+Compare time and strict reported tokens only on mutually combined-successful
+matched cells; separately report all-attempt duration and failure/timeout
+distributions. For each metric compute median paired relative reduction
+(1 - challenger / baseline), using finite positive baseline and challenger
+values and complete measurements for both harnesses. Report both directions,
+eligible and complete denominators, coverage, and missingness; never impute
+zeros. At least 15% median paired reduction and at least 80% coverage of
+eligible mutually successful cells are provisional meaningful efficiency
+criteria. Report leave-one-task-out efficiency sensitivity. Efficiency cannot
+offset a material loss of combined success; no claim if coverage is inadequate,
+direction changes on task omission, or time and token measures materially
+conflict. An unresolved effectiveness difference cannot be converted into a
+claim of effectiveness superiority by efficiency; report the trade-off.
+
+Replication is not part of the first release. If, after the complete first
+pass, the decision is unresolved because of task-sensitive effectiveness or
+efficiency, propose one additional matched repeat of influential task/route
+pairs for both relevant harnesses, capped at 12 additional cells. For the
+endpoint causing uncertainty, prioritise completed discordant combined-success
+pairs by absolute paired difference, or complete eligible efficiency pairs by
+absolute paired relative difference in lexicographic harness direction; break
+ties by earliest manifest ordinal. Do not use incomplete infrastructure or
+missing-identity outcomes as replacements. Retain first-pass evidence unchanged.
+Repeat results are separately labelled and require separate owner authority.
+If multiple endpoints or comparisons compete for the cap, request a new
+design decision rather than choosing after observing results.
 
 ## Implementation and release sequence
 
@@ -138,45 +189,3 @@ scores without recording the selection rule.
 
 This candidate closes no acceptance checkbox. It introduces no dispatchable
 runner, private holdout, credentials, workflow change or hosted inference.
-
-## Revised analysis decision rules (prospective)
-
-Use full correctness AND clean termination as a combined engineering success
-endpoint over all attempted cells, while reporting both marginal endpoints.
-Ungradeable, setup, provider and candidate failures are not combined successes.
-Distinguish candidate-attributable unsuccessful execution from infrastructure
-failure; neither receives a numerical correctness score without complete
-trusted assertion evidence. Report incomplete dispatch separately.
-
-Exact-checkpoint and unresolved alias results are separate strata. Do not
-pool them into a decision ranking. For the planned exact-model 16 matched
-cells per harness, two net additional combined successes (12.5 percentage
-points) is a provisional material difference; the original two-of-24
-threshold describes only the overall route-labelled screening grid, not
-exact-model superiority. If identity evidence reduces coverage, report the
-actual paired denominator and leave the ranking unresolved. The eight
-task clusters and shared routes preclude treating ordinary paired McNemar
-results as confirmatory. Report leave-one-task-out differences and whether
-direction or materiality changes, alongside the fixed-seed cluster bootstrap.
-
-Only compare resource efficiency on mutually combined-successful cells;
-report all-attempt duration and failure/timeout distributions separately.
-Provisional meaningful efficiency difference: at least 15% median paired
-relative reduction in wall time or strict reported tokens, with at least
-80% coverage of the eligible matched cells for that metric, a positive
-baseline denominator, and no material loss of combined success. Report
-coverage, missingness and the matched denominator, not imputed zeros.
-For paired ratios use a fixed lexicographic harness ordering and report
-both directional comparisons. If coverage is inadequate, direction changes
-under task omission, or measures conflict materially, mark unresolved.
-
-Replication is not part of this release. If a decision is unresolved due to
-task-sensitive effectiveness or efficiency after the complete first pass,
-propose one additional matched repeat of the discordant or influential
-task/route cells for both relevant harnesses, capped at 12 total cells.
-Select deterministically by descending absolute contribution to the
-decision difference, then manifest ordinal; if more are needed, request
-a new design decision. Missing/infrastructure outcomes stay in first-pass
-evidence and are not silently replaced. Keep replication separately
-labelled and subject to separate owner authority. Finalise all provisional
-thresholds before freeze, not after observing scores.
