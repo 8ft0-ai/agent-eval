@@ -1,0 +1,790 @@
+{
+  "schema": "phase2_design_candidate_v1",
+  "dispatch_authorised": false,
+  "configuration": "phase2-design-candidate-v1",
+  "baseline_revision": "32bba91237057f47c1ec61b0014124524732f8e2",
+  "design_base_revision": "69ca39bfa27f9c3a96287bef9bde34dbdbc6e2e4",
+  "runner_revision": null,
+  "task_revisions": null,
+  "grader_revision": null,
+  "route_identity_receipts": null,
+  "resource_limits": {
+    "max_unique_cells": 96,
+    "max_cells_per_release": 12,
+    "max_concurrent_cells": 1,
+    "workflow_timeout_minutes": 25,
+    "additional_expenditure_aud": 0,
+    "provider_request_cap": null,
+    "token_cap": null
+  },
+  "cells": [
+    {
+      "ordinal": 1,
+      "block": 1,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 2,
+      "block": 1,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 3,
+      "block": 1,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 4,
+      "block": 1,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 5,
+      "block": 1,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 6,
+      "block": 1,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 7,
+      "block": 1,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 8,
+      "block": 1,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 9,
+      "block": 1,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 10,
+      "block": 1,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 11,
+      "block": 1,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 12,
+      "block": 1,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 13,
+      "block": 2,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 14,
+      "block": 2,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 15,
+      "block": 2,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 16,
+      "block": 2,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 17,
+      "block": 2,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 18,
+      "block": 2,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 19,
+      "block": 2,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 20,
+      "block": 2,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 21,
+      "block": 2,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 22,
+      "block": 2,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 23,
+      "block": 2,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 24,
+      "block": 2,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 25,
+      "block": 3,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 26,
+      "block": 3,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 27,
+      "block": 3,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 28,
+      "block": 3,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 29,
+      "block": 3,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 30,
+      "block": 3,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 31,
+      "block": 3,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 32,
+      "block": 3,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 33,
+      "block": 3,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 34,
+      "block": 3,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 35,
+      "block": 3,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 36,
+      "block": 3,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 37,
+      "block": 4,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 38,
+      "block": 4,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 39,
+      "block": 4,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 40,
+      "block": 4,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 41,
+      "block": 4,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 42,
+      "block": 4,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 43,
+      "block": 4,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 44,
+      "block": 4,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 45,
+      "block": 4,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 46,
+      "block": 4,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 47,
+      "block": 4,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 48,
+      "block": 4,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 49,
+      "block": 5,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 50,
+      "block": 5,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 51,
+      "block": 5,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 52,
+      "block": 5,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 53,
+      "block": 5,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 54,
+      "block": 5,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 55,
+      "block": 5,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 56,
+      "block": 5,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 57,
+      "block": 5,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 58,
+      "block": 5,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 59,
+      "block": 5,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 60,
+      "block": 5,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 61,
+      "block": 6,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 62,
+      "block": 6,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 63,
+      "block": 6,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 64,
+      "block": 6,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 65,
+      "block": 6,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 66,
+      "block": 6,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 67,
+      "block": 6,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 68,
+      "block": 6,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 69,
+      "block": 6,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 70,
+      "block": 6,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 71,
+      "block": 6,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 72,
+      "block": 6,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 73,
+      "block": 7,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 74,
+      "block": 7,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 75,
+      "block": 7,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 76,
+      "block": 7,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 77,
+      "block": 7,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 78,
+      "block": 7,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 79,
+      "block": 7,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 80,
+      "block": 7,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 81,
+      "block": 7,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 82,
+      "block": 7,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 83,
+      "block": 7,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 84,
+      "block": 7,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 85,
+      "block": 8,
+      "agent": "opencode",
+      "model": "ultra",
+      "task": "phase2.typed_config_precedence",
+      "repetition": 1
+    },
+    {
+      "ordinal": 86,
+      "block": 8,
+      "agent": "pi",
+      "model": "lightning",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 87,
+      "block": 8,
+      "agent": "cline",
+      "model": "super",
+      "task": "phase2.snapshot_consistency",
+      "repetition": 1
+    },
+    {
+      "ordinal": 88,
+      "block": 8,
+      "agent": "deepseek",
+      "model": "ultra",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    },
+    {
+      "ordinal": 89,
+      "block": 8,
+      "agent": "cline",
+      "model": "lightning",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 90,
+      "block": 8,
+      "agent": "opencode",
+      "model": "super",
+      "task": "phase2.bounded_batch_processing",
+      "repetition": 1
+    },
+    {
+      "ordinal": 91,
+      "block": 8,
+      "agent": "pi",
+      "model": "ultra",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 92,
+      "block": 8,
+      "agent": "opencode",
+      "model": "lightning",
+      "task": "phase2.plugin_lifecycle",
+      "repetition": 1
+    },
+    {
+      "ordinal": 93,
+      "block": 8,
+      "agent": "deepseek",
+      "model": "super",
+      "task": "phase2.schema_evolution",
+      "repetition": 1
+    },
+    {
+      "ordinal": 94,
+      "block": 8,
+      "agent": "cline",
+      "model": "ultra",
+      "task": "phase2.interval_scheduler",
+      "repetition": 1
+    },
+    {
+      "ordinal": 95,
+      "block": 8,
+      "agent": "deepseek",
+      "model": "lightning",
+      "task": "phase2.reconcile_event_ledger",
+      "repetition": 1
+    },
+    {
+      "ordinal": 96,
+      "block": 8,
+      "agent": "pi",
+      "model": "super",
+      "task": "phase2.resumable_import",
+      "repetition": 1
+    }
+  ]
+}
