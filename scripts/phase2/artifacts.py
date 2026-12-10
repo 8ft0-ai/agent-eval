@@ -1,0 +1,225 @@
+"""Phase 2 runner artefact intake and resumable independent grading.
+
+Only the trusted controller may bind a run and retrieve its artefacts. The
+candidate cannot access this ledger or private grader. No dispatch occurs
+here. Draft qualification and activated release ledgers are distinct.
+"""
+from contextlib import contextmanager
+import fcntl
+import json
+import re
+import tempfile
+from pathlib import Path
+from . import integration as p, release, scoring
+
+SYNTHETIC = "phase2_offline_artifact_v1"
+PRODUCTION = "phase2_candidate_v1"
+WORKFLOW = "Phase 2 candidate evaluation"
+TERMINAL = frozenset(("graded","ungradeable","execution_failed","telemetry_invalid","model_identity_unverified"))
+
+
+@contextmanager
+def lock(ledger):
+    ledger=Path(ledger).resolve()
+    if ledger.is_relative_to(p.ROOT):raise ValueError("Phase 2 ledger must remain owner-local")
+    ledger.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if ledger.stat().st_mode & 0o077:raise ValueError("ledger must be private")
+    with (ledger/".controller.lock").open("a") as stream:
+        fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield ledger
+
+
+def context(config,cell,approved_digest):
+    sha=release.validate(config,approved_digest=approved_digest)
+    ident=release.attempt_id(config,cell,approved_digest=approved_digest)
+    scope=PRODUCTION if config['dispatch_authorised'] else SYNTHETIC
+    return {"release_sha256":sha,"cell":cell,"attempt_id":ident,"scope":scope,"repository":config['repository'],
+            "runner_revision":config['runner_revision'],"fixture_sha256":config['task_revisions'][cell['task']],
+            "holdout_sha256":config['holdout_sha256'],"grader_revision":config['grader_revision']}
+
+
+def path_for(root,identity):
+    return root/(identity['attempt_id']+'.json')
+
+
+def load_record(root,identity):
+    path=path_for(root,identity)
+    if path.is_symlink() or not path.is_file():raise RuntimeError("HOLD: missing dispatch intent")
+    raw=path.read_bytes();record=json.loads(raw)
+    if p.canonical(record)!=raw or record.get('identity')!=identity or record.get('attempt_id')!=identity['attempt_id']:
+        raise RuntimeError("HOLD: conflicting dispatch intent")
+    return path,record
+
+
+def reserve(config,cell,ledger,*,approved_digest=None,baseline=0):
+    identity=context(config,cell,approved_digest)
+    if type(baseline) is not int or baseline<0:raise ValueError("invalid dispatch baseline")
+    with lock(ledger) as root:
+        path=path_for(root,identity)
+        if path.exists():
+            _,record=load_record(root,identity)
+            return False,record
+        # A previous unfinished intent must be reconciled, never skipped.
+        for prior in root.glob('*.json'):
+            existing=json.loads(prior.read_bytes())
+            if existing.get('identity',{}).get('release_sha256')!=identity['release_sha256']:
+                raise RuntimeError("HOLD: different release in ledger")
+            if existing.get('status') not in TERMINAL:
+                raise RuntimeError("HOLD: prior attempt unresolved")
+            p.verify_evidence(existing,p.evidence_paths(root,existing['attempt_id']))
+            if identity['scope']==PRODUCTION and not continuation_allowed(existing):
+                raise RuntimeError("HOLD: prior attempt requires scientific/operational disposition")
+        if identity['scope']==PRODUCTION:
+            done={json.loads(x.read_bytes())['identity']['cell']['ordinal'] for x in root.glob('*.json')}
+            if done!=set(range(1,cell['ordinal'])):raise RuntimeError("HOLD: frozen ordering violation")
+        record={'identity':identity,'attempt_id':identity['attempt_id'],'status':'dispatch_intent','dispatch_baseline':baseline}
+        p.persist(path,p.canonical(record))
+        return True,record
+
+
+def continuation_allowed(record):
+    return (record.get('status')=='graded' or
+            record.get('status')=='ungradeable' and record.get('reason')=='source_rejected' or
+            record.get('status')=='execution_failed' and record.get('reason')=='unclean_candidate_execution'
+            and record.get('termination_reason') in (None,'agent_timeout','request_budget_exhausted','phase2_output_cap_exceeded'))
+
+
+def validate_run(run,identity,baseline):
+    expected_event='workflow_dispatch' if identity['scope']==PRODUCTION else 'offline_synthetic'
+    if (type(run) is not dict or set(run)!={'id','event','head_sha','workflow','attempt','repository'}
+            or type(run['id']) is not int or run['id']<=baseline or type(run['attempt']) is not int or run['attempt']!=1
+            or run['event']!=expected_event or run['head_sha']!=identity['runner_revision']
+            or run['workflow']!=WORKFLOW or run['repository']!=identity['repository']):
+        raise ValueError("invalid trusted run provenance")
+    return str(run['id'])
+
+
+def bind_run(config,cell,ledger,run,*,approved_digest=None):
+    identity=context(config,cell,approved_digest)
+    with lock(ledger) as root:
+        path,record=load_record(root,identity)
+        run_id=validate_run(run,identity,record['dispatch_baseline'])
+        if 'run' in record:
+            if record['run']!=run:raise RuntimeError("HOLD: conflicting run binding")
+            return record
+        if record['status']!='dispatch_intent':raise RuntimeError("HOLD: invalid dispatch state")
+        record.update(run=run,run_id=run_id,status='running')
+        p.persist(path,p.canonical(record),replace=True)
+        return record
+
+
+def record_terminal(config,cell,ledger,terminal,*,approved_digest=None):
+    identity=context(config,cell,approved_digest)
+    with lock(ledger) as root:
+        path,record=load_record(root,identity)
+        if (record.get('run_id')!=str(terminal.get('id')) or terminal.get('status')!='completed'
+                or terminal.get('head_sha')!=identity['runner_revision'] or terminal.get('event')!='workflow_dispatch'
+                or terminal.get('conclusion') not in ('success','failure','cancelled','timed_out','skipped','action_required','startup_failure','stale','neutral')):
+            raise ValueError("invalid terminal workflow evidence")
+        old=record.get('workflow_conclusion')
+        if old is not None and old!=terminal['conclusion']:raise RuntimeError("HOLD: conflicting workflow terminal evidence")
+        record['workflow_conclusion']=terminal['conclusion']
+        p.persist(path,p.canonical(record),replace=True)
+        return record
+
+
+def candidate_artifact(receipt,telemetry,patch,identity,run_id):
+    """Shared runner-side source/telemetry artefact envelope, no private data."""
+    if type(receipt) is not dict or type(telemetry) is not bytes or len(telemetry)>160*1024:
+        raise ValueError("invalid candidate artifact")
+    p.validate_patch(patch)
+    for marker in (b'nvapi-',b'sk-or-',b'github_pat_'):
+        if marker in patch:raise ValueError("unsafe candidate artifact")
+    updated={**receipt,'scope':identity['scope'],'release_sha256':identity['release_sha256'],
+             'attempt_id':identity['attempt_id'],'run_id':str(run_id),'run_attempt':'1',
+             'fixture_sha256':identity['fixture_sha256'],'patch_sha256':p.digest(patch),
+             'telemetry_sha256':p.digest(telemetry)}
+    return {'run.json':p.canonical(updated),'telemetry.jsonl':telemetry,'result.patch':patch}
+
+
+def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_digest=None):
+    """Grade only a bound run; no executor callback and no repeated dispatch.
+
+    On review-pending, original artefacts stay immutable. Later calls use the
+    same bytes and may finish grading once independent evidence is available.
+    An already persisted observation is reconciled without regrading.
+    """
+    identity=context(config,cell,approved_digest)
+    scoring.validate_counts(counts)
+    with lock(ledger) as root:
+        path,record=load_record(root,identity)
+        staging=root/'incoming'/identity['attempt_id']
+        names={'run.json':65536,'telemetry.jsonl':160*1024,'result.patch':p.MAX_PATCH}
+        def stored():
+            expected=record.get('incoming_sha256')
+            if type(expected) is not dict or 'run.json' not in expected or not set(expected)<=set(names):
+                raise RuntimeError("HOLD: original runner artifact unavailable")
+            data={}
+            for name,digest in expected.items():
+                f=staging/name
+                if f.is_symlink() or not f.is_file() or f.stat().st_size>names[name]:raise RuntimeError("HOLD: invalid stored artifact")
+                data[name]=f.read_bytes()
+                if p.digest(data[name])!=digest:raise RuntimeError("HOLD: runner artifact changed")
+            if set(x.name for x in staging.iterdir())!=set(expected):raise RuntimeError("HOLD: unbound incoming artifact")
+            return data
+        if record['status'] in TERMINAL:
+            p.verify_evidence(record,p.evidence_paths(root,identity['attempt_id']))
+            stored()
+            return record
+        if record['status'] not in ('running','grading_pending') or 'run_id' not in record:
+            raise RuntimeError("HOLD: unresolved dispatch")
+        if identity['scope']==PRODUCTION and 'workflow_conclusion' not in record:
+            raise RuntimeError("HOLD: workflow terminal state unverified")
+        if artifact is not None:
+            if type(artifact) is not dict or 'run.json' not in artifact or not set(artifact)<=set(names):
+                raise ValueError("invalid candidate artifact")
+            for name,raw in artifact.items():
+                if type(raw) is not bytes or len(raw)>names[name]:raise ValueError("oversized candidate artifact")
+            receipt=json.loads(artifact['run.json'])
+            if p.canonical(receipt)!=artifact['run.json']:raise ValueError("noncanonical runner receipt")
+            if 'result.patch' in artifact:
+                p.validate_patch(artifact['result.patch'])
+                if any(marker in artifact['result.patch'] for marker in (b'nvapi-',b'sk-or-',b'github_pat_')):
+                    raise ValueError("unsafe candidate artifact")
+            elif receipt.get('clean_exit') is True and not receipt.get('patch_withheld'):
+                raise ValueError("HOLD: expected source artifact missing")
+            if 'telemetry.jsonl' not in artifact and not receipt.get('telemetry_error'):
+                raise ValueError("HOLD: expected telemetry missing")
+            hashes={name:p.digest(raw) for name,raw in artifact.items()}
+            if 'incoming_sha256' in record and record['incoming_sha256']!=hashes:raise RuntimeError("HOLD: runner artifact changed")
+            for name,raw in artifact.items():p.persist(staging/name,raw)
+            record['incoming_sha256']=hashes
+        data=stored()
+        receipt=json.loads(data['run.json']);raw=data.get('telemetry.jsonl',b'');patch=data.get('result.patch')
+        if p.canonical(receipt)!=data['run.json']:raise ValueError("noncanonical stored receipt")
+        record['expected_counts']=dict(counts) if 'expected_counts' not in record else record['expected_counts']
+        if record['expected_counts']!=counts:raise RuntimeError("HOLD: frozen assertion count changed")
+        record['status']='grading_pending'
+        p.persist(path,p.canonical(record),replace=True)
+        binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
+            'fixture_sha256':identity['fixture_sha256'],'patch_sha256':'0'*64,
+            'holdout_sha256':identity['holdout_sha256'],'grader_revision':identity['grader_revision']})
+        paths=p.evidence_paths(root,identity['attempt_id'])
+        extra={'release_sha256':identity['release_sha256'],'fixture_sha256':identity['fixture_sha256'],'run_attempt':'1'}
+        route=None
+        if identity['scope']==PRODUCTION:
+            extra['environment_sha256']=config['harness_environment_receipts'][cell['agent']]['environment_sha256']
+            route=config['route_identity_receipts'][cell['model']]
+        if paths['observation_sha256'].is_symlink():raise RuntimeError('HOLD: unsafe stored observation')
+        if paths['observation_sha256'].is_file():
+            previous=json.loads(paths['observation_sha256'].read_bytes())
+            evaluate=lambda *_:previous
+        else:evaluate=grader
+        try:
+            with tempfile.TemporaryDirectory(prefix='phase2-artifact-grade-') as tmp:
+                result=p._collect(master,cell,receipt,raw,patch,Path(tmp),binding,counts,evaluate,
+                    identity['runner_revision'],paths,record,scope=identity['scope'],run_id=record['run_id'],
+                    extra_identity=extra,limits=config['limits'],route_receipt=route)
+        except scoring.ReviewPending:
+            # The grader has not decided an outcome. No new candidate execution.
+            p.persist(path,p.canonical(record),replace=True)
+            return record
+        record.update(result)
+        p.verify_evidence(record,paths)
+        p.persist(path,p.canonical(record),replace=True)
+        return record

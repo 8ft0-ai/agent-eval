@@ -1207,6 +1207,13 @@ def phase2_offline_cell(cell, **kwargs):
     return integration.offline_cell(sys.modules[__name__], cell, **kwargs)
 
 
+def phase2_candidate_cell(config, cell, ledger, counts, grader, **activation):
+    """Separate future owner-activated candidate workflow; never called by #5."""
+    sys.path.insert(0, str(ROOT))
+    from scripts.phase2 import controller
+    return controller.run_cell(sys.modules[__name__], config, cell, ledger, counts, grader, **activation)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--agents", default="opencode")

@@ -57,3 +57,14 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             run_capped([sys.executable,"-c","import time;time.sleep(30)"],b"",start+0.15)
         self.assertLess(time.monotonic()-start,4)
+
+    def test_phase2_agent_output_cap(self):
+        import threading
+        from scripts.phase2.transport import run_agent_capped
+        rc,out,reason=run_agent_capped([sys.executable,"-c","print('x'*1000000)"],os.environ,threading.Event(),3,output_cap=1000)
+        self.assertEqual((rc,len(out),reason),(127,1000,"phase2_output_cap_exceeded"))
+    def test_phase2_agent_deadline(self):
+        import threading
+        from scripts.phase2.transport import run_agent_capped
+        rc,out,reason=run_agent_capped([sys.executable,"-c","import time;time.sleep(30)"],os.environ,threading.Event(),0.2)
+        self.assertEqual((rc,reason),(124,"agent_timeout"))

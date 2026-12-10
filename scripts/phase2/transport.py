@@ -127,3 +127,42 @@ def run_capped(args, raw, deadline, limit=1_500_000):
             proc.wait(timeout=3)
         proc.stdin.close()
         proc.stdout.close()
+
+
+def run_agent_capped(args, env, budget_event, timeout, *, provider_hold_event=None, output_cap=4*1024*1024):
+    """Phase 2 only: bound agent stdout, wall time and process-group cleanup."""
+    import signal
+    import subprocess
+    proc=subprocess.Popen(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT,start_new_session=True)
+    out=bytearray();deadline=time.monotonic()+timeout;reason=None
+    try:
+        fd=proc.stdout.fileno();os.set_blocking(fd,False)
+        while True:
+            left=deadline-time.monotonic()
+            if provider_hold_event is not None and provider_hold_event.is_set():reason='provider_transient_exhausted';break
+            if budget_event.is_set():reason='request_budget_exhausted';break
+            if left<=0:reason='agent_timeout';break
+            if not select.select([fd],[],[],min(left,0.25))[0]:continue
+            try:data=os.read(fd,min(65536,output_cap+1-len(out)))
+            except BlockingIOError:continue
+            if not data:
+                try:return proc.wait(timeout=max(0,deadline-time.monotonic())),bytes(out),None
+                except subprocess.TimeoutExpired:reason='agent_timeout';break
+            out.extend(data)
+            if len(out)>output_cap:reason='phase2_output_cap_exceeded';break
+        return {'provider_transient_exhausted':126,'request_budget_exhausted':125,
+                'agent_timeout':124,'phase2_output_cap_exceeded':127}[reason],bytes(out[:output_cap]),reason
+    finally:
+        if reason is not None or proc.poll() is None:
+            try:os.killpg(proc.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
+            try:proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                try:os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+                proc.wait(timeout=3)
+            # A leader can exit before its descendants; still close the group.
+            try:os.killpg(proc.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+        proc.stdout.close()

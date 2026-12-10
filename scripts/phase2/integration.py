@@ -289,12 +289,15 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
     persist(path, canonical(record), replace=True)
     return record
 
-def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, runner, paths, record):
+def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, runner, paths, record,
+             *, scope="offline_synthetic_v1", run_id=None, extra_identity=None, limits=None,
+             route_receipt=None):
     model = ROUTES[cell["model"]]
-    expected = {"scope": "offline_synthetic_v1", "agent": cell["agent"], "task": cell["task"],
+    expected = {"scope": scope, "agent": cell["agent"], "task": cell["task"],
                 "model_profile": cell["model"], "source_revision": runner,
                 "provider": "NVIDIA", "requested_model": model, "version": VERSIONS[cell["agent"]],
-                "attempt_id": binding["attempt_id"], "run_id": binding["attempt_id"]}
+                "attempt_id": binding["attempt_id"], "run_id": run_id or binding["attempt_id"],
+                **(extra_identity or {})}
     if any(receipt.get(k) != v for k,v in expected.items()):
         return {"status": "execution_failed", "reason": "receipt_identity_mismatch"}
     if receipt.get("telemetry_schema_version") != "agent_eval_v2":
@@ -308,8 +311,25 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
                 or [x["status"] for x in llm] != receipt["provider_statuses"]
                 or sorted({x["served_model"] for x in llm if x["served_model"]}) != receipt["reported_models"]):
             raise ValueError("receipt ledger mismatch")
+        if limits is not None:
+            execution=[x for x in ev if x['event_type']=='agent' and x['data'].get('phase')=='execution']
+            end=[x for x in ev if x['event_type']=='agent' and x['data'].get('phase') in ('completion','termination')]
+            clean=receipt.get('clean_exit')
+            if (type(clean) is not bool or len(execution)!=1 or len(end)!=1
+                    or execution[0]['data'].get('exit_code')!=receipt.get('agent_exit')
+                    or execution[0]['data'].get('outcome')!=('ok' if clean else 'failed')
+                    or end[0]['data'].get('phase')!=('completion' if clean else 'termination')
+                    or end[0]['data'].get('outcome')!=('ok' if clean else 'failed')):
+                raise ValueError('Phase 2 lifecycle mismatch')
         metrics = master.aggregate_telemetry(ev)
-        metadata = master.execution_metadata(receipt)
+        if limits is not None and receipt.get("termination_reason") in ("provider_transient_exhausted","phase2_output_cap_exceeded"):
+            reason=receipt["termination_reason"]
+            code={"provider_transient_exhausted":126,"phase2_output_cap_exceeded":127}[reason]
+            if receipt.get("agent_exit") != code or receipt.get("clean_exit") is not False:
+                raise ValueError("inconsistent Phase 2 termination")
+            metadata = {"agent_exit":code,"termination_reason":reason}
+        else:
+            metadata = master.execution_metadata(receipt)
     except (ValueError, KeyError, TypeError, RuntimeError):
         return {"status":"telemetry_invalid", "reason":"receipt_validation"}
     # Persist validated bytes before any grading and before the terminal receipt.
@@ -318,6 +338,8 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
         persist(paths[key], data)
         record[key] = digest(data)
     result = {"telemetry_metrics": metrics, "telemetry_sha256": digest(raw), **metadata}
+    if limits is not None and not llm:
+        return {**result,"status":"execution_failed","reason":"no_provider_requests"}
     # Prospective Phase 2 policy, without claiming the historical DeepSeek ref.
     served = receipt["reported_models"]
     qualification = "model_identity_unverified"
@@ -327,12 +349,30 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
           and receipt.get("model_identity_policy") == master.IDENTITY_POLICY):
         qualification = "provider_route_alias_checkpoint_unverified"
     result["model_identity_qualification"] = qualification
+    if route_receipt is not None and (served != [route_receipt["served_model"]]
+            or qualification != route_receipt["qualification"]):
+        result["model_identity_qualification"] = qualification = "model_identity_unverified"
     if qualification == "model_identity_unverified":
         return {**result, "status":"model_identity_unverified"}
     if receipt["upstream_requests"] and metrics["reported_total_tokens"] is None:
         return {**result, "status":"telemetry_invalid", "reason":"usage_incomplete"}
+    if limits is not None:
+        duration = receipt.get("agent_duration_seconds")
+        if (type(duration) not in (int,float) or not 0 <= duration <= limits["agent_timeout_seconds"]+5
+                or receipt["upstream_requests"] > limits["provider_request_cap"]
+                or metrics["reported_total_tokens"] is None
+                or metrics["reported_total_tokens"] > limits["reported_token_cap"]
+                or receipt.get("phase2_budget_reason") not in (None,"token_cap_reached")):
+            return {**result,"status":"execution_failed","reason":"phase2_budget_or_accounting"}
+        if any(x["error"] is not None and x["status"] not in (429,503) for x in llm):
+            return {**result,"status":"execution_failed","reason":"provider_transport"}
+    if limits is not None and (metadata.get("termination_reason")=="provider_transient_exhausted"
+            or receipt.get("transport_failure_types")):
+        return {**result,"status":"execution_failed","reason":"provider_transport"}
     if not llm or receipt.get("clean_exit") is not True or metadata["agent_exit"] != 0:
-        return {**result, "status":"execution_failed", "reason":"unclean_synthetic_execution"}
+        return {**result, "status":"execution_failed", "reason":"unclean_synthetic_execution" if limits is None else "unclean_candidate_execution"}
+    if limits is not None and patch is None and receipt.get("patch_withheld")=="phase2_source_rejected":
+        return {**result,"status":"ungradeable","reason":"source_rejected"}
     try:
         # Candidate artefacts cross this boundary as bytes, never as a checkout
         # or executable grader. Reconstruct independently from pinned inputs.
