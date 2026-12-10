@@ -156,6 +156,65 @@ def apply_patch(task, raw, dest):
         raise ValueError("noncanonical or out-of-scope patch")
     return dest
 
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def persist(path, raw, *, replace=False):
+    """Durable publication; immutable evidence must never be overwritten."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.parent.is_symlink() or path.is_symlink():
+        raise RuntimeError("HOLD: unsafe evidence path")
+    if path.exists() and not replace:
+        if not path.is_file() or path.read_bytes() != raw:
+            raise RuntimeError("HOLD: immutable evidence conflict")
+        return
+    fd, name = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
+    temp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        if replace:
+            os.replace(temp, path)
+        else:
+            try:
+                os.link(temp, path)
+            except FileExistsError:
+                if path.is_symlink() or not path.is_file() or path.read_bytes() != raw:
+                    raise RuntimeError("HOLD: immutable evidence conflict")
+        sync_dir(path.parent)
+        sync_dir(path.parent.parent)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def evidence_paths(ledger, ident):
+    return {"patch_sha256": ledger/"patches"/(ident+".patch"),
+            "telemetry_sha256": ledger/"telemetry"/(ident+".jsonl"),
+            "runner_receipt_sha256": ledger/"runner_receipts"/(ident+".json"),
+            "observation_sha256": ledger/"observations"/(ident+".json")}
+
+
+def verify_evidence(record, paths):
+    for key, path in paths.items():
+        expected = record.get(key)
+        if expected is None:
+            if path.exists() or path.is_symlink():
+                raise RuntimeError("HOLD: unbound evidence")
+        elif (path.is_symlink() or not path.is_file() or digest(path.read_bytes()) != expected):
+            raise RuntimeError("HOLD: missing or conflicting evidence")
+    if record.get("status") not in {"graded", "ungradeable", "execution_failed", "telemetry_invalid", "model_identity_unverified"}:
+        raise RuntimeError("HOLD: invalid terminal evidence state")
+    if record.get("status") == "graded" and any(record.get(k) is None for k in paths):
+        raise RuntimeError("HOLD: incomplete graded evidence")
+
+
 def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revision,
                  expected_counts, executor, grader, ledger):
     """Serial synthetic run through source collection and external score validation.
@@ -167,9 +226,10 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
         raise ValueError("invalid offline cell identity")
     scoring.validate_counts(expected_counts)
     task = cell["task"]
-    identity = {"scope": "offline_synthetic_v1", "cell": cell, "design": DESIGN,
+    identity = {"scope": "offline_synthetic_v1", "evidence_schema": 2, "cell": cell, "design": DESIGN,
                 "runner_revision": runner_revision, "fixture_sha256": fixture_digest(task),
-                "holdout_sha256": holdout_sha256, "grader_revision": grader_revision}
+                "holdout_sha256": holdout_sha256, "grader_revision": grader_revision,
+                "expected_counts": dict(expected_counts)}
     ident = digest(canonical(identity))[:24]
     binding = scoring.validate_binding({"task": task, "attempt_id": ident,
                  "fixture_sha256": identity["fixture_sha256"], "patch_sha256": "0"*64,
@@ -179,6 +239,7 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
         raise ValueError("offline ledger must be separate from repository")
     ledger.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = ledger/(ident+".json")
+    paths = evidence_paths(ledger, ident)
     record = {"identity": identity, "attempt_id": ident, "status": "dispatch_intent"}
     try:
         with path.open("x") as f:
@@ -187,9 +248,29 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
             os.fsync(f.fileno())
     except FileExistsError:
         old = json.loads(path.read_text())
-        if old.get("identity") != identity or old.get("attempt_id") != ident or old.get("status") == "dispatch_intent":
-            raise RuntimeError("HOLD: unresolved or conflicting offline intent")
+        if old.get("identity") != identity or old.get("attempt_id") != ident:
+            raise RuntimeError("HOLD: conflicting offline intent")
+        if old.get("status") == "dispatch_intent":
+            if not all(p.is_file() and not p.is_symlink() for p in paths.values()):
+                raise RuntimeError("HOLD: unresolved offline intent")
+            # Only a complete already-recorded observation can be reconciled.
+            # Revalidate original inputs and score arithmetic; never dispatch or
+            # invoke the external evaluator again. Preserve intent on failure.
+            stored = json.loads(paths["observation_sha256"].read_bytes())
+            receipt = json.loads(paths["runner_receipt_sha256"].read_bytes())
+            raw = paths["telemetry_sha256"].read_bytes()
+            patch = paths["patch_sha256"].read_bytes()
+            with tempfile.TemporaryDirectory(prefix="phase2-reconcile-") as tmp:
+                record.update(_collect(master, cell, receipt, raw, patch, Path(tmp),
+                    binding, expected_counts, lambda *_: stored, runner_revision, paths, record))
+            if "grade" not in record:
+                raise RuntimeError("HOLD: unresolved offline observation")
+            verify_evidence(record, paths)
+            persist(path, canonical(record), replace=True)
+            return record
+        verify_evidence(old, paths)
         return old
+    sync_dir(ledger)
     try:
         with tempfile.TemporaryDirectory(prefix="phase2-offline-") as tmp:
             base = Path(tmp)
@@ -200,19 +281,15 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
                 record.update(status="execution_failed", reason="synthetic_timeout")
             else:
                 record.update(_collect(master, cell, receipt, telemetry, patch, base,
-                                       binding, expected_counts, grader, runner_revision))
+                                       binding, expected_counts, grader, runner_revision, paths, record))
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         record.update(status="ungradeable", reason="offline_validation_failure",
                       failure_type=type(exc).__name__)
-    temp = path.with_suffix(".tmp")
-    with temp.open("x") as f:
-        json.dump(record, f, sort_keys=True)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(temp, path)
+    verify_evidence(record, paths)
+    persist(path, canonical(record), replace=True)
     return record
 
-def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, runner):
+def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, runner, paths, record):
     model = ROUTES[cell["model"]]
     expected = {"scope": "offline_synthetic_v1", "agent": cell["agent"], "task": cell["task"],
                 "model_profile": cell["model"], "source_revision": runner,
@@ -235,6 +312,11 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
         metadata = master.execution_metadata(receipt)
     except (ValueError, KeyError, TypeError, RuntimeError):
         return {"status":"telemetry_invalid", "reason":"receipt_validation"}
+    # Persist validated bytes before any grading and before the terminal receipt.
+    # Never publish unsafe raw inputs or private case details.
+    for key, data in (("telemetry_sha256", raw), ("runner_receipt_sha256", canonical(receipt))):
+        persist(paths[key], data)
+        record[key] = digest(data)
     result = {"telemetry_metrics": metrics, "telemetry_sha256": digest(raw), **metadata}
     # Prospective Phase 2 policy, without claiming the historical DeepSeek ref.
     served = receipt["reported_models"]
@@ -259,10 +341,15 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
         clean = apply_patch(cell["task"], patch, base/"external-source")
     except (ValueError, OSError, subprocess.SubprocessError):
         return {**result, "status":"ungradeable", "reason":"invalid_source"}
+    persist(paths["patch_sha256"], patch)
+    record["patch_sha256"] = digest(patch)
     binding = dict(binding, patch_sha256=digest(patch))
     try:
         observation = grader(binding, clean)
         grade = scoring.score_observation(observation, binding, counts)
+        raw_observation = canonical(observation)
+        persist(paths["observation_sha256"], raw_observation)
+        record["observation_sha256"] = digest(raw_observation)
     except TimeoutError:
         return {**result, "status":"ungradeable", "reason":"timeout", "patch_sha256":binding["patch_sha256"]}
     except (ValueError, OSError, RuntimeError):

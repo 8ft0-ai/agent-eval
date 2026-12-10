@@ -113,6 +113,48 @@ class OfflineIntegration(unittest.TestCase):
         def forbidden(*args):self.fail("terminal cell redispatched")
         self.assertEqual(self.run_cell(forbidden,forbidden),record)
         self.assertEqual(len(list((self.root/"receipts").glob("*.json"))),1)
+    def test_durable_evidence_and_tamper(self):
+        r=self.run_cell()
+        paths=p.evidence_paths(self.root/"receipts",r["attempt_id"])
+        for key,path in paths.items():
+            self.assertEqual(p.digest(path.read_bytes()),r[key])
+        paths["patch_sha256"].write_bytes(b"tampered")
+        with self.assertRaisesRegex(RuntimeError,"conflicting evidence"):
+            self.run_cell()
+    def test_interrupted_grader_retains_inputs_without_redispatch(self):
+        def stopped(*args):raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):self.run_cell(grader=stopped)
+        ledger=self.root/"receipts"
+        r=json.loads(next(ledger.glob("*.json")).read_text())
+        paths=p.evidence_paths(ledger,r["attempt_id"])
+        self.assertTrue(all(paths[k].is_file() for k in paths if k!="observation_sha256"))
+        with self.assertRaisesRegex(RuntimeError,"unresolved"):
+            self.run_cell()
+    def test_terminal_reconciliation_without_execution(self):
+        from unittest.mock import patch
+        original=p.persist
+        def interrupted(path,raw,**kw):
+            if kw.get("replace"):raise KeyboardInterrupt
+            return original(path,raw,**kw)
+        with patch.object(p,"persist",interrupted):
+            with self.assertRaises(KeyboardInterrupt):self.run_cell()
+        def forbidden(*args):self.fail("attempt was repeated")
+        r=self.run_cell(forbidden,forbidden)
+        self.assertEqual(r["status"],"graded")
+        self.assertEqual(r["grade"]["score"],100)
+        self.assertEqual(self.run_cell(forbidden,forbidden),r)
+    def test_empty_patch_evidence(self):
+        def empty(work,cell,runner,ident):
+            r,raw,_=synthetic(work,cell,runner,ident)
+            source=next(x for x in work.glob("*.py") if p.source_name(x.name))
+            source.write_text(source.read_text().removesuffix("\n# synthetic change\n"))
+            patch=p.collect_patch(cell["task"],work)
+            self.assertEqual(patch,b"")
+            r["patch_sha256"]=p.digest(patch)
+            return r,raw,patch
+        r=self.run_cell(executor=empty)
+        self.assertEqual(r["status"],"graded")
+        self.assertEqual(p.evidence_paths(self.root/"receipts",r["attempt_id"])["patch_sha256"].read_bytes(),b"")
     def test_receipt_identity_and_usage(self):
         for option,expected in (({"missing_usage":True},"telemetry_invalid"),
                                 ({"wrong_model":True},"model_identity_unverified")):

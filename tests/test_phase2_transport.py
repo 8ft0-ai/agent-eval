@@ -1,0 +1,59 @@
+import os
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.phase2.transport import BoundedObservations, write_json_line, run_capped
+
+
+class TransportTests(unittest.TestCase):
+    def test_writes_json_and_restores_mode(self):
+        r,w=os.pipe()
+        with os.fdopen(r,'rb') as reader, os.fdopen(w,'wb') as writer:
+            write_json_line(writer,{'x':1},time.monotonic()+1)
+            self.assertEqual(reader.readline(),b'{"x": 1}\n')
+            self.assertTrue(os.get_blocking(writer.fileno()))
+
+    def test_full_pipe_deadline(self):
+        r,w=os.pipe()
+        with os.fdopen(r,'rb') as reader, os.fdopen(w,'wb') as writer:
+            started=time.monotonic()
+            with self.assertRaises(TimeoutError):
+                write_json_line(writer,{'x':'a'*500000},started+0.1)
+            self.assertLess(time.monotonic()-started,2)
+            self.assertTrue(os.get_blocking(writer.fileno()))
+
+    def test_size_cap_before_write(self):
+        r,w=os.pipe()
+        with os.fdopen(r,'rb') as reader, os.fdopen(w,'wb') as writer:
+            with self.assertRaises(ValueError):
+                write_json_line(writer,{'x':'a'*1000000},time.monotonic()+1)
+
+    def test_shared_deadline_and_cleanup(self):
+        class Base:
+            def observe(self,*args):
+                self.seen=self.deadline(30)
+                raise TimeoutError
+        class Adapter(BoundedObservations,Base):pass
+        a=Adapter(); a.cell_deadline=time.monotonic()+0.5
+        with self.assertRaises(TimeoutError):a.observe('synthetic',[])
+        self.assertLessEqual(a.seen,a.cell_deadline)
+        self.assertIsNone(a.observation_deadline)
+        a.cell_deadline=time.monotonic()-1
+        with self.assertRaises(TimeoutError):a.observe('synthetic',[])
+
+    def test_helper_roundtrip(self):
+        raw=b"x"*100000
+        self.assertEqual(run_capped([sys.executable,"-c","import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())"],raw,time.monotonic()+3),raw)
+
+    def test_helper_output_cap(self):
+        with self.assertRaisesRegex(ValueError,"output exceeds"):
+            run_capped([sys.executable,"-c","print('x'*1000000)"],b"",time.monotonic()+3,limit=1000)
+
+    def test_helper_timeout(self):
+        start=time.monotonic()
+        with self.assertRaises(TimeoutError):
+            run_capped([sys.executable,"-c","import time;time.sleep(30)"],b"",start+0.15)
+        self.assertLess(time.monotonic()-start,4)
