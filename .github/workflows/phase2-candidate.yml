@@ -37,6 +37,8 @@ jobs:
         agent: [pi, cline, opencode, deepseek]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      PHASE2_LOCKED_INSTALL: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -77,6 +79,7 @@ jobs:
       group: standalone-eval
       cancel-in-progress: false
     env:
+      PHASE2_LOCKED_INSTALL: '1'
       PHASE2_RELEASE_JSON: ${{ inputs.release_json }}
       PHASE2_APPROVED_RELEASE_SHA256: ${{ vars.PHASE2_APPROVED_RELEASE_SHA256 }}
       PHASE2_APPROVED_MAX_ORDINAL: ${{ vars.PHASE2_APPROVED_MAX_ORDINAL }}

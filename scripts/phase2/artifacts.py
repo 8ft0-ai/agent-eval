@@ -51,8 +51,69 @@ def load_record(root,identity):
     return path,record
 
 
-def reserve(config,cell,ledger,*,approved_digest=None,baseline=0):
+def verify_recovery(config, prior):
+    """Verify an owner-approved initial-window pre-inference recovery.
+
+    Original ledger records and evidence remain in their original release;
+    never copy a scored record into the new release or grade it again.
+    prior is trusted owner-local (old config, old ledger, frozen failure proof).
+    """
+    recovery=config.get('recovery')
+    if recovery is None:
+        if prior is not None:raise ValueError("unexpected predecessor")
+        return
+    if not isinstance(prior,tuple) or len(prior)!=3:
+        raise ValueError("HOLD: original release and failure evidence required")
+    old,old_ledger,proof=prior
+    digest=recovery['previous_release_sha256']
+    release.validate(old,approved_digest=digest)
+    if 'recovery' in old or old['runner_revision']==config['runner_revision']:
+        raise ValueError("HOLD: invalid original release")
+    changed={'runner_revision','grader_release_sha256','recovery'}
+    if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
+        raise ValueError("HOLD: recovery changes frozen experimental inputs")
+    if type(proof) is not bytes or p.digest(proof)!=recovery['failure_sha256']:
+        raise ValueError("HOLD: pre-inference failure proof changed")
+    failure=json.loads(proof)
+    if (p.canonical(failure)!=proof or type(failure) is not dict or
+            set(failure)!={'run_id','runner_revision','reason','job_log_sha256'} or
+            failure['runner_revision']!=old['runner_revision'] or
+            failure['reason']!='pre_inference_environment_mismatch' or
+            not release.hex_value(failure['job_log_sha256'],64)):
+        raise ValueError("HOLD: invalid pre-inference failure proof")
+    root=Path(old_ledger).resolve()
+    if root.is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
+        raise ValueError("HOLD: invalid original ledger")
+    start=recovery['first_ordinal']
+    hashes={}
+    for ordinal in range(1,start+1):
+        identity=context(old,release.cell_at(ordinal),digest)
+        path,record=load_record(root,identity)
+        hashes[path.name]=p.digest(path.read_bytes())
+        if ordinal<start:
+            if not continuation_allowed(record):raise ValueError("HOLD: prior outcome unresolved")
+            p.verify_evidence(record,p.evidence_paths(root,identity['attempt_id']))
+            incoming=root/'incoming'/identity['attempt_id']
+            expected=record.get('incoming_sha256')
+            if (not isinstance(expected,dict) or not expected or
+                    set(expected)!=set(f.name for f in incoming.iterdir())):
+                raise ValueError("HOLD: prior artefact missing")
+            for name,sha in expected.items():
+                f=incoming/name
+                if f.is_symlink() or not f.is_file() or p.digest(f.read_bytes())!=sha:
+                    raise ValueError("HOLD: prior artefact changed")
+        elif (record.get('status')!='running' or record.get('workflow_conclusion')!='failure'
+                or record.get('run_id')!=failure['run_id'] or record.get('incoming_sha256') is not None
+                or (root/'incoming'/identity['attempt_id']).exists()
+                or any(f.exists() or f.is_symlink() for f in p.evidence_paths(root,identity['attempt_id']).values())):
+            raise ValueError("HOLD: prior failure not eligible for pre-inference recovery")
+    if set(hashes)!=set(f.name for f in root.glob('*.json')) or p.digest(p.canonical(hashes))!=recovery['ledger_sha256']:
+        raise ValueError("HOLD: original ledger differs from approved recovery")
+
+
+def reserve(config,cell,ledger,*,approved_digest=None,baseline=0,prior=None):
     identity=context(config,cell,approved_digest)
+    verify_recovery(config,prior)
     if type(baseline) is not int or baseline<0:raise ValueError("invalid dispatch baseline")
     with lock(ledger) as root:
         path=path_for(root,identity)
@@ -71,7 +132,7 @@ def reserve(config,cell,ledger,*,approved_digest=None,baseline=0):
                 raise RuntimeError("HOLD: prior attempt requires scientific/operational disposition")
         if identity['scope']==PRODUCTION:
             done={json.loads(x.read_bytes())['identity']['cell']['ordinal'] for x in root.glob('*.json')}
-            if done!=set(range(1,cell['ordinal'])):raise RuntimeError("HOLD: frozen ordering violation")
+            if done!=set(range(release.first_ordinal(config),cell['ordinal'])):raise RuntimeError("HOLD: frozen ordering violation")
         record={'identity':identity,'attempt_id':identity['attempt_id'],'status':'dispatch_intent','dispatch_baseline':baseline}
         p.persist(path,p.canonical(record))
         return True,record

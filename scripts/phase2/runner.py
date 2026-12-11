@@ -21,8 +21,9 @@ def activation(env):
     if not re.fullmatch(r'[1-9][0-9]?',ordinal) or not re.fullmatch(r'[1-9][0-9]?',maximum):
         raise ValueError('invalid bounded release window')
     ordinal,maximum=int(ordinal),int(maximum)
-    if maximum>96 or maximum%12 or not maximum-12<ordinal<=maximum:
+    if maximum>96 or maximum%12 or not max(maximum-11,release.first_ordinal(config))<=ordinal<=maximum:
         raise ValueError('HOLD: cell outside approved twelve-cell window')
+    if 'recovery' in config and maximum!=12:raise ValueError('HOLD: recovery limited to initial window')
     cell=release.cell_at(ordinal);identity=artifacts.context(config,cell,approved)
     if (env.get('PHASE2_ATTEMPT_ID')!=identity['attempt_id'] or env.get('GITHUB_RUN_ATTEMPT')!='1'
             or not re.fullmatch(r'[1-9][0-9]*',env.get('GITHUB_RUN_ID',''))):

@@ -74,9 +74,20 @@ def draft(runner, holdout, grader, repository="8ft0-ai/agent-eval"):
             "route_identity_receipts": None, "limits": dict(LIMITS)}
 
 
+def first_ordinal(config):
+    return config.get('recovery', {}).get('first_ordinal', 1)
+
+
 def validate(config, *, runner=None, approved_digest=None):
-    if type(config) is not dict or set(config)!=set(draft(None,None,None)):
+    fields=set(draft(None,None,None))
+    if type(config) is not dict or set(config) not in (fields, fields|{'recovery'}):
         raise ValueError("invalid release fields")
+    if 'recovery' in config:
+        recovery=config['recovery']
+        if (type(recovery) is not dict or set(recovery)!={'previous_release_sha256','ledger_sha256','failure_sha256','first_ordinal'}
+                or any(not hex_value(recovery[k],64) for k in ('previous_release_sha256','ledger_sha256','failure_sha256'))
+                or type(recovery['first_ordinal']) is not int or not 2<=recovery['first_ordinal']<=12):
+            raise ValueError("invalid initial-window recovery binding")
     d=draft(config['runner_revision'],config['holdout_sha256'],config['grader_revision'],config['repository'])
     if type(config['repository']) is not str or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",config['repository']):raise ValueError("invalid owning repository")
     for key in ("schema","design_revision","manifest_blob","ordered_cells_sha256","task_revisions","limits"):
@@ -119,7 +130,7 @@ def cell_at(ordinal):
 
 def attempt_id(config, cell, *, approved_digest=None):
     digest=validate(config,approved_digest=approved_digest)
-    if cell not in p.plan():raise ValueError("invalid release cell")
+    if cell not in p.plan() or cell["ordinal"]<first_ordinal(config):raise ValueError("invalid release cell")
     return p.digest(p.canonical({"release_sha256":digest,"cell":cell}))[:24]
 
 

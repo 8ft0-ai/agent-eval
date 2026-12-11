@@ -80,3 +80,56 @@ class ControllerTests(unittest.TestCase):
         with patch.object(c.subprocess,'run') as dispatch:
             with self.assertRaises(ValueError):c.run_cell(None,cfg,r.cell_at(1),self.root/'ledger',{},None,approved_digest=None,max_ordinal=12,ref='phase2-release-test')
             dispatch.assert_not_called()
+
+    def test_pre_inference_recovery_preserves_prior_records_and_order(self):
+        from copy import deepcopy
+        old,old_sha=frozen()
+        old_ledger=self.root/'original'
+        first=r.cell_at(1);second=r.cell_at(2)
+        one=a.context(old,first,old_sha);two=a.context(old,second,old_sha)
+        old_ledger.mkdir(mode=0o700)
+        completed={'identity':one,'attempt_id':one['attempt_id'],'status':'graded',
+                   'run_id':'101','workflow_conclusion':'success','grade':{'score':25}}
+        for key,path in p.evidence_paths(old_ledger,one['attempt_id']).items():
+            raw=key.encode();p.persist(path,raw);completed[key]=p.digest(raw)
+        raw=b'synthetic original artifact'
+        p.persist(old_ledger/'incoming'/one['attempt_id']/'run.json',raw)
+        completed['incoming_sha256']={'run.json':p.digest(raw)}
+        failed={'identity':two,'attempt_id':two['attempt_id'],'status':'running',
+                'run_id':'102','workflow_conclusion':'failure'}
+        for identity,record in ((one,completed),(two,failed)):
+            p.persist(a.path_for(old_ledger,identity),p.canonical(record))
+        hashes={x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')}
+        proof=p.canonical({'run_id':'102','runner_revision':old['runner_revision'],
+                'reason':'pre_inference_environment_mismatch','job_log_sha256':'7'*64})
+        cfg=deepcopy(old);cfg.update(runner_revision='a'*40,grader_release_sha256='b'*64,
+                recovery={'previous_release_sha256':old_sha,'ledger_sha256':p.digest(p.canonical(hashes)),
+                          'failure_sha256':p.digest(proof),'first_ordinal':2})
+        sha=p.digest(p.canonical(cfg));prior=(old,old_ledger,proof)
+        new_ledger=self.root/'recovery'
+        a.verify_recovery(cfg,prior)
+        with self.assertRaises(ValueError):a.reserve(cfg,first,new_ledger,approved_digest=sha,prior=prior)
+        with self.assertRaises(ValueError):a.reserve(cfg,second,new_ledger,approved_digest=sha)
+        with self.assertRaises(ValueError):a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=(old,old_ledger,proof+b' '))
+        with self.assertRaises(RuntimeError):a.reserve(cfg,r.cell_at(3),new_ledger,approved_digest=sha,prior=prior)
+        self.assertTrue(a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertFalse(a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertEqual({x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')},hashes)
+        changed=deepcopy(cfg);changed['harness_environment_receipts']['pi']['environment_sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'changes frozen'):
+            a.verify_recovery(changed,prior)
+        (old_ledger/'incoming'/one['attempt_id']/'run.json').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError,'artefact changed'):
+            a.verify_recovery(cfg,prior)
+
+    def test_recovery_preflight_cannot_repeat_completed_prefix_or_extend_window(self):
+        cfg,old_sha=frozen()
+        cfg['recovery']={'previous_release_sha256':'a'*64,'ledger_sha256':'b'*64,
+                         'failure_sha256':'c'*64,'first_ordinal':2}
+        sha=p.digest(p.canonical(cfg));cell=r.cell_at(2)
+        env=dict(self.env,PHASE2_RELEASE_JSON=p.canonical(cfg).decode(),
+                PHASE2_APPROVED_RELEASE_SHA256=sha,PHASE2_ORDINAL='2',
+                PHASE2_ATTEMPT_ID=r.attempt_id(cfg,cell,approved_digest=sha))
+        self.assertEqual(runner.activation(env)[1],cell)
+        with self.assertRaises(ValueError):runner.activation(dict(env,PHASE2_ORDINAL='1'))
+        with self.assertRaises(ValueError):runner.activation(dict(env,PHASE2_ORDINAL='13',PHASE2_APPROVED_MAX_ORDINAL='24'))

@@ -24,7 +24,7 @@ def activation(master,config,digest,max_ordinal,ref):
         raise ValueError('HOLD: frozen owner-approved release required')
     repository=config['repository']
     if master.repo()!=repository:raise ValueError('HOLD: owning repository mismatch')
-    if type(max_ordinal) is not int or not 12<=max_ordinal<=96 or max_ordinal%12:
+    if type(max_ordinal) is not int or not 12<=max_ordinal<=96 or max_ordinal%12 or ('recovery' in config and max_ordinal!=12):
         raise ValueError('invalid twelve-cell window')
     if not isinstance(ref,str) or not re.fullmatch(r'phase2-release-[A-Za-z0-9_.-]{1,64}',ref):
         raise ValueError('HOLD: immutable Phase 2 release tag required')
@@ -55,12 +55,12 @@ def reconcile(master,repository,record,revision):
     raise RuntimeError('HOLD: unresolved dispatch; never retry a mutation')
 
 
-def run_cell(master,config,cell,ledger,counts,grader,*,approved_digest,max_ordinal,ref):
+def run_cell(master,config,cell,ledger,counts,grader,*,approved_digest,max_ordinal,ref,prior=None):
     repository=activation(master,config,approved_digest,max_ordinal,ref)
     release.verify_evaluator(config, grader)
-    if not max_ordinal-12<cell['ordinal']<=max_ordinal:raise ValueError('HOLD: cell outside approved window')
+    if not max(max_ordinal-11,release.first_ordinal(config))<=cell['ordinal']<=max_ordinal:raise ValueError('HOLD: cell outside approved window')
     baseline=max((x['databaseId'] for x in list_runs(master,repository)),default=0)
-    new,record=artifacts.reserve(config,cell,ledger,approved_digest=approved_digest,baseline=baseline)
+    new,record=artifacts.reserve(config,cell,ledger,approved_digest=approved_digest,baseline=baseline,prior=prior)
     if record['status'] in artifacts.TERMINAL:
         return artifacts.grade_cell(master,config,cell,ledger,counts,grader,approved_digest=approved_digest)
     if new:
