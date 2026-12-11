@@ -9,7 +9,11 @@ results are not repurposed.
 - `scripts/phase2/release.py`: canonical release draft/freeze; validates exact
   runner, eight fixture digests, order, grader release, harness environment,
   route receipts and proposed ceilings. The private evaluator revision and
-  release manifest are pinned separately; no private tests are committed.
+  release manifest are pinned separately. The owner-side grading entry point
+  verifies the selected evaluator against the frozen bundle digest before
+  dispatch, grading or stored-evidence reuse, and checks it again before
+  retaining new observations. The manifest binds the owner-selected reviewer.
+  No private tests are committed.
 - `scripts/phase2/runner.py` and `phase2-candidate.yml`: prospective hosted
   candidate path. The pull-request job qualifies installed environments only;
   it has no provider credential. The candidate job is default-deny without
@@ -28,9 +32,14 @@ results are not repurposed.
   owner-local trust boundary, not cryptographic proof of independence.
 - `callbacks.py` / `transport.py`: externally recorded callback RPCs, strict
   correlation and sequence, bounded messages, helper I/O, agent output and
-  wall time. Candidate observations are not scores. A correlated worker is
-  not cryptographic attestation against arbitrary interpreter introspection;
-  the candidate process has no private expected values or grade authority.
+  wall time. In-process correlation alone cannot establish callback provenance.
+  Before callback-dependent cases can contribute to a grade, the owner-authorised
+  independent reviewer must corroborate the callback behaviour for the exact
+  source and sealed case under a distinct rubric. The sealed dynamic
+  assertions and their scoring weights are retained. Missing corroboration
+  stays pending. An inconclusive review holds the grade. Local worker teardown
+  is attempted even after Docker errors. Unconfirmed cleanup is recorded
+  separately from an evaluator timeout.
 
 Proposed ceilings: 128 upstream requests, 3.1m provider-reported total tokens,
 900 s agent, 25 min workflow, max 12 serial cells per owner-approved window,

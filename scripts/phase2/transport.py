@@ -3,9 +3,11 @@
 The external driver, not the candidate, supplies scoring decisions. Transport
 bounds are not proof that a candidate-originated observation is trustworthy.
 """
+from contextlib import ExitStack
 import json
 import os
 import select
+import subprocess
 import time
 
 MAX_MESSAGE = 1_000_000
@@ -71,6 +73,55 @@ class BoundedObservations:
 
     def receive(self, deadline):
         return super().receive(min(deadline, self.deadline(15)))
+
+
+class CleanupUnconfirmed(RuntimeError):
+    """The evaluator could not confirm termination of its isolated worker."""
+
+    def __init__(self, *, evaluation_timed_out):
+        super().__init__("evaluator cleanup unconfirmed")
+        self.evaluation_timed_out = evaluation_timed_out
+
+
+def cleanup_worker(container, worker, scratch, *, evaluation_timed_out=False):
+    """Always attempt client teardown, even if the Docker daemon fails."""
+    confirmed = False
+    try:
+        try:
+            result = subprocess.run(
+                ["docker", "rm", "-f", container], capture_output=True, timeout=10
+            )
+            if result.returncode == 0:
+                confirmed = True
+            else:
+                result = subprocess.run(
+                    ["docker", "ps", "-a", "--filter", f"name=^{container}$",
+                     "--format", "{{.Names}}"], capture_output=True, timeout=5, check=True
+                )
+                confirmed = not result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    finally:
+        try:
+            if worker is not None:
+                try:
+                    worker.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    worker.kill()
+                    worker.wait(timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            confirmed = False
+        finally:
+            try:
+                with ExitStack() as cleanup:
+                    cleanup.callback(scratch.cleanup)
+                    if worker is not None:
+                        cleanup.callback(worker.stdin.close)
+                        cleanup.callback(worker.stdout.close)
+            except OSError:
+                confirmed = False
+    if not confirmed:
+        raise CleanupUnconfirmed(evaluation_timed_out=evaluation_timed_out)
 
 
 def run_capped(args, raw, deadline, limit=1_500_000):

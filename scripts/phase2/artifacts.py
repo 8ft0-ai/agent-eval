@@ -145,6 +145,7 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
     An already persisted observation is reconciled without regrading.
     """
     identity=context(config,cell,approved_digest)
+    release.verify_evaluator(config, grader)
     scoring.validate_counts(counts)
     with lock(ledger) as root:
         path,record=load_record(root,identity)
@@ -209,6 +210,11 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
         if paths['observation_sha256'].is_file():
             previous=json.loads(paths['observation_sha256'].read_bytes())
             evaluate=lambda *_:previous
+        elif identity['scope']==PRODUCTION:
+            def evaluate(binding, source):
+                observation = grader(binding, source)
+                release.verify_evaluator(config, grader)
+                return observation
         else:evaluate=grader
         try:
             with tempfile.TemporaryDirectory(prefix='phase2-artifact-grade-') as tmp:

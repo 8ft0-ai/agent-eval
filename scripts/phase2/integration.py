@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 
+from .transport import CleanupUnconfirmed
 from . import materialise, scoring
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -384,12 +385,19 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
     persist(paths["patch_sha256"], patch)
     record["patch_sha256"] = digest(patch)
     binding = dict(binding, patch_sha256=digest(patch))
+    from .source_review import ObservationUnverified
     try:
         observation = grader(binding, clean)
         grade = scoring.score_observation(observation, binding, counts)
         raw_observation = canonical(observation)
         persist(paths["observation_sha256"], raw_observation)
         record["observation_sha256"] = digest(raw_observation)
+    except ObservationUnverified:
+        return {**result, "status":"ungradeable", "reason":"observation_unverified",
+                "patch_sha256":binding["patch_sha256"]}
+    except CleanupUnconfirmed as exc:
+        return {**result, "status":"ungradeable", "reason":"cleanup_unconfirmed",
+                "evaluation_timed_out":exc.evaluation_timed_out, "patch_sha256":binding["patch_sha256"]}
     except TimeoutError:
         return {**result, "status":"ungradeable", "reason":"timeout", "patch_sha256":binding["patch_sha256"]}
     except (ValueError, OSError, RuntimeError):

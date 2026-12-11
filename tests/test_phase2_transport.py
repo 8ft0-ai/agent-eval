@@ -68,3 +68,20 @@ class TransportTests(unittest.TestCase):
         from scripts.phase2.transport import run_agent_capped
         rc,out,reason=run_agent_capped([sys.executable,"-c","import time;time.sleep(30)"],os.environ,threading.Event(),0.2)
         self.assertEqual((rc,reason),(124,"agent_timeout"))
+
+    def test_daemon_timeout_still_reaps_client_and_scratch(self):
+        import subprocess
+        from unittest.mock import Mock, patch
+        from scripts.phase2 import transport
+
+        worker, scratch = Mock(), Mock()
+        expired = subprocess.TimeoutExpired('docker', 3)
+        worker.wait.side_effect = [expired, 0]
+        with patch.object(transport.subprocess, 'run', side_effect=expired):
+            with self.assertRaises(transport.CleanupUnconfirmed) as caught:
+                transport.cleanup_worker('synthetic', worker, scratch, evaluation_timed_out=True)
+        self.assertTrue(caught.exception.evaluation_timed_out)
+        worker.kill.assert_called_once()
+        worker.stdin.close.assert_called_once()
+        worker.stdout.close.assert_called_once()
+        scratch.cleanup.assert_called_once()

@@ -6,6 +6,7 @@ activation input. Neither a draft nor a workflow input grants live authority.
 """
 import json
 import re
+from pathlib import Path
 from . import integration as p, materialise
 
 SCHEMA = "phase2_release_v1"
@@ -15,6 +16,47 @@ LIMITS = {"max_unique_cells": 96, "max_cells_per_release": 12,
           "workflow_timeout_minutes": 25, "additional_expenditure_aud": 0,
           "max_transient_retries": 2}
 ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
+
+
+class SealedEvaluator:
+    """Owner-selected grader with independently pinned release inputs."""
+
+    def __init__(self, grade, files, metadata, *, verify_inputs):
+        self._grade = grade
+        self._files = {name: Path(path) for name, path in files.items()}
+        self._metadata = p.canonical(metadata)
+        self._verify_inputs = verify_inputs
+        self._loaded_manifest = p.canonical(self.manifest())
+
+    def manifest(self):
+        self._verify_inputs()
+        return {
+            "schema": "phase2_private_evaluator_release_v1",
+            "metadata": json.loads(self._metadata),
+            "files": {name: p.digest(path.read_bytes()) for name, path in self._files.items()},
+        }
+
+    def verify(self, config):
+        manifest = self.manifest()
+        metadata = manifest["metadata"]
+        if (any(metadata.get(key) != config[key]
+                for key in ("grader_revision", "runner_revision", "holdout_sha256"))
+                or p.canonical(manifest) != self._loaded_manifest
+                or p.digest(self._loaded_manifest) != config["grader_release_sha256"]):
+            raise ValueError("HOLD: private evaluator release mismatch")
+        reviewer = metadata.get("reviewer")
+        if type(reviewer) is not str or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", reviewer):
+            raise ValueError("HOLD: owner-authorised reviewer required")
+
+    def __call__(self, binding, source):
+        return self._grade(binding, source)
+
+
+def verify_evaluator(config, grader):
+    if config["dispatch_authorised"]:
+        if type(grader) is not SealedEvaluator:
+            raise ValueError("HOLD: sealed private evaluator required")
+        grader.verify(config)
 
 
 def hex_value(value, width):

@@ -57,6 +57,7 @@ def reconcile(master,repository,record,revision):
 
 def run_cell(master,config,cell,ledger,counts,grader,*,approved_digest,max_ordinal,ref):
     repository=activation(master,config,approved_digest,max_ordinal,ref)
+    release.verify_evaluator(config, grader)
     if not max_ordinal-12<cell['ordinal']<=max_ordinal:raise ValueError('HOLD: cell outside approved window')
     baseline=max((x['databaseId'] for x in list_runs(master,repository)),default=0)
     new,record=artifacts.reserve(config,cell,ledger,approved_digest=approved_digest,baseline=baseline)

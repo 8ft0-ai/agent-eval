@@ -37,6 +37,20 @@ def validate_review(receipt, binding, case_digest, *, reviewer, rubric_sha256, e
     return receipt["passed"]
 
 
+class ObservationUnverified(RuntimeError):
+    """A candidate-process observation lacks independent corroboration."""
+
+
+def require_observation_reviews(store, binding, cases):
+    """Require an independent affirmative receipt for each affected sealed case."""
+    for case in cases:
+        decision = store.read(binding, case) if store is not None else None
+        if decision is None:
+            raise scoring.ReviewPending
+        if decision is not True:
+            raise ObservationUnverified("callback provenance not independently verified")
+
+
 class Store:
     def __init__(self, root, *, reviewer, rubric_sha256):
         self.root = Path(root).resolve()

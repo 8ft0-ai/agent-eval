@@ -4,7 +4,7 @@ import tempfile
 import runpy
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-from scripts.phase2 import artifacts as a, integration as p, release as r, scoring, materialise
+from scripts.phase2 import artifacts as a, integration as p, release as r, scoring, materialise, source_review, transport
 from scripts.matrix110 import standalone as master
 fixture=runpy.run_path(str(ROOT/'tests/test_phase2_integration.py'))
 
@@ -27,13 +27,37 @@ class ArtifactTests(unittest.TestCase):
         return a.grade_cell(master,self.config,self.cell,self.ledger,self.counts,grader,artifact=artifact)
     def test_independent_review_pending_then_complete(self):
         artifact=self.setup_artifact()
-        def pending(*args):raise scoring.ReviewPending
-        first=self.grade(pending,artifact)
+        case, rubric = 'a'*64, 'b'*64
+        evidence = b"synthetic corroboration fixture"
+        store = source_review.Store(self.root/'reviews', reviewer='synthetic-reviewer', rubric_sha256=rubric)
+        calls = []
+        def grade(binding, source):
+            calls.append(binding)
+            source_review.require_observation_reviews(store, binding, [case])
+            return fixture['full'](binding, source)
+        first=self.grade(grade,artifact)
         self.assertEqual(first['status'],'grading_pending')
         self.assertTrue(all(first.get(k) for k in ('patch_sha256','telemetry_sha256','runner_receipt_sha256')))
-        result=self.grade(fixture['full']);self.assertEqual(result['status'],'graded');self.assertEqual(result['grade']['score'],100)
-        def forbidden(*a):self.fail('already graded')
+        binding = calls[0]
+        receipt = {'schema': source_review.SCHEMA, 'binding': binding, 'case_sha256': case,
+                   'rubric_sha256': rubric, 'reviewer': 'synthetic-reviewer',
+                   'evidence_sha256': p.digest(evidence), 'passed': True}
+        store.retain(receipt, evidence, binding, case)
+        result=self.grade(grade)
+        self.assertEqual(calls, [binding, binding])
+        self.assertEqual(result['status'],'graded')
+        self.assertEqual(result['grade']['score'],100)
+        def forbidden(*args):self.fail('already graded')
         self.assertEqual(self.grade(forbidden),result)
+
+    def test_cleanup_uncertainty_retains_timeout(self):
+        artifact = self.setup_artifact()
+        def grade(*args):
+            raise transport.CleanupUnconfirmed(evaluation_timed_out=True)
+        result = self.grade(grade, artifact)
+        self.assertEqual((result['status'],result['reason']), ('ungradeable','cleanup_unconfirmed'))
+        self.assertIs(result['evaluation_timed_out'],True)
+
     def test_bound_run_no_duplicate(self):
         self.setup_artifact()
         with self.assertRaises(RuntimeError):a.bind_run(self.config,self.cell,self.ledger,dict(self.run,id=102))

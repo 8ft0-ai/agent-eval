@@ -41,3 +41,22 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):r.validate(c,approved_digest=p.digest(p.canonical(c)))
         c,sha=self.frozen();c['limits']['additional_expenditure_aud']=False
         with self.assertRaises(ValueError):r.validate(c,approved_digest=p.digest(p.canonical(c)))
+
+    def test_selected_evaluator_inputs_must_match_release(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as scratch:
+            entry = Path(scratch)/'grader.py'
+            entry.write_bytes(b'approved evaluator')
+            pins = {'grader_revision': 'a'*40, 'runner_revision': 'b'*40, 'holdout_sha256': 'c'*64}
+            config = {'dispatch_authorised': True, **pins}
+            evaluator = r.SealedEvaluator(None, {'entry': entry},
+                                          {**pins, 'reviewer': 'synthetic-reviewer'},
+                                          verify_inputs=lambda: None)
+            config['grader_release_sha256'] = p.digest(p.canonical(evaluator.manifest()))
+            r.verify_evaluator(config, evaluator)
+            with self.assertRaisesRegex(ValueError, 'release mismatch'):
+                r.verify_evaluator(dict(config, grader_release_sha256='b'*64), evaluator)
+            entry.write_bytes(b'changed evaluator')
+            with self.assertRaisesRegex(ValueError, 'release mismatch'):
+                r.verify_evaluator(config, evaluator)
