@@ -207,7 +207,8 @@ def run_with_budget(args, env, budget_event, timeout, *, provider_hold_event=Non
 class ProviderRelay(socketserver.UnixStreamServer):
     """Expose only the selected Chat Completions route via a mounted socket."""
 
-    def __init__(self, path, provider, key):
+    def __init__(self, path, provider, key, *, phase2_budget=None):
+        self.phase2_budget = phase2_budget
         self.host, self.endpoint, self.model = ROUTES[provider]
         self.key = key
         self.statuses = []
@@ -255,6 +256,11 @@ class ProviderRelay(socketserver.UnixStreamServer):
 
 
 class ProviderRequest(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        if getattr(self.server,"phase2_budget",None) is not None:
+            self.connection.settimeout(10)
+
     def log_message(self, *_args):
         pass
 
@@ -266,7 +272,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                                          or self.server.stop_requested.is_set()):
             self.send_error(503)
             return
-        if len(self.server.statuses) >= self.server.request_limit:
+        if (len(self.server.statuses) >= self.server.request_limit
+                or getattr(self.server, "phase2_budget", None) is not None and self.server.phase2_budget.reason):
             self.server.local_budget_rejections += 1
             self.server.budget_exhausted.set()
             self.send_error(429)
@@ -295,7 +302,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                                              or self.server.stop_requested.is_set()):
                 self.close_connection = True
                 return
-            if len(self.server.statuses) >= self.server.request_limit:
+            if (len(self.server.statuses) >= self.server.request_limit
+                    or getattr(self.server, "phase2_budget", None) is not None and self.server.phase2_budget.reason):
                 self.server.local_budget_rejections += 1
                 self.server.budget_exhausted.set()
                 self.send_error(429)
@@ -369,7 +377,12 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.end_headers()
                 if "text/event-stream" in content_type:
                     completed = False
-                    for line in iter(response.readline, b""):
+                    lines = (iter(lambda: response.readline(2*1024*1024+1), b"")
+                             if getattr(self.server,"phase2_budget",None) is not None else iter(response.readline,b""))
+                    for line in lines:
+                        if getattr(self.server,"phase2_budget",None) is not None:
+                            if len(line)>2*1024*1024 or self.server.stop_requested.is_set():
+                                raise OSError("Phase 2 stream stopped or exceeded cap")
                         if line.startswith(b"data:"):
                             chunk = line[5:].strip()
                             if chunk == b"[DONE]":
@@ -412,6 +425,9 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 if sequence != len(self.server.telemetry_events) + 1:
                     raise RuntimeError("nonsequential_telemetry")
                 self.server.telemetry_events.append(event)
+                phase2_budget = getattr(self.server, "phase2_budget", None)
+                if phase2_budget is not None and phase2_budget.observe(event):
+                    self.server.budget_exhausted.set()
                 connection.close()
                 if terminal_transient:
                     self.server.provider_hold.set()
@@ -580,7 +596,7 @@ def run_fixture(root, cli, agent, provider, key, evidence, record):
             and record.get("independent_test_exit") == 0)
 
 
-def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task, *mounts):
+def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task, *mounts, phase2_budget=None):
     env, command = configure(agent, ROUTES[provider][2], settings, prompt, task)
     shutil.copyfile(ROOT / "scripts/screen-launch.sh", settings / "launch.sh")
     if agent in {"claude", "codex"}:
@@ -589,9 +605,12 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
     if SCORED_NVIDIA_PACED and provider == "NVIDIA":
         env["BENCHMARK_SCORED_RELAY_PACED"] = "1"
     if task:
-        env["PYTHONPATH"] = "/task/src"
+        env["PYTHONPATH"] = "/task" if phase2_budget is not None else "/task/src"
+    if phase2_budget is not None:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
     socket = root / "upstream"
-    with ProviderRelay(socket, provider, key) as relay:
+    relay_args = {"phase2_budget": phase2_budget} if phase2_budget is not None else {}
+    with ProviderRelay(socket, provider, key, **relay_args) as relay:
         thread = threading.Thread(target=relay.serve_forever, daemon=True)
         thread.start()
         start = time.monotonic()
@@ -599,7 +618,11 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         try:
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
-            exit_code, output, termination = run_with_budget(
+            bounded_runner=run_with_budget
+            if phase2_budget is not None:
+                from phase2.transport import run_agent_capped
+                bounded_runner=run_agent_capped
+            exit_code, output, termination = bounded_runner(
                 args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90,
                 provider_hold_event=relay.provider_hold)
             record["agent_exit"] = exit_code
@@ -626,6 +649,8 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         record["transport_failure_types"] = relay.transport_error_types[:16]
         record["reported_models"] = sorted(relay.models)
         record["usage_by_request"] = relay.usage or None
+        if phase2_budget is not None:
+            record["phase2_budget_reason"] = phase2_budget.reason
         telemetry = b"".join(canonical(item) for item in relay.telemetry_events)
         if len(telemetry) > MAX_BYTES:
             raise ValueError("telemetry_oversize")
@@ -671,6 +696,52 @@ def source_scope_report(changed):
         "non_source_paths": paths,
         "non_source_paths_omitted": max(0, len(outside) - len(paths)),
     }
+
+
+def phase2_candidate_patch(task, work, key=""):
+    """Offline-qualified Phase 2 source artefact collector.
+
+    Uses the flat pinned public fixture; never supplies the private evaluator.
+    Existing hosted execution paths remain disabled for Phase 2 until freeze.
+    """
+    from phase2.integration import collect_patch
+    patch = collect_patch(task, work)
+    markers = (b"nvapi-", b"sk-or-", b"github_pat_")
+    if key:
+        markers += (key.encode(), base64.b64encode(key.encode()))
+    if any(marker in patch for marker in markers):
+        raise ValueError("output_validation")
+    return patch
+
+
+def phase2_candidate_artifact(task, work, receipt, telemetry, identity, run_id, key=""):
+    """Collect the same source-only artefact in qualification and release paths."""
+    from phase2 import artifacts
+    patch = phase2_candidate_patch(task, work, key)
+    return artifacts.candidate_artifact(receipt, telemetry, patch, identity, run_id)
+
+
+def run_phase2_score(root, cli, agent, provider, key, evidence, record, config):
+    from phase2 import materialise, release
+    work = materialise.materialise(record["task"], root / "task")
+    settings = root / "settings"
+    settings.mkdir()
+    check = settings / "probe-check"
+    check.write_text('#!/bin/sh\nset -e\npython3 -B -m unittest discover -p test_smoke.py\n')
+    check.chmod(0o755)
+    prompt = (work/"README.md").read_text() + (
+        "\nEdit only Python implementation files in the task root. Do not modify README.md or test_smoke.py. "
+        "Remove incidental non-source outputs before finishing. Run probe-check for the public smoke tests.\n")
+    budget=release.ReportedBudget(config['limits']['reported_token_cap'])
+    run_agent(root, work, settings, cli, agent, provider, key, record, prompt, work, phase2_budget=budget)
+    try:
+        patch = phase2_candidate_patch(record["task"], work, key)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        record["patch_withheld"] = "phase2_source_rejected"
+        return False
+    (evidence/"result.patch").write_bytes(patch)
+    record["patch_sha256"]=hashlib.sha256(patch).hexdigest()
+    return bool(record.get("clean_exit")) and budget.reason in (None,"token_cap_reached")
 
 
 def run_score(root, cli, agent, provider, key, evidence, record):
@@ -743,6 +814,16 @@ def run_score(root, cli, agent, provider, key, evidence, record):
 
 
 def main():
+    phase2 = None
+    if "PHASE2_RELEASE_JSON" in os.environ:
+        from phase2 import runner as phase2_runner
+        phase2 = phase2_runner.activation(os.environ)
+        config, cell, identity = phase2
+        if (PHASE != "score" or os.environ.get("SCREEN_AGENT") != cell["agent"]
+                or PROFILE != cell["model"] or os.environ.get("SCREEN_TASK") != cell["task"]
+                or os.environ.get("PILOT_PROVIDER") != "NVIDIA"):
+            raise ValueError("HOLD: release/runner selection mismatch")
+        environment_sha = phase2_runner.check_environment(config, cell, Path(os.environ["RUNNER_TEMP"])/"cli")
     temp = Path(os.environ["RUNNER_TEMP"])
     evidence = temp / "evidence"
     evidence.mkdir(exist_ok=True)
@@ -769,6 +850,10 @@ def main():
         # Explicit qualification contract; actual upstream model IDs stay raw in telemetry.
         "model_identity_policy": "provider_route_alias_v1" if PHASE == "score" else "legacy_strict",
     }
+    if phase2 is not None:
+        record.update(scope=identity['scope'],release_sha256=identity['release_sha256'],
+                      attempt_id=identity['attempt_id'],fixture_sha256=identity['fixture_sha256'],
+                      environment_sha256=environment_sha)
     if agent in {"claude", "codex"}:
         record["adapter"] = ("SkillEvaluator Messages-to-Chat-Completions + fixed relay" if agent == "claude"
                              else "SkillEvaluator Responses-to-Chat-Completions + fixed relay")
@@ -787,13 +872,19 @@ def main():
             if provider != "NVIDIA":
                 raise ValueError("scored comparison uses NVIDIA")
             task_id = os.environ.get("SCREEN_TASK") or TASK_ID
-            if task_id not in TASKS:
-                raise ValueError("unknown scored fixture")
-            record.update(task=task_id, fixture_revision=FIXTURE_REVISIONS.get(task_id, FIXTURE_REVISION))
+            if phase2 is not None:
+                record.update(task=task_id)
+            else:
+                if task_id not in TASKS:
+                    raise ValueError("unknown scored fixture")
+                record.update(task=task_id, fixture_revision=FIXTURE_REVISIONS.get(task_id, FIXTURE_REVISION))
         run = run_score if score else run_fixture
         with tempfile.TemporaryDirectory(prefix="screen-", dir=temp) as directory:
-            record["passed"] = run(Path(directory), temp / "cli", agent, provider,
-                                   key, evidence, record)
+            if phase2 is not None:
+                record["passed"] = run_phase2_score(Path(directory), temp/"cli", agent,provider,key,evidence,record,config)
+            else:
+                record["passed"] = run(Path(directory), temp / "cli", agent, provider,
+                                       key, evidence, record)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         record["harness_error"] = type(error).__name__
     finally:
@@ -859,7 +950,11 @@ def main():
             record.pop("_agent_started_at", None)
             record.pop("_agent_finished_at", None)
             record.pop("_public_checks_started_at", None)
-        (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
+        if phase2 is not None:
+            from phase2.integration import canonical as phase2_canonical
+            (evidence / "run.json").write_bytes(phase2_canonical(record))
+        else:
+            (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return 0 if record["passed"] else 1
 
 

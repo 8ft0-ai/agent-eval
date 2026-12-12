@@ -1,0 +1,233 @@
+"""Offline workflow/controller contract; all GitHub and provider actions mocked."""
+import json
+import runpy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
+from scripts.phase2 import artifacts as a, controller as c, integration as p, release as r, runner, materialise
+from scripts.matrix110 import standalone as master
+fixture=runpy.run_path(str(ROOT/'tests/test_phase2_integration.py'))
+
+def frozen():
+    cfg=r.draft(fixture['RUNNER'],fixture['HOLDOUT'],fixture['GRADER']);cfg.update(status='frozen',dispatch_authorised=True,grader_release_sha256='4'*64)
+    cfg['harness_environment_receipts']={agent:{'version':p.VERSIONS[agent],'environment_sha256':'5'*64} for agent in p.AGENTS}
+    cfg['route_identity_receipts']={m:{'requested_model':p.ROUTES[m],'served_model':p.ROUTES[m],
+        'qualification':'provider_response_exact','evidence_sha256':'6'*64} for m in p.MODELS}
+    return cfg,p.digest(p.canonical(cfg))
+
+class ControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+        self.config,self.sha=frozen();self.cell=r.cell_at(1);self.identity=a.context(self.config,self.cell,self.sha)
+        self.env={'PHASE2_RELEASE_JSON':p.canonical(self.config).decode(),'PHASE2_APPROVED_RELEASE_SHA256':self.sha,
+                  'GITHUB_SHA':self.config['runner_revision'],'GITHUB_REPOSITORY':self.config['repository'],
+                  'PHASE2_ORDINAL':'1','PHASE2_APPROVED_MAX_ORDINAL':'12','PHASE2_ATTEMPT_ID':self.identity['attempt_id'],
+                  'GITHUB_RUN_ATTEMPT':'1','GITHUB_RUN_ID':'101'}
+    def test_preflight_exact_activation(self):
+        self.assertEqual(runner.activation(self.env),(self.config,self.cell,self.identity))
+        for k,v in {'GITHUB_SHA':'0'*40,'GITHUB_REPOSITORY':'other/repo','PHASE2_APPROVED_RELEASE_SHA256':'',
+                    'PHASE2_ORDINAL':'13','PHASE2_APPROVED_MAX_ORDINAL':'24','PHASE2_ATTEMPT_ID':'0'*24,
+                    'GITHUB_RUN_ATTEMPT':'2'}.items():
+            with self.subTest(key=k),self.assertRaises(ValueError):runner.activation(dict(self.env,**{k:v}))
+    def test_controller_dispatch_and_resume(self):
+        config,cell=self.config,self.cell;repo=config['repository'];rev=config['runner_revision']
+        work=materialise.materialise(cell['task'],self.root/'work')
+        receipt,raw,_=fixture['synthetic'](work,cell,rev,'101');receipt['environment_sha256']='5'*64
+        class Fake:
+            validate_telemetry=staticmethod(master.validate_telemetry);aggregate_telemetry=staticmethod(master.aggregate_telemetry)
+            execution_metadata=staticmethod(master.execution_metadata);SUPER_SERVED_ALIAS=master.SUPER_SERVED_ALIAS;IDENTITY_POLICY=master.IDENTITY_POLICY
+            dispatched=False
+            def repo(self):return repo
+            def gh(self,*args,**kw):
+                if args[0]=='api':return rev
+                if args[2]=='PHASE2_APPROVED_RELEASE_SHA256':return sha
+                if args[2]=='PHASE2_APPROVED_MAX_ORDINAL':return '12'
+                raise AssertionError(args)
+            def read_gh(self,*args,**kw):
+                if args[:2]==('run','list'):
+                    return [{'databaseId':101,'event':'workflow_dispatch','headSha':rev,'status':'completed','conclusion':'success'}] if self.dispatched else []
+                if args[0]=='api':return {'id':101,'head_sha':rev,'path':'.github/workflows/'+c.WORKFLOW_FILE,'name':a.WORKFLOW,
+                        'repository':{'full_name':repo},'event':'workflow_dispatch','run_attempt':1}
+                raise AssertionError(args)
+            def wait(self,*args):return {'headSha':rev,'status':'completed','conclusion':'success','event':'workflow_dispatch'}
+            def required_download(self,*args):return artefact
+        fake=Fake()
+        grader=r.SealedEvaluator(fixture['full'], {'fixture': ROOT/'tests/test_phase2_integration.py'},
+                                 {**{key: config[key] for key in ('grader_revision', 'runner_revision', 'holdout_sha256')},
+                                  'reviewer': 'synthetic-reviewer'}, verify_inputs=lambda: None)
+        config['grader_release_sha256']=p.digest(p.canonical(grader.manifest()))
+        sha=p.digest(p.canonical(config))
+        identity=a.context(config,cell,sha)
+        artefact=runpy.run_path(str(ROOT/'scripts/hosted-screen.py'))['phase2_candidate_artifact'](cell['task'],work,receipt,raw,identity,'101')
+        def dispatch(args,**kwargs):
+            self.assertEqual(args[:3],['gh','workflow','run']);self.assertFalse(fake.dispatched);fake.dispatched=True
+            payload=json.loads(kwargs['input']);self.assertEqual(payload['attempt_id'],identity['attempt_id'])
+        from types import SimpleNamespace
+        with patch.object(c,'subprocess',SimpleNamespace(run=unittest.mock.Mock(side_effect=dispatch),TimeoutExpired=__import__('subprocess').TimeoutExpired,DEVNULL=__import__('subprocess').DEVNULL)):
+            mock=c.subprocess.run
+            result=c.run_cell(fake,config,cell,self.root/'ledger',fixture['COUNTS'],grader,approved_digest=sha,max_ordinal=12,ref='phase2-release-test')
+            self.assertEqual(result['grade']['score'],100)
+            with self.assertRaisesRegex(ValueError, 'sealed private evaluator'):
+                c.run_cell(fake,config,cell,self.root/'ledger',fixture['COUNTS'],fixture['full'],approved_digest=sha,max_ordinal=12,ref='phase2-release-test')
+            with patch.object(grader,'_grade',side_effect=AssertionError('graded twice')):
+                result2=c.run_cell(fake,config,cell,self.root/'ledger',fixture['COUNTS'],grader,approved_digest=sha,max_ordinal=12,ref='phase2-release-test')
+            self.assertEqual(result,result2);self.assertEqual(mock.call_count,1)
+    def test_draft_cannot_dispatch(self):
+        cfg=r.draft('1'*40,'2'*64,'3'*40)
+        with patch.object(c.subprocess,'run') as dispatch:
+            with self.assertRaises(ValueError):c.run_cell(None,cfg,r.cell_at(1),self.root/'ledger',{},None,approved_digest=None,max_ordinal=12,ref='phase2-release-test')
+            dispatch.assert_not_called()
+
+    def test_pre_inference_recovery_preserves_prior_records_and_order(self):
+        from copy import deepcopy
+        old,old_sha=frozen()
+        old_ledger=self.root/'original'
+        first=r.cell_at(1);second=r.cell_at(2)
+        one=a.context(old,first,old_sha);two=a.context(old,second,old_sha)
+        old_ledger.mkdir(mode=0o700)
+        completed={'identity':one,'attempt_id':one['attempt_id'],'status':'graded',
+                   'run_id':'101','workflow_conclusion':'success','grade':{'score':25}}
+        for key,path in p.evidence_paths(old_ledger,one['attempt_id']).items():
+            raw=key.encode();p.persist(path,raw);completed[key]=p.digest(raw)
+        raw=b'synthetic original artifact'
+        p.persist(old_ledger/'incoming'/one['attempt_id']/'run.json',raw)
+        completed['incoming_sha256']={'run.json':p.digest(raw)}
+        failed={'identity':two,'attempt_id':two['attempt_id'],'status':'running',
+                'run_id':'102','workflow_conclusion':'failure'}
+        for identity,record in ((one,completed),(two,failed)):
+            p.persist(a.path_for(old_ledger,identity),p.canonical(record))
+        hashes={x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')}
+        proof=p.canonical({'run_id':'102','runner_revision':old['runner_revision'],
+                'reason':'pre_inference_environment_mismatch','job_log_sha256':'7'*64})
+        cfg=deepcopy(old);cfg.update(runner_revision='a'*40,grader_release_sha256='b'*64,
+                recovery={'previous_release_sha256':old_sha,'ledger_sha256':p.digest(p.canonical(hashes)),
+                          'failure_sha256':p.digest(proof),'first_ordinal':2})
+        sha=p.digest(p.canonical(cfg));prior=(old,old_ledger,proof)
+        new_ledger=self.root/'recovery'
+        a.verify_recovery(cfg,prior)
+        with self.assertRaises(ValueError):a.reserve(cfg,first,new_ledger,approved_digest=sha,prior=prior)
+        with self.assertRaises(ValueError):a.reserve(cfg,second,new_ledger,approved_digest=sha)
+        with self.assertRaises(ValueError):a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=(old,old_ledger,proof+b' '))
+        with self.assertRaises(RuntimeError):a.reserve(cfg,r.cell_at(3),new_ledger,approved_digest=sha,prior=prior)
+        self.assertTrue(a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertFalse(a.reserve(cfg,second,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertEqual({x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')},hashes)
+        changed=deepcopy(cfg);changed['harness_environment_receipts']['pi']['environment_sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'changes frozen'):
+            a.verify_recovery(changed,prior)
+        (old_ledger/'incoming'/one['attempt_id']/'run.json').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError,'artefact changed'):
+            a.verify_recovery(cfg,prior)
+
+    def test_recovery_preflight_cannot_repeat_completed_prefix_or_extend_window(self):
+        cfg,old_sha=frozen()
+        cfg['recovery']={'previous_release_sha256':'a'*64,'ledger_sha256':'b'*64,
+                         'failure_sha256':'c'*64,'first_ordinal':2}
+        sha=p.digest(p.canonical(cfg));cell=r.cell_at(2)
+        env=dict(self.env,PHASE2_RELEASE_JSON=p.canonical(cfg).decode(),
+                PHASE2_APPROVED_RELEASE_SHA256=sha,PHASE2_ORDINAL='2',
+                PHASE2_ATTEMPT_ID=r.attempt_id(cfg,cell,approved_digest=sha))
+        self.assertEqual(runner.activation(env)[1],cell)
+        with self.assertRaises(ValueError):runner.activation(dict(env,PHASE2_ORDINAL='1'))
+        with self.assertRaises(ValueError):runner.activation(dict(env,PHASE2_ORDINAL='13',PHASE2_APPROVED_MAX_ORDINAL='24'))
+
+    def test_chained_timeout_recovery(self):
+        from copy import deepcopy
+        from attempt_telemetry import event, encode, llm_to_event, hash_bytes
+
+        def retain(cfg, sha, ordinal, directory, status, evidence=None, **fields):
+            identity=a.context(cfg,r.cell_at(ordinal),sha)
+            record=dict(identity=identity,attempt_id=identity['attempt_id'],status=status,**fields)
+            if evidence is not None:
+                names={'runner_receipt_sha256':'run.json','telemetry_sha256':'telemetry.jsonl',
+                       'patch_sha256':'result.patch','observation_sha256':'observation.json'}
+                for key,raw in evidence.items():
+                    p.persist(p.evidence_paths(directory,identity['attempt_id'])[key],raw)
+                    record[key]=p.digest(raw)
+                incoming={names[k]:v for k,v in evidence.items() if k!='observation_sha256'}
+                for name,raw in incoming.items():
+                    p.persist(directory/'incoming'/identity['attempt_id']/name,raw)
+                record['incoming_sha256']={name:p.digest(raw) for name,raw in incoming.items()}
+            p.persist(a.path_for(directory,identity),p.canonical(record))
+            return record
+
+        def next_release(old,sha,ledger,proof,first,revision):
+            cfg=deepcopy(old)
+            hashes={x.name:p.digest(x.read_bytes()) for x in ledger.glob('*.json')}
+            cfg.update(runner_revision=revision,grader_release_sha256='b'*64,
+                       recovery={'previous_release_sha256':sha,'ledger_sha256':p.digest(p.canonical(hashes)),
+                                 'failure_sha256':p.digest(proof),'first_ordinal':first})
+            return cfg,p.digest(p.canonical(cfg))
+
+        evidence={k:k.encode() for k in p.evidence_paths(self.root,'dummy')}
+        original,sha=frozen()
+        original_ledger=self.root/'original';original_ledger.mkdir(mode=0o700)
+        retain(original,sha,1,original_ledger,'graded',evidence,grade={'score':25})
+        retain(original,sha,2,original_ledger,'running',run_id='102',workflow_conclusion='failure')
+        proof=p.canonical({'run_id':'102','runner_revision':original['runner_revision'],
+                           'reason':'pre_inference_environment_mismatch','job_log_sha256':'7'*64})
+        old,old_sha=next_release(original,sha,original_ledger,proof,2,'a'*40)
+        ancestor=(original,original_ledger,proof)
+        old_ledger=self.root/'first-recovery';old_ledger.mkdir(mode=0o700)
+        for ordinal in (2,3):
+            retain(old,old_sha,ordinal,old_ledger,'graded',evidence,grade={'score':100})
+        cell=r.cell_at(4);identity=a.context(old,cell,old_sha);model=p.ROUTES[cell['model']]
+        stamp=fixture['STAMP'];run_id='104'
+        llm={'schema_version':'llm_request_v1','run_id':run_id,'source_revision':old['runner_revision'],
+             'provider':'NVIDIA','requested_model':model,'served_model':None,'logical_request':1,'sequence':1,
+             'retry_ordinal':0,'started_at':stamp,'latency_ms':90000,'status':None,'error':'timeout',
+             'backoff_ms':None,'prompt_tokens':None,'completion_tokens':None,'total_tokens':None,
+             'cached_tokens':None,'reasoning_tokens':None,'finish_reason':None,'tool_calls':None}
+        events=[event('agent','runner_clock',stamp,92000,{'phase':'execution','outcome':'failed','exit_code':125}),
+                llm_to_event(llm),event('agent','runner_clock',stamp,0,{'phase':'termination','outcome':'failed',
+                                    'termination':'request_budget_exhausted'})]
+        raw=encode(events)
+        receipt={'scope':identity['scope'],'attempt_id':identity['attempt_id'],'run_id':run_id,'run_attempt':'1',
+                 'release_sha256':old_sha,'source_revision':old['runner_revision'],'fixture_sha256':identity['fixture_sha256'],
+                 'agent':cell['agent'],'task':cell['task'],'model_profile':cell['model'],'version':p.VERSIONS[cell['agent']],
+                 'provider':'NVIDIA','requested_model':model,'environment_sha256':'5'*64,'reported_models':[],
+                 'provider_statuses':[None],'upstream_requests':1,'request_limit':128,'clean_exit':False,
+                 'agent_exit':125,'agent_duration_seconds':92,'termination_reason':'request_budget_exhausted',
+                 'phase2_budget_reason':'usage_incomplete','transport_failure_types':['TimeoutError'],
+                 'transient_retries':0,'local_budget_rejections':0,'usage_by_request':None,
+                 'telemetry_schema_version':'agent_eval_v2','telemetry_sha256':hash_bytes(raw),
+                 'telemetry_event_count':len(events)}
+        self.assertTrue(p.first_request_timeout(receipt,events,old['limits']))
+        for field,value in [('reported_models',[model]),('phase2_budget_reason','token_cap_reached'),
+                            ('transport_failure_types',['ConnectionError']),('agent_duration_seconds',1000),
+                            ('transient_retries',1),('provider_statuses',[200]),('usage_by_request',[])]:
+            self.assertFalse(p.first_request_timeout(dict(receipt,**{field:value}),events,old['limits']))
+        binding={'task':cell['task'],'attempt_id':identity['attempt_id'],'fixture_sha256':identity['fixture_sha256'],
+                 'patch_sha256':'0'*64,'holdout_sha256':old['holdout_sha256'],'grader_revision':old['grader_revision']}
+        record={'workflow_conclusion':'failure'}
+        extra={k:receipt[k] for k in ('release_sha256','fixture_sha256','run_attempt','environment_sha256')}
+        paths=p.evidence_paths(self.root/'classified',identity['attempt_id'])
+        def no_grade(*args):self.fail('transport failure reached grader')
+        result=p._collect(master,cell,receipt,raw,b'',self.root,binding,fixture['COUNTS'],no_grade,
+                          old['runner_revision'],paths,record,scope=a.PRODUCTION,run_id=run_id,
+                          extra_identity=extra,limits=old['limits'],route_receipt=old['route_identity_receipts'][cell['model']])
+        self.assertEqual((result['status'],result['reason'],result['termination_reason']),
+                         ('execution_failed','provider_transport','upstream_timeout_usage_incomplete'))
+        self.assertTrue(a.continuation_allowed(dict(record,**result)))
+        self.assertNotIn('grade',result)
+        self.assertFalse(a.continuation_allowed(dict(record,**dict(result,model_identity_qualification='provider_response_exact'))))
+        retained={'runner_receipt_sha256':p.canonical(receipt),'telemetry_sha256':raw}
+        retain(old,old_sha,4,old_ledger,'model_identity_unverified',retained,run_id=run_id,workflow_conclusion='failure',
+               termination_reason='request_budget_exhausted',agent_exit=125,model_identity_qualification='model_identity_unverified',
+               dispatch_baseline=103,run={'id':104,'event':'workflow_dispatch','head_sha':old['runner_revision'],
+                                         'workflow':a.WORKFLOW,'attempt':1,'repository':old['repository']})
+        timeout=p.canonical({'run_id':run_id,'runner_revision':old['runner_revision'],'reason':'terminal_provider_timeout',
+                             'runner_receipt_sha256':p.digest(p.canonical(receipt)),'telemetry_sha256':p.digest(raw)})
+        cfg,new_sha=next_release(old,old_sha,old_ledger,timeout,5,'c'*40)
+        prior=(old,old_ledger,timeout,ancestor)
+        before={x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')}
+        a.verify_recovery(cfg,prior)
+        with self.assertRaises(ValueError):a.verify_recovery(cfg,prior[:3])
+        with self.assertRaises(ValueError):a.reserve(cfg,r.cell_at(4),self.root/'second-recovery',approved_digest=new_sha,prior=prior)
+        self.assertTrue(a.reserve(cfg,r.cell_at(5),self.root/'second-recovery',approved_digest=new_sha,prior=prior)[0])
+        self.assertEqual({x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')},before)
+        (old_ledger/'incoming'/identity['attempt_id']/'telemetry.jsonl').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError,'artefact changed'):a.verify_recovery(cfg,prior)

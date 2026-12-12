@@ -13,6 +13,10 @@ BINDINGS = ("task", "attempt_id", "fixture_sha256", "patch_sha256",
 FAILURES = frozenset(("timeout", "grader_failure", "invalid_source",
                       "missing_evidence", "isolation_unverified"))
 
+class ReviewPending(Exception):
+    """Independent source evidence is not yet available; no terminal score."""
+
+
 def validate_binding(binding):
     if type(binding) is not dict or set(binding) != set(BINDINGS):
         raise ValueError("invalid binding fields")
