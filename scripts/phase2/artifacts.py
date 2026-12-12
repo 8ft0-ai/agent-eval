@@ -51,57 +51,112 @@ def load_record(root,identity):
     return path,record
 
 
-def verify_recovery(config, prior):
-    """Verify an owner-approved initial-window pre-inference recovery.
+def verify_retained(root, identity, record):
+    p.verify_evidence(record,p.evidence_paths(root,identity['attempt_id']))
+    incoming=root/'incoming'/identity['attempt_id']
+    expected=record.get('incoming_sha256')
+    if (not isinstance(expected,dict) or not expected or incoming.is_symlink()
+            or set(expected)!=set(f.name for f in incoming.iterdir())):
+        raise ValueError("HOLD: prior artefact missing")
+    for name,sha in expected.items():
+        if name not in ('run.json','telemetry.jsonl','result.patch'):
+            raise ValueError("HOLD: unknown prior artefact")
+        f=incoming/name
+        if f.is_symlink() or not f.is_file() or p.digest(f.read_bytes())!=sha:
+            raise ValueError("HOLD: prior artefact changed")
+    return incoming
 
-    Original ledger records and evidence remain in their original release;
-    never copy a scored record into the new release or grade it again.
-    prior is trusted owner-local (old config, old ledger, frozen failure proof).
+
+def verify_timeout_failure(old, identity, record, incoming, failure):
+    """Disposition of the original, already terminal, unscored attempt."""
+    from scripts.matrix110 import standalone as master
+    if (record.get('status')!='model_identity_unverified'
+            or record.get('workflow_conclusion')!='failure'
+            or record.get('run_id')!=failure['run_id']
+            or record.get('model_identity_qualification')!='model_identity_unverified'
+            or record.get('grade') is not None
+            or record.get('termination_reason')!='request_budget_exhausted'
+            or record.get('agent_exit')!=125
+            or validate_run(record['run'],identity,record['dispatch_baseline'])!=record['run_id']):
+        raise ValueError("HOLD: prior timeout not eligible")
+    raw=(incoming/'run.json').read_bytes()
+    telemetry=(incoming/'telemetry.jsonl').read_bytes()
+    receipt=json.loads(raw)
+    if (p.canonical(receipt)!=raw
+            or p.digest(raw)!=record.get('runner_receipt_sha256')
+            or p.digest(telemetry)!=record.get('telemetry_sha256')
+            or p.digest(raw)!=failure['runner_receipt_sha256']
+            or p.digest(telemetry)!=failure['telemetry_sha256']):
+        raise ValueError("HOLD: timeout evidence differs")
+    cell=identity['cell']
+    expected={'scope':identity['scope'],'attempt_id':identity['attempt_id'],
+              'run_id':record['run_id'],'run_attempt':'1','release_sha256':identity['release_sha256'],
+              'source_revision':identity['runner_revision'],'fixture_sha256':identity['fixture_sha256'],
+              'agent':cell['agent'],'task':cell['task'],'model_profile':cell['model'],
+              'version':p.VERSIONS[cell['agent']],'provider':'NVIDIA','requested_model':p.ROUTES[cell['model']],
+              'environment_sha256':old['harness_environment_receipts'][cell['agent']]['environment_sha256']}
+    if any(receipt.get(k)!=v for k,v in expected.items()):
+        raise ValueError("HOLD: timeout identity differs")
+    events=master.validate_telemetry(telemetry,{'run_id':record['run_id'],
+        'source_revision':identity['runner_revision'],'provider':'NVIDIA',
+        'requested_model':expected['requested_model'],'llm_attempts':receipt['upstream_requests'],
+        'hash':receipt['telemetry_sha256'],'events':receipt['telemetry_event_count']})
+    if not p.first_request_timeout(receipt,events,old['limits']):
+        raise ValueError("HOLD: unverified first-request timeout")
+
+
+def verify_recovery(config, prior):
+    """Verify initial-window recovery; retain each predecessor in place.
+
+    A pre-inference setup failure can be retried at its ordinal. A verified
+    terminal first-request upstream timeout is retained ungraded and skipped.
+    A chained predecessor requires its own complete original proof.
     """
     recovery=config.get('recovery')
     if recovery is None:
         if prior is not None:raise ValueError("unexpected predecessor")
         return
-    if not isinstance(prior,tuple) or len(prior)!=3:
+    if not isinstance(prior,tuple) or len(prior) not in (3,4):
         raise ValueError("HOLD: original release and failure evidence required")
-    old,old_ledger,proof=prior
+    old,old_ledger,proof=prior[:3]
+    ancestor=prior[3] if len(prior)==4 else None
     digest=recovery['previous_release_sha256']
     release.validate(old,approved_digest=digest)
-    if 'recovery' in old or old['runner_revision']==config['runner_revision']:
+    start=recovery['first_ordinal']
+    if old['runner_revision']==config['runner_revision'] or release.first_ordinal(old)>=start:
         raise ValueError("HOLD: invalid original release")
+    verify_recovery(old,ancestor)
     changed={'runner_revision','grader_release_sha256','recovery'}
     if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
         raise ValueError("HOLD: recovery changes frozen experimental inputs")
     if type(proof) is not bytes or p.digest(proof)!=recovery['failure_sha256']:
-        raise ValueError("HOLD: pre-inference failure proof changed")
+        raise ValueError("HOLD: failure proof changed")
     failure=json.loads(proof)
-    if (p.canonical(failure)!=proof or type(failure) is not dict or
-            set(failure)!={'run_id','runner_revision','reason','job_log_sha256'} or
-            failure['runner_revision']!=old['runner_revision'] or
-            failure['reason']!='pre_inference_environment_mismatch' or
-            not release.hex_value(failure['job_log_sha256'],64)):
-        raise ValueError("HOLD: invalid pre-inference failure proof")
+    if (p.canonical(failure)!=proof or type(failure) is not dict
+            or failure.get('runner_revision')!=old['runner_revision']):
+        raise ValueError("HOLD: invalid failure proof")
+    setup=(failure.get('reason')=='pre_inference_environment_mismatch'
+           and set(failure)=={'run_id','runner_revision','reason','job_log_sha256'}
+           and release.hex_value(failure['job_log_sha256'],64) and 'recovery' not in old)
+    timeout=(failure.get('reason')=='terminal_provider_timeout'
+             and set(failure)=={'run_id','runner_revision','reason','runner_receipt_sha256','telemetry_sha256'}
+             and all(release.hex_value(failure[k],64) for k in ('runner_receipt_sha256','telemetry_sha256')))
+    if not (setup or timeout):raise ValueError("HOLD: unsupported failure proof")
+    last=start if setup else start-1
     root=Path(old_ledger).resolve()
     if root.is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("HOLD: invalid original ledger")
-    start=recovery['first_ordinal']
     hashes={}
-    for ordinal in range(1,start+1):
+    for ordinal in range(release.first_ordinal(old),last+1):
         identity=context(old,release.cell_at(ordinal),digest)
         path,record=load_record(root,identity)
         hashes[path.name]=p.digest(path.read_bytes())
-        if ordinal<start:
+        if ordinal<last:
             if not continuation_allowed(record):raise ValueError("HOLD: prior outcome unresolved")
-            p.verify_evidence(record,p.evidence_paths(root,identity['attempt_id']))
-            incoming=root/'incoming'/identity['attempt_id']
-            expected=record.get('incoming_sha256')
-            if (not isinstance(expected,dict) or not expected or
-                    set(expected)!=set(f.name for f in incoming.iterdir())):
-                raise ValueError("HOLD: prior artefact missing")
-            for name,sha in expected.items():
-                f=incoming/name
-                if f.is_symlink() or not f.is_file() or p.digest(f.read_bytes())!=sha:
-                    raise ValueError("HOLD: prior artefact changed")
+            verify_retained(root,identity,record)
+        elif timeout:
+            incoming=verify_retained(root,identity,record)
+            verify_timeout_failure(old,identity,record,incoming,failure)
         elif (record.get('status')!='running' or record.get('workflow_conclusion')!='failure'
                 or record.get('run_id')!=failure['run_id'] or record.get('incoming_sha256') is not None
                 or (root/'incoming'/identity['attempt_id']).exists()
@@ -142,7 +197,12 @@ def continuation_allowed(record):
     return (record.get('status')=='graded' or
             record.get('status')=='ungradeable' and record.get('reason')=='source_rejected' or
             record.get('status')=='execution_failed' and record.get('reason')=='unclean_candidate_execution'
-            and record.get('termination_reason') in (None,'agent_timeout','request_budget_exhausted','phase2_output_cap_exceeded'))
+            and record.get('termination_reason') in (None,'agent_timeout','request_budget_exhausted','phase2_output_cap_exceeded') or
+            record.get('status')=='execution_failed' and record.get('reason')=='provider_transport'
+            and record.get('termination_reason')=='upstream_timeout_usage_incomplete'
+            and record.get('runner_termination_reason')=='request_budget_exhausted'
+            and record.get('workflow_conclusion')=='failure' and record.get('grade') is None
+            and record.get('model_identity_qualification')=='model_identity_unverified')
 
 
 def validate_run(run,identity,baseline):

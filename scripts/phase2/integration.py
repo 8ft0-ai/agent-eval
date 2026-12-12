@@ -290,6 +290,49 @@ def offline_cell(master, cell, *, runner_revision, holdout_sha256, grader_revisi
     persist(path, canonical(record), replace=True)
     return record
 
+def first_request_timeout(receipt, events, limits):
+    """A terminal first upstream timeout, not an exhausted numeric budget.
+
+    Call only on validated runner/telemetry evidence. Unknown identity and
+    usage stay unknown; this disposition can never produce a candidate grade.
+    """
+    llm = [e["data"] for e in events if e["event_type"] == "llm"]
+    execution = [e["data"] for e in events if e["event_type"] == "agent"
+                 and e["data"].get("phase") == "execution"]
+    end = [e["data"] for e in events if e["event_type"] == "agent"
+           and e["data"].get("phase") in ("completion", "termination")]
+    duration = receipt.get("agent_duration_seconds")
+    return (
+        receipt.get("telemetry_schema_version") == "agent_eval_v2"
+        and type(duration) in (int, float)
+        and 0 <= duration <= limits["agent_timeout_seconds"] + 5
+        and receipt.get("request_limit") == limits["provider_request_cap"]
+        and len(execution) == len(end) == 1
+        and execution[0].get("exit_code") == 125
+        and execution[0].get("outcome") == "failed"
+        and end[0].get("phase") == "termination"
+        and end[0].get("outcome") == "failed"
+        and end[0].get("termination") == "request_budget_exhausted"
+        and receipt.get("clean_exit") is False
+        and receipt.get("agent_exit") == 125
+        and receipt.get("termination_reason") == "request_budget_exhausted"
+        and receipt.get("phase2_budget_reason") == "usage_incomplete"
+        and receipt.get("upstream_requests") == 1
+        and receipt.get("provider_statuses") == [None]
+        and receipt.get("reported_models") == []
+        and receipt.get("transport_failure_types") == ["TimeoutError"]
+        and receipt.get("transient_retries") == 0
+        and receipt.get("local_budget_rejections") == 0
+        and receipt.get("usage_by_request") is None
+        and len(llm) == 1
+        and llm[0].get("logical_request") == 1
+        and llm[0].get("retry_ordinal") == 0
+        and llm[0].get("error") == "timeout"
+        and all(k in llm[0] and llm[0][k] is None for k in
+                ("status", "served_model", "prompt_tokens", "completion_tokens", "total_tokens"))
+    )
+
+
 def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, runner, paths, record,
              *, scope="offline_synthetic_v1", run_id=None, extra_identity=None, limits=None,
              route_receipt=None):
@@ -341,6 +384,14 @@ def _collect(master, cell, receipt, raw, patch, base, binding, counts, grader, r
     result = {"telemetry_metrics": metrics, "telemetry_sha256": digest(raw), **metadata}
     if limits is not None and not llm:
         return {**result,"status":"execution_failed","reason":"no_provider_requests"}
+    # Preserve the raw runner's legacy exit label, but classify the verified
+    # timeout before the missing-model/usage gates. Never grade this outcome.
+    if (limits is not None and record.get("workflow_conclusion") == "failure"
+            and first_request_timeout(receipt, ev, limits)):
+        return {**result, "status": "execution_failed", "reason": "provider_transport",
+                "termination_reason": "upstream_timeout_usage_incomplete",
+                "runner_termination_reason": metadata["termination_reason"],
+                "model_identity_qualification": "model_identity_unverified"}
     # Prospective Phase 2 policy, without claiming the historical DeepSeek ref.
     served = receipt["reported_models"]
     qualification = "model_identity_unverified"
