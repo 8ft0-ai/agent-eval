@@ -244,6 +244,7 @@ class ControllerTests(unittest.TestCase):
 
     def _exercise_terminal_grader_recovery(self, *, abandon=False, fail=False):
         from copy import deepcopy
+        import shutil
         import socket
         from scripts.phase2.transport import CleanupUnconfirmed
         def sealed(cfg, fn):
@@ -290,7 +291,8 @@ class ControllerTests(unittest.TestCase):
         cleanup=p.canonical(disposition)
         p.persist(directory/'cleanup.json',cleanup)
         proof=p.canonical({'run_id':'101','runner_revision':old['runner_revision'],'reason':'terminal_grader_failure',
-                          'terminal_record_sha256':p.digest(before),'cleanup_sha256':p.digest(cleanup)})
+                          'terminal_record_sha256':p.digest(before),'cleanup_sha256':p.digest(cleanup),
+                          'recovery_directory':str(directory)})
         cfg=deepcopy(old);cfg.update(runner_revision='a'*40,grader_revision='b'*40,
               recovery={'previous_release_sha256':old_sha,'ledger_sha256':p.digest(p.canonical({old_path.name:p.digest(before)})),
                         'failure_sha256':p.digest(proof),'first_ordinal':2})
@@ -313,6 +315,18 @@ class ControllerTests(unittest.TestCase):
                 a.recover_grade(master,cfg,alternate_prior,grader,approved_digest=sha)
             grade.assert_not_called()
         self.assertFalse((alternate/'result.json').exists())
+        # Even a byte-identical predecessor copy cannot relocate the
+        # supplemental ledger under the same approved release proof.
+        copied_ledger=self.root/'copy'/'original'
+        shutil.copytree(old_ledger,copied_ledger)
+        copied_dir=a.supplemental_directory(copied_ledger,identity['attempt_id'])
+        copied_dir.parent.mkdir(mode=0o700);copied_dir.mkdir(mode=0o700)
+        p.persist(copied_dir/'cleanup.json',cleanup)
+        with patch.object(grader,'_grade',side_effect=AssertionError('copied ledger reached grader')) as grade:
+            with self.assertRaisesRegex(ValueError,'invalid supplemental recovery directory'):
+                a.recover_grade(master,cfg,(old,copied_ledger,proof,None,copied_dir),grader,approved_digest=sha)
+            grade.assert_not_called()
+        self.assertFalse((copied_dir/'result.json').exists())
         if abandon:
             with patch.object(a.socket,'gethostname',return_value='different-host'):
                 with self.assertRaisesRegex(ValueError,'recovery host differs'):

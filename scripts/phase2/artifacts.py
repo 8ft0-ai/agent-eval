@@ -171,7 +171,8 @@ def _grader_recovery_context(config, old, identity, record, incoming, failure, d
             raise ValueError("HOLD: original grading evidence differs")
     directory=Path(directory)
     expected=supplemental_directory(incoming.parent.parent,identity['attempt_id'])
-    if (directory.resolve()!=expected or directory.is_symlink() or directory.parent.is_symlink()
+    if (failure['recovery_directory']!=str(expected) or directory.resolve()!=expected
+            or directory.is_symlink() or directory.parent.is_symlink()
             or not directory.is_dir() or directory.stat().st_mode & 0o077
             or directory.parent.stat().st_mode & 0o077
             or expected.is_relative_to(p.ROOT) or expected.is_relative_to(incoming.parent.parent.resolve())):
@@ -244,7 +245,9 @@ def verify_recovery(config, prior, *, pending_grade=False):
              and set(failure)=={'run_id','runner_revision','reason','runner_receipt_sha256','telemetry_sha256'}
              and all(release.hex_value(failure[k],64) for k in ('runner_receipt_sha256','telemetry_sha256')))
     grader_failure=(failure.get('reason')=='terminal_grader_failure'
-                   and set(failure)=={'run_id','runner_revision','reason','terminal_record_sha256','cleanup_sha256'}
+                   and set(failure)=={'run_id','runner_revision','reason','terminal_record_sha256','cleanup_sha256','recovery_directory'}
+                   and isinstance(failure['recovery_directory'],str)
+                   and Path(failure['recovery_directory']).is_absolute()
                    and all(release.hex_value(failure[k],64) for k in ('terminal_record_sha256','cleanup_sha256')))
     if not (setup or timeout or grader_failure):raise ValueError("HOLD: unsupported failure proof")
     if grader_failure != (len(prior)==5):
