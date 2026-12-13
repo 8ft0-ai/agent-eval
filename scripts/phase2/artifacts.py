@@ -105,7 +105,79 @@ def verify_timeout_failure(old, identity, record, incoming, failure):
         raise ValueError("HOLD: unverified first-request timeout")
 
 
-def verify_recovery(config, prior):
+def _private_read(path, limit=262144):
+    path=Path(path)
+    if (path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077
+            or not 0 < path.stat().st_size <= limit):
+        raise ValueError("HOLD: missing or unsafe recovery evidence")
+    raw=path.read_bytes()
+    obj=json.loads(raw)
+    if p.canonical(obj)!=raw:
+        raise ValueError("HOLD: noncanonical recovery evidence")
+    return raw,obj
+
+
+def _grader_recovery_context(config, old, identity, record, incoming, failure, directory, record_sha):
+    """Only a clean retained run with an infrastructure grading failure qualifies."""
+    if (record.get('status')!='ungradeable' or record.get('reason')!='cleanup_unconfirmed'
+            or record.get('evaluation_timed_out') is not True
+            or record.get('workflow_conclusion')!='success'
+            or record.get('agent_exit')!=0 or record.get('grade') is not None
+            or record.get('observation_sha256') is not None
+            or record.get('run_id')!=failure['run_id']
+            or record_sha!=failure['terminal_record_sha256']
+            or record.get('model_identity_qualification') not in
+                ('provider_response_exact','provider_route_alias_checkpoint_unverified')
+            or validate_run(record['run'],identity,record['dispatch_baseline'])!=record['run_id']
+            or set(record['incoming_sha256'])!={'run.json','telemetry.jsonl','result.patch'}):
+        raise ValueError("HOLD: prior grading failure not eligible")
+    scoring.validate_counts(record['expected_counts'])
+    for name,key in (('run.json','runner_receipt_sha256'),('telemetry.jsonl','telemetry_sha256'),
+                     ('result.patch','patch_sha256')):
+        if record['incoming_sha256'][name]!=record.get(key):
+            raise ValueError("HOLD: original grading evidence differs")
+    directory=Path(directory)
+    if (directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077
+            or directory.resolve().is_relative_to(p.ROOT) or directory.resolve().is_relative_to(incoming.parent.parent.resolve())):
+        raise ValueError("HOLD: invalid supplemental recovery directory")
+    directory=directory.resolve()
+    raw,cleanup=_private_read(directory/'cleanup.json')
+    if (p.digest(raw)!=failure['cleanup_sha256'] or type(cleanup) is not dict
+            or set(cleanup)!={'schema','attempt_id','host','confirmed','evidence'}
+            or cleanup['schema']!='phase2_grader_cleanup_v1'
+            or cleanup['attempt_id']!=identity['attempt_id'] or cleanup['confirmed'] is not True
+            or not isinstance(cleanup['host'],str) or not cleanup['host'].strip()
+            or not isinstance(cleanup['evidence'],str) or not cleanup['evidence'].strip()):
+        raise ValueError("HOLD: original worker cleanup not verified")
+    binding=scoring.validate_binding({'task':identity['cell']['task'],'attempt_id':identity['attempt_id'],
+        'fixture_sha256':identity['fixture_sha256'],'patch_sha256':record['patch_sha256'],
+        'holdout_sha256':identity['holdout_sha256'],'grader_revision':config['grader_revision']})
+    context={'schema':'phase2_recovered_grading_v1','original_identity':identity,
+             'original_record_sha256':record_sha,'recovery_release_sha256':p.digest(p.canonical(config)),
+             'grader_release_sha256':config['grader_release_sha256'],'binding':binding,
+             'cleanup_sha256':failure['cleanup_sha256'],'expected_counts':record['expected_counts']}
+    return directory, context, record, incoming
+
+
+def _verify_recovered_grade(recovery):
+    directory,ctx,old,_=recovery
+    _,record=_private_read(directory/'result.json')
+    if (record.get('recovery')!=ctx or record.get('status')!='graded'
+            or record.get('run_id')!=old['run_id'] or record.get('workflow_conclusion')!='success'
+            or record.get('model_identity_qualification')!=old['model_identity_qualification']
+            or record.get('telemetry_metrics')!=old['telemetry_metrics']
+            or any(record.get(k)!=old.get(k) for k in
+                   ('runner_receipt_sha256','telemetry_sha256','patch_sha256'))):
+        raise ValueError("HOLD: recovered grade not established")
+    paths=p.evidence_paths(directory,ctx['binding']['attempt_id'])
+    p.verify_evidence(record,paths)
+    _,observation=_private_read(paths['observation_sha256'])
+    if scoring.score_observation(observation,ctx['binding'],ctx['expected_counts'])!=record.get('grade'):
+        raise ValueError("HOLD: recovered grade differs from observation")
+    return record
+
+
+def verify_recovery(config, prior, *, pending_grade=False):
     """Verify initial-window recovery; retain each predecessor in place.
 
     A pre-inference setup failure can be retried at its ordinal. A verified
@@ -116,19 +188,16 @@ def verify_recovery(config, prior):
     if recovery is None:
         if prior is not None:raise ValueError("unexpected predecessor")
         return
-    if not isinstance(prior,tuple) or len(prior) not in (3,4):
+    if not isinstance(prior,tuple) or len(prior) not in (3,4,5):
         raise ValueError("HOLD: original release and failure evidence required")
     old,old_ledger,proof=prior[:3]
-    ancestor=prior[3] if len(prior)==4 else None
+    ancestor=prior[3] if len(prior)>=4 else None
     digest=recovery['previous_release_sha256']
     release.validate(old,approved_digest=digest)
     start=recovery['first_ordinal']
     if old['runner_revision']==config['runner_revision'] or release.first_ordinal(old)>=start:
         raise ValueError("HOLD: invalid original release")
     verify_recovery(old,ancestor)
-    changed={'runner_revision','grader_release_sha256','recovery'}
-    if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
-        raise ValueError("HOLD: recovery changes frozen experimental inputs")
     if type(proof) is not bytes or p.digest(proof)!=recovery['failure_sha256']:
         raise ValueError("HOLD: failure proof changed")
     failure=json.loads(proof)
@@ -141,8 +210,21 @@ def verify_recovery(config, prior):
     timeout=(failure.get('reason')=='terminal_provider_timeout'
              and set(failure)=={'run_id','runner_revision','reason','runner_receipt_sha256','telemetry_sha256'}
              and all(release.hex_value(failure[k],64) for k in ('runner_receipt_sha256','telemetry_sha256')))
-    if not (setup or timeout):raise ValueError("HOLD: unsupported failure proof")
+    grader_failure=(failure.get('reason')=='terminal_grader_failure'
+                   and set(failure)=={'run_id','runner_revision','reason','terminal_record_sha256','cleanup_sha256'}
+                   and all(release.hex_value(failure[k],64) for k in ('terminal_record_sha256','cleanup_sha256')))
+    if not (setup or timeout or grader_failure):raise ValueError("HOLD: unsupported failure proof")
+    if grader_failure != (len(prior)==5):
+        raise ValueError("HOLD: supplemental grading evidence scope mismatch")
+    changed={'runner_revision','grader_release_sha256','recovery'}
+    if grader_failure:
+        changed.add('grader_revision')
+        if config['grader_revision']==old['grader_revision']:
+            raise ValueError("HOLD: versioned grader required")
+    if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
+        raise ValueError("HOLD: recovery changes frozen experimental inputs")
     last=start if setup else start-1
+    grading=None
     root=Path(old_ledger).resolve()
     if root.is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("HOLD: invalid original ledger")
@@ -154,6 +236,9 @@ def verify_recovery(config, prior):
         if ordinal<last:
             if not continuation_allowed(record):raise ValueError("HOLD: prior outcome unresolved")
             verify_retained(root,identity,record)
+        elif grader_failure:
+            incoming=verify_retained(root,identity,record)
+            grading=_grader_recovery_context(config,old,identity,record,incoming,failure,prior[4],hashes[path.name])
         elif timeout:
             incoming=verify_retained(root,identity,record)
             verify_timeout_failure(old,identity,record,incoming,failure)
@@ -164,11 +249,72 @@ def verify_recovery(config, prior):
             raise ValueError("HOLD: prior failure not eligible for pre-inference recovery")
     if set(hashes)!=set(f.name for f in root.glob('*.json')) or p.digest(p.canonical(hashes))!=recovery['ledger_sha256']:
         raise ValueError("HOLD: original ledger differs from approved recovery")
+    if grading is not None:
+        if pending_grade:return grading
+        _verify_recovered_grade(grading)
+    elif pending_grade:
+        raise ValueError("HOLD: no terminal grading recovery")
+
+
+def recover_grade(master,config,prior,grader,*,approved_digest):
+    """One supplemental grading attempt from original, immutable candidate bytes."""
+    release.validate(config,approved_digest=approved_digest)
+    release.verify_evaluator(config,grader)
+    recovery=verify_recovery(config,prior,pending_grade=True)
+    directory,ctx,old,incoming=recovery
+    with lock(directory) as locked:
+        result_path=locked/'result.json'
+        record={'recovery':ctx,'status':'grading_intent','run_id':old['run_id'],
+                'workflow_conclusion':old['workflow_conclusion']}
+        if result_path.exists() or result_path.is_symlink():
+            _,previous=_private_read(result_path)
+            if previous.get('recovery')!=ctx:
+                raise ValueError("HOLD: conflicting supplemental grading")
+            if previous.get('status')=='graded':
+                return _verify_recovered_grade(recovery)
+            if previous.get('status')!='grading_pending':
+                raise RuntimeError("HOLD: supplemental grading already attempted or unresolved")
+            record.update(previous)
+            record['status']='grading_intent'
+            p.persist(result_path,p.canonical(record),replace=True)
+        else:
+            p.persist(result_path,p.canonical(record))
+        identity=ctx['original_identity'];cell=identity['cell'];binding=ctx['binding']
+        previous_release=prior[0]
+        receipt=json.loads((incoming/'run.json').read_bytes())
+        raw=(incoming/'telemetry.jsonl').read_bytes();patch=(incoming/'result.patch').read_bytes()
+        if any(p.digest(data)!=old['incoming_sha256'][name] for name,data in
+               (('run.json',p.canonical(receipt)),('telemetry.jsonl',raw),('result.patch',patch))):
+            raise ValueError("HOLD: retained evidence changed before supplemental grading")
+        extra={'release_sha256':identity['release_sha256'],'fixture_sha256':identity['fixture_sha256'],
+               'run_attempt':'1','environment_sha256':previous_release['harness_environment_receipts'][cell['agent']]['environment_sha256']}
+        paths=p.evidence_paths(locked,identity['attempt_id'])
+        def evaluate(bound,source):
+            observation=grader(bound,source)
+            release.verify_evaluator(config,grader)
+            return observation
+        try:
+            with tempfile.TemporaryDirectory(prefix='phase2-recovered-grade-') as tmp:
+                result=p._collect(master,cell,receipt,raw,patch,Path(tmp),binding,ctx['expected_counts'],
+                    evaluate,identity['runner_revision'],paths,record,scope=identity['scope'],run_id=old['run_id'],
+                    extra_identity=extra,limits=previous_release['limits'],route_receipt=previous_release['route_identity_receipts'][cell['model']])
+        except scoring.ReviewPending:
+            record['status']='grading_pending'
+            p.persist(result_path,p.canonical(record),replace=True)
+            return record
+        record.update(result)
+        p.verify_evidence(record,paths)
+        p.persist(result_path,p.canonical(record),replace=True)
+        if record['status']=='graded':
+            verify_recovery(config,prior)
+        return record
 
 
 def reserve(config,cell,ledger,*,approved_digest=None,baseline=0,prior=None):
     identity=context(config,cell,approved_digest)
     verify_recovery(config,prior)
+    if isinstance(prior,tuple) and len(prior)==5 and Path(prior[4]).resolve()!=(Path(ledger).resolve()/'recovered-grading'):
+        raise ValueError("HOLD: supplemental grade outside this release ledger")
     if type(baseline) is not int or baseline<0:raise ValueError("invalid dispatch baseline")
     with lock(ledger) as root:
         path=path_for(root,identity)

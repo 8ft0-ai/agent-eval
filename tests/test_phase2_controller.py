@@ -231,3 +231,82 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual({x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')},before)
         (old_ledger/'incoming'/identity['attempt_id']/'telemetry.jsonl').write_bytes(b'tampered')
         with self.assertRaisesRegex(ValueError,'artefact changed'):a.verify_recovery(cfg,prior)
+
+
+    def test_terminal_grader_recovery(self):
+        from copy import deepcopy
+        from scripts.phase2.transport import CleanupUnconfirmed
+        def sealed(cfg, fn):
+            grader=r.SealedEvaluator(fn, {'fixture':ROOT/'tests/test_phase2_integration.py'},
+                {**{k:cfg[k] for k in ('runner_revision','holdout_sha256','grader_revision')},
+                 'reviewer':'synthetic-reviewer'},verify_inputs=lambda:None)
+            cfg['grader_release_sha256']=p.digest(p.canonical(grader.manifest()))
+            return grader,p.digest(p.canonical(cfg))
+        old,_=frozen()
+        def failed(*args):raise CleanupUnconfirmed(evaluation_timed_out=True)
+        old_grader,old_sha=sealed(old,failed)
+        cell=r.cell_at(1);identity=a.context(old,cell,old_sha);old_ledger=self.root/'original'
+        work=materialise.materialise(cell['task'],self.root/'work')
+        receipt,raw,source=fixture['synthetic'](work,cell,old['runner_revision'],'101')
+        receipt['environment_sha256']='5'*64
+        artifact=a.candidate_artifact(receipt,raw,source,identity,'101')
+        a.reserve(old,cell,old_ledger,approved_digest=old_sha,baseline=100)
+        run={'id':101,'event':'workflow_dispatch','head_sha':old['runner_revision'],'workflow':a.WORKFLOW,
+             'attempt':1,'repository':old['repository']}
+        a.bind_run(old,cell,old_ledger,run,approved_digest=old_sha)
+        a.record_terminal(old,cell,old_ledger,{'id':101,'status':'completed','head_sha':old['runner_revision'],
+                          'event':'workflow_dispatch','conclusion':'success'},approved_digest=old_sha)
+        terminal=a.grade_cell(master,old,cell,old_ledger,fixture['COUNTS'],old_grader,
+                              artifact=artifact,approved_digest=old_sha)
+        self.assertEqual((terminal['status'],terminal['reason'],terminal['evaluation_timed_out']),
+                         ('ungradeable','cleanup_unconfirmed',True))
+        old_path=a.path_for(old_ledger,identity);before=old_path.read_bytes()
+        original_files={str(f.relative_to(old_ledger)):p.digest(f.read_bytes())
+                        for f in old_ledger.rglob('*') if f.is_file()}
+        ledger=self.root/'new';ledger.mkdir(mode=0o700);directory=ledger/'recovered-grading';directory.mkdir(mode=0o700)
+        cleanup=p.canonical({'schema':'phase2_grader_cleanup_v1','attempt_id':identity['attempt_id'],
+            'host':'synthetic-original','confirmed':True,'evidence':'Synthetic container enumeration empty'})
+        p.persist(directory/'cleanup.json',cleanup)
+        proof=p.canonical({'run_id':'101','runner_revision':old['runner_revision'],'reason':'terminal_grader_failure',
+                          'terminal_record_sha256':p.digest(before),'cleanup_sha256':p.digest(cleanup)})
+        cfg=deepcopy(old);cfg.update(runner_revision='a'*40,grader_revision='b'*40,
+              recovery={'previous_release_sha256':old_sha,'ledger_sha256':p.digest(p.canonical({old_path.name:p.digest(before)})),
+                        'failure_sha256':p.digest(proof),'first_ordinal':2})
+        grader,sha=sealed(cfg,fixture['full'])
+        prior=(old,old_ledger,proof,None,directory)
+        with self.assertRaises(ValueError):a.reserve(cfg,r.cell_at(2),ledger,approved_digest=sha,prior=prior)
+        with self.assertRaises(ValueError):a.reserve(cfg,cell,ledger,approved_digest=sha,prior=prior)
+        with self.assertRaises(ValueError):a.verify_recovery(cfg,prior[:4])
+        with self.assertRaises(ValueError):a.recover_grade(master,cfg,prior,grader,approved_digest='0'*64)
+        self.assertFalse((directory/'result.json').exists())
+        (directory/'cleanup.json').write_bytes(cleanup+b' ')
+        with self.assertRaises(ValueError):a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+        (directory/'cleanup.json').write_bytes(cleanup)
+        result=a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+        self.assertEqual(result['grade']['score'],100)
+        self.assertEqual(result['grade']['binding']['attempt_id'],identity['attempt_id'])
+        self.assertEqual(result['grade']['binding']['grader_revision'],cfg['grader_revision'])
+        self.assertEqual(result['run_id'],terminal['run_id'])
+        self.assertEqual(result['telemetry_metrics'],terminal['telemetry_metrics'])
+        self.assertEqual(old_path.read_bytes(),before)
+        self.assertEqual({str(f.relative_to(old_ledger)):p.digest(f.read_bytes())
+                          for f in old_ledger.rglob('*') if f.is_file()},original_files)
+        with patch.object(grader,'_grade',side_effect=AssertionError('graded twice')):
+            self.assertEqual(a.recover_grade(master,cfg,prior,grader,approved_digest=sha),result)
+        self.assertTrue(a.reserve(cfg,r.cell_at(2),ledger,approved_digest=sha,prior=prior)[0])
+        with self.assertRaises(ValueError):a.reserve(cfg,r.cell_at(3),self.root/'different',approved_digest=sha,prior=prior)
+        saved=(directory/'result.json').read_bytes();tamper=json.loads(saved);tamper['grade']['score']=0
+        (directory/'result.json').write_bytes(p.canonical(tamper))
+        with self.assertRaises(ValueError):a.verify_recovery(cfg,prior)
+        (directory/'result.json').write_bytes(saved)
+        a.verify_recovery(cfg,prior)
+        changed=deepcopy(cfg);changed['holdout_sha256']='d'*64
+        with self.assertRaisesRegex(ValueError,'changes frozen'):a.verify_recovery(changed,prior)
+        failed_dir=self.root/'failed-recovery';failed_dir.mkdir(mode=0o700)
+        p.persist(failed_dir/'cleanup.json',cleanup)
+        failed_prior=(old,old_ledger,proof,None,failed_dir)
+        with patch.object(grader,'_grade',side_effect=failed):
+            failure=a.recover_grade(master,cfg,failed_prior,grader,approved_digest=sha)
+        self.assertEqual(failure['status'],'ungradeable')
+        with self.assertRaises(RuntimeError):a.recover_grade(master,cfg,failed_prior,grader,approved_digest=sha)
+        with self.assertRaises(ValueError):a.verify_recovery(cfg,failed_prior)

@@ -55,6 +55,12 @@ def reconcile(master,repository,record,revision):
     raise RuntimeError('HOLD: unresolved dispatch; never retry a mutation')
 
 
+def recover_grade(master,config,prior,grader,*,approved_digest,max_ordinal,ref):
+    """Recover grading only after exact release activation; never dispatch."""
+    activation(master,config,approved_digest,max_ordinal,ref)
+    return artifacts.recover_grade(master,config,prior,grader,approved_digest=approved_digest)
+
+
 def run_cell(master,config,cell,ledger,counts,grader,*,approved_digest,max_ordinal,ref,prior=None):
     repository=activation(master,config,approved_digest,max_ordinal,ref)
     release.verify_evaluator(config, grader)
