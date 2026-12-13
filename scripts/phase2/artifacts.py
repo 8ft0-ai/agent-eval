@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import fcntl
 import json
 import re
+import socket
 import tempfile
 from pathlib import Path
 from . import integration as p, release, scoring
@@ -117,6 +118,38 @@ def _private_read(path, limit=262144):
     return raw,obj
 
 
+def supplemental_directory(old_ledger, attempt_id):
+    """One owner-local supplemental ledger per original attempt, across releases."""
+    if not isinstance(attempt_id,str) or not re.fullmatch(r'[0-9a-f]{24}',attempt_id):
+        raise ValueError("HOLD: invalid original attempt")
+    return Path(old_ledger).resolve().parent/('recovery-'+attempt_id)/'recovered-grading'
+
+
+def _original_worker_disposition(receipt, attempt_id):
+    def evidence_text(value):
+        return isinstance(value,str) and bool(value.strip())
+    if (type(receipt) is not dict or receipt.get('attempt_id')!=attempt_id
+            or not evidence_text(receipt.get('host'))):
+        raise ValueError("HOLD: invalid original worker disposition")
+    common={'schema','attempt_id','host','confirmed','evidence'}
+    if (receipt.get('schema')=='phase2_grader_cleanup_v1' and set(receipt)==common
+            and receipt['confirmed'] is True and evidence_text(receipt['evidence'])):
+        return {'status':'cleanup_confirmed','host':receipt['host']}
+    # This records an unresolved original cleanup, not a cleanup success.
+    # The owner's exact release approval binds the evidence in the receipt.
+    if (receipt.get('schema')=='phase2_grader_abandonment_v1'
+            and set(receipt)==common|{'recovery_host'}
+            and receipt['confirmed'] is False
+            and evidence_text(receipt['recovery_host'])
+            and receipt['host'].strip().casefold()!=receipt['recovery_host'].strip().casefold()
+            and type(receipt['evidence']) is dict
+            and set(receipt['evidence'])=={'runtime_isolation','retained_evidence_isolation','dispatch_isolation'}
+            and all(evidence_text(v) for v in receipt['evidence'].values())):
+        return {'status':'isolated_abandonment','host':receipt['host'],
+                'recovery_host':receipt['recovery_host']}
+    raise ValueError("HOLD: original worker cleanup or isolated abandonment not established")
+
+
 def _grader_recovery_context(config, old, identity, record, incoming, failure, directory, record_sha):
     """Only a clean retained run with an infrastructure grading failure qualifies."""
     if (record.get('status')!='ungradeable' or record.get('reason')!='cleanup_unconfirmed'
@@ -137,25 +170,25 @@ def _grader_recovery_context(config, old, identity, record, incoming, failure, d
         if record['incoming_sha256'][name]!=record.get(key):
             raise ValueError("HOLD: original grading evidence differs")
     directory=Path(directory)
-    if (directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077
-            or directory.resolve().is_relative_to(p.ROOT) or directory.resolve().is_relative_to(incoming.parent.parent.resolve())):
+    expected=supplemental_directory(incoming.parent.parent,identity['attempt_id'])
+    if (directory.resolve()!=expected or directory.is_symlink() or directory.parent.is_symlink()
+            or not directory.is_dir() or directory.stat().st_mode & 0o077
+            or directory.parent.stat().st_mode & 0o077
+            or expected.is_relative_to(p.ROOT) or expected.is_relative_to(incoming.parent.parent.resolve())):
         raise ValueError("HOLD: invalid supplemental recovery directory")
-    directory=directory.resolve()
+    directory=expected
     raw,cleanup=_private_read(directory/'cleanup.json')
-    if (p.digest(raw)!=failure['cleanup_sha256'] or type(cleanup) is not dict
-            or set(cleanup)!={'schema','attempt_id','host','confirmed','evidence'}
-            or cleanup['schema']!='phase2_grader_cleanup_v1'
-            or cleanup['attempt_id']!=identity['attempt_id'] or cleanup['confirmed'] is not True
-            or not isinstance(cleanup['host'],str) or not cleanup['host'].strip()
-            or not isinstance(cleanup['evidence'],str) or not cleanup['evidence'].strip()):
-        raise ValueError("HOLD: original worker cleanup not verified")
+    if p.digest(raw)!=failure['cleanup_sha256']:
+        raise ValueError("HOLD: original worker disposition changed")
+    disposition=_original_worker_disposition(cleanup,identity['attempt_id'])
     binding=scoring.validate_binding({'task':identity['cell']['task'],'attempt_id':identity['attempt_id'],
         'fixture_sha256':identity['fixture_sha256'],'patch_sha256':record['patch_sha256'],
         'holdout_sha256':identity['holdout_sha256'],'grader_revision':config['grader_revision']})
     context={'schema':'phase2_recovered_grading_v1','original_identity':identity,
              'original_record_sha256':record_sha,'recovery_release_sha256':p.digest(p.canonical(config)),
              'grader_release_sha256':config['grader_release_sha256'],'binding':binding,
-             'cleanup_sha256':failure['cleanup_sha256'],'expected_counts':record['expected_counts']}
+             'cleanup_sha256':failure['cleanup_sha256'],'original_worker_disposition':disposition,
+             'expected_counts':record['expected_counts']}
     return directory, context, record, incoming
 
 
@@ -262,6 +295,10 @@ def recover_grade(master,config,prior,grader,*,approved_digest):
     release.verify_evaluator(config,grader)
     recovery=verify_recovery(config,prior,pending_grade=True)
     directory,ctx,old,incoming=recovery
+    disposition=ctx['original_worker_disposition']
+    if (disposition['status']=='isolated_abandonment'
+            and disposition['recovery_host']!=socket.gethostname()):
+        raise ValueError("HOLD: recovery host differs from approved abandonment")
     with lock(directory) as locked:
         result_path=locked/'result.json'
         record={'recovery':ctx,'status':'grading_intent','run_id':old['run_id'],

@@ -234,7 +234,17 @@ class ControllerTests(unittest.TestCase):
 
 
     def test_terminal_grader_recovery(self):
+        self._exercise_terminal_grader_recovery()
+
+    def test_terminal_grader_recovery_abandonment(self):
+        self._exercise_terminal_grader_recovery(abandon=True)
+
+    def test_failed_supplemental_grading_not_repeated(self):
+        self._exercise_terminal_grader_recovery(fail=True)
+
+    def _exercise_terminal_grader_recovery(self, *, abandon=False, fail=False):
         from copy import deepcopy
+        import socket
         from scripts.phase2.transport import CleanupUnconfirmed
         def sealed(cfg, fn):
             grader=r.SealedEvaluator(fn, {'fixture':ROOT/'tests/test_phase2_integration.py'},
@@ -263,9 +273,21 @@ class ControllerTests(unittest.TestCase):
         old_path=a.path_for(old_ledger,identity);before=old_path.read_bytes()
         original_files={str(f.relative_to(old_ledger)):p.digest(f.read_bytes())
                         for f in old_ledger.rglob('*') if f.is_file()}
-        ledger=self.root/'new';ledger.mkdir(mode=0o700);directory=ledger/'recovered-grading';directory.mkdir(mode=0o700)
-        cleanup=p.canonical({'schema':'phase2_grader_cleanup_v1','attempt_id':identity['attempt_id'],
-            'host':'synthetic-original','confirmed':True,'evidence':'Synthetic container enumeration empty'})
+        directory=a.supplemental_directory(old_ledger,identity['attempt_id'])
+        ledger=directory.parent;ledger.mkdir(mode=0o700);directory.mkdir(mode=0o700)
+        disposition={'schema':'phase2_grader_cleanup_v1','attempt_id':identity['attempt_id'],
+            'host':'synthetic-original','confirmed':True,'evidence':'Synthetic container enumeration empty'}
+        if abandon:
+            disposition.update(schema='phase2_grader_abandonment_v1',confirmed=False,
+                recovery_host=socket.gethostname(),evidence={
+                    'runtime_isolation':'Synthetic independent local Docker runtime',
+                    'retained_evidence_isolation':'Synthetic separate immutable evidence copy',
+                    'dispatch_isolation':'Synthetic original worker lacks network and credentials'})
+            for invalid in ({'confirmed':True},{'recovery_host':'synthetic-original'},
+                            {'evidence':{'runtime_isolation':'Synthetic only'}},{'attempt_id':'0'*24}):
+                with self.assertRaises(ValueError):
+                    a._original_worker_disposition(dict(disposition,**invalid),identity['attempt_id'])
+        cleanup=p.canonical(disposition)
         p.persist(directory/'cleanup.json',cleanup)
         proof=p.canonical({'run_id':'101','runner_revision':old['runner_revision'],'reason':'terminal_grader_failure',
                           'terminal_record_sha256':p.digest(before),'cleanup_sha256':p.digest(cleanup)})
@@ -282,7 +304,34 @@ class ControllerTests(unittest.TestCase):
         (directory/'cleanup.json').write_bytes(cleanup+b' ')
         with self.assertRaises(ValueError):a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
         (directory/'cleanup.json').write_bytes(cleanup)
+        alternate=self.root/'alternate'/'recovered-grading'
+        alternate.parent.mkdir(mode=0o700);alternate.mkdir(mode=0o700)
+        p.persist(alternate/'cleanup.json',cleanup)
+        alternate_prior=(old,old_ledger,proof,None,alternate)
+        with patch.object(grader,'_grade',side_effect=AssertionError('alternate directory reached grader')) as grade:
+            with self.assertRaisesRegex(ValueError,'invalid supplemental recovery directory'):
+                a.recover_grade(master,cfg,alternate_prior,grader,approved_digest=sha)
+            grade.assert_not_called()
+        self.assertFalse((alternate/'result.json').exists())
+        if abandon:
+            with patch.object(a.socket,'gethostname',return_value='different-host'):
+                with self.assertRaisesRegex(ValueError,'recovery host differs'):
+                    a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+            self.assertFalse((directory/'result.json').exists())
+        if fail:
+            with patch.object(grader,'_grade',side_effect=failed):
+                failure=a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+            self.assertEqual(failure['status'],'ungradeable')
+            with patch.object(grader,'_grade',side_effect=AssertionError('graded twice')) as grade:
+                with self.assertRaises(RuntimeError):
+                    a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+                grade.assert_not_called()
+            with self.assertRaises(ValueError):a.verify_recovery(cfg,prior)
+            self.assertEqual(old_path.read_bytes(),before)
+            return
         result=a.recover_grade(master,cfg,prior,grader,approved_digest=sha)
+        self.assertEqual(result['recovery']['original_worker_disposition']['status'],
+                         'isolated_abandonment' if abandon else 'cleanup_confirmed')
         self.assertEqual(result['grade']['score'],100)
         self.assertEqual(result['grade']['binding']['attempt_id'],identity['attempt_id'])
         self.assertEqual(result['grade']['binding']['grader_revision'],cfg['grader_revision'])
@@ -302,11 +351,8 @@ class ControllerTests(unittest.TestCase):
         a.verify_recovery(cfg,prior)
         changed=deepcopy(cfg);changed['holdout_sha256']='d'*64
         with self.assertRaisesRegex(ValueError,'changes frozen'):a.verify_recovery(changed,prior)
-        failed_dir=self.root/'failed-recovery';failed_dir.mkdir(mode=0o700)
-        p.persist(failed_dir/'cleanup.json',cleanup)
-        failed_prior=(old,old_ledger,proof,None,failed_dir)
-        with patch.object(grader,'_grade',side_effect=failed):
-            failure=a.recover_grade(master,cfg,failed_prior,grader,approved_digest=sha)
-        self.assertEqual(failure['status'],'ungradeable')
-        with self.assertRaises(RuntimeError):a.recover_grade(master,cfg,failed_prior,grader,approved_digest=sha)
-        with self.assertRaises(ValueError):a.verify_recovery(cfg,failed_prior)
+        with patch.object(grader,'_grade',side_effect=AssertionError('alternate directory reached grader')) as grade:
+            with self.assertRaisesRegex(ValueError,'invalid supplemental recovery directory'):
+                a.recover_grade(master,cfg,alternate_prior,grader,approved_digest=sha)
+            grade.assert_not_called()
+        self.assertFalse((alternate/'result.json').exists())
