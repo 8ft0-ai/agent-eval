@@ -370,3 +370,46 @@ class ControllerTests(unittest.TestCase):
                 a.recover_grade(master,cfg,alternate_prior,grader,approved_digest=sha)
             grade.assert_not_called()
         self.assertFalse((alternate/'result.json').exists())
+        # A setup failure at the first ordinal of this recovered release
+        # must retain the supplemental grade and require a new exact digest.
+        second=r.cell_at(2)
+        a.bind_run(cfg,second,ledger,{'id':102,'event':'workflow_dispatch',
+            'head_sha':cfg['runner_revision'],'workflow':a.WORKFLOW,'attempt':1,
+            'repository':cfg['repository']},approved_digest=sha)
+        a.record_terminal(cfg,second,ledger,{'id':102,'status':'completed',
+            'head_sha':cfg['runner_revision'],'event':'workflow_dispatch',
+            'conclusion':'failure'},approved_digest=sha)
+        prior_hashes={f.name:p.digest(f.read_bytes()) for f in ledger.glob('*.json')}
+        setup={'run_id':'102','runner_revision':cfg['runner_revision'],
+               'reason':'pre_inference_harness_setup_failure','job_log_sha256':'7'*64,
+               'job_id':123,'artifact_count':0,'job_steps':{'preflight':'success',
+               'install':'failure','candidate':'skipped','upload':'success'}}
+        next_cfg=deepcopy(cfg);next_cfg.update(runner_revision='c'*40,
+              grader_release_sha256='d'*64,
+              recovery={'previous_release_sha256':sha,
+                        'ledger_sha256':p.digest(p.canonical(prior_hashes)),
+                        'failure_sha256':p.digest(p.canonical(setup)),'first_ordinal':2})
+        next_sha=p.digest(p.canonical(next_cfg))
+        chain=(cfg,ledger,p.canonical(setup),prior)
+        a.verify_recovery(next_cfg,chain)
+        with self.assertRaises(ValueError):a.verify_recovery(next_cfg,chain[:3])
+        for bad in ({'job_steps':dict(setup['job_steps'],candidate='success')},
+                    {'artifact_count':1},{'artifact_count':False},
+                    {'job_id':0},{'run_id':'103'},{'job_log_sha256':'bad'}):
+            altered=p.canonical(dict(setup,**bad))
+            rejected=deepcopy(next_cfg);rejected['recovery']['failure_sha256']=p.digest(altered)
+            with self.assertRaises(ValueError):
+                a.verify_recovery(rejected,(cfg,ledger,altered,prior))
+        with self.assertRaises(ValueError):a.reserve(next_cfg,cell,self.root/'setup-recovery',
+                            approved_digest=next_sha,prior=chain)
+        with self.assertRaises(RuntimeError):a.reserve(next_cfg,r.cell_at(3),self.root/'setup-recovery',
+                            approved_digest=next_sha,prior=chain)
+        self.assertTrue(a.reserve(next_cfg,second,self.root/'setup-recovery',
+                            approved_digest=next_sha,prior=chain)[0])
+        self.assertEqual({f.name:p.digest(f.read_bytes()) for f in ledger.glob('*.json')},prior_hashes)
+        self.assertEqual((directory/'result.json').read_bytes(),saved)
+        # Even with a newly approved digest, a copied supplemental ledger
+        # is not a valid predecessor for the chained setup recovery.
+        duplicate=self.root/'duplicate-ledger';shutil.copytree(ledger,duplicate)
+        with self.assertRaisesRegex(ValueError,'outside original supplemental ledger'):
+            a.verify_recovery(next_cfg,(cfg,duplicate,p.canonical(setup),prior))

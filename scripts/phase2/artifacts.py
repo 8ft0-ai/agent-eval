@@ -229,7 +229,7 @@ def verify_recovery(config, prior, *, pending_grade=False):
     digest=recovery['previous_release_sha256']
     release.validate(old,approved_digest=digest)
     start=recovery['first_ordinal']
-    if old['runner_revision']==config['runner_revision'] or release.first_ordinal(old)>=start:
+    if old['runner_revision']==config['runner_revision'] or release.first_ordinal(old)>start:
         raise ValueError("HOLD: invalid original release")
     verify_recovery(old,ancestor)
     if type(proof) is not bytes or p.digest(proof)!=recovery['failure_sha256']:
@@ -238,9 +238,24 @@ def verify_recovery(config, prior, *, pending_grade=False):
     if (p.canonical(failure)!=proof or type(failure) is not dict
             or failure.get('runner_revision')!=old['runner_revision']):
         raise ValueError("HOLD: invalid failure proof")
-    setup=(failure.get('reason')=='pre_inference_environment_mismatch'
+    legacy_setup=(failure.get('reason')=='pre_inference_environment_mismatch'
            and set(failure)=={'run_id','runner_revision','reason','job_log_sha256'}
            and release.hex_value(failure['job_log_sha256'],64) and 'recovery' not in old)
+    # A later release may fail before inference at its very first ordinal.
+    # The owner-approved proof binds the exact job's observed steps, log and
+    # absence of artifacts; the original dispatch remains in its old ledger.
+    harness_setup=(failure.get('reason')=='pre_inference_harness_setup_failure'
+           and set(failure)=={'run_id','runner_revision','reason','job_log_sha256',
+                              'job_id','job_steps','artifact_count'}
+           and 'recovery' in old and len(prior)==4
+           and release.hex_value(failure['job_log_sha256'],64)
+           and type(failure['job_id']) is int and failure['job_id']>0
+           and type(failure['artifact_count']) is int and failure['artifact_count']==0
+           and failure['job_steps']=={'preflight':'success','install':'failure',
+                                      'candidate':'skipped','upload':'success'})
+    setup=legacy_setup or harness_setup
+    if release.first_ordinal(old)==start and not harness_setup:
+        raise ValueError("HOLD: invalid original release")
     timeout=(failure.get('reason')=='terminal_provider_timeout'
              and set(failure)=={'run_id','runner_revision','reason','runner_receipt_sha256','telemetry_sha256'}
              and all(release.hex_value(failure[k],64) for k in ('runner_receipt_sha256','telemetry_sha256')))
@@ -264,6 +279,9 @@ def verify_recovery(config, prior, *, pending_grade=False):
     root=Path(old_ledger).resolve()
     if root.is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("HOLD: invalid original ledger")
+    if harness_setup and isinstance(ancestor,tuple) and len(ancestor)==5:
+        if root!=Path(ancestor[4]).resolve().parent:
+            raise ValueError("HOLD: setup failure outside original supplemental ledger")
     hashes={}
     for ordinal in range(release.first_ordinal(old),last+1):
         identity=context(old,release.cell_at(ordinal),digest)
@@ -283,6 +301,11 @@ def verify_recovery(config, prior, *, pending_grade=False):
                 or (root/'incoming'/identity['attempt_id']).exists()
                 or any(f.exists() or f.is_symlink() for f in p.evidence_paths(root,identity['attempt_id']).values())):
             raise ValueError("HOLD: prior failure not eligible for pre-inference recovery")
+        elif harness_setup:
+            if (record.get('grade') is not None or record.get('observation_sha256') is not None
+                    or type(record.get('dispatch_baseline')) is not int
+                    or validate_run(record.get('run'),identity,record['dispatch_baseline'])!=record['run_id']):
+                raise ValueError("HOLD: invalid pre-inference harness setup provenance")
     if set(hashes)!=set(f.name for f in root.glob('*.json')) or p.digest(p.canonical(hashes))!=recovery['ledger_sha256']:
         raise ValueError("HOLD: original ledger differs from approved recovery")
     if grading is not None:

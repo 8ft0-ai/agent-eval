@@ -2,8 +2,7 @@
 set -euo pipefail
 
 if ! command -v bwrap >/dev/null || ! command -v socat >/dev/null; then
-    sudo apt-get update
-    sudo apt-get install -y bubblewrap socat
+    bash "$(dirname "${BASH_SOURCE[0]}")/phase2/install-system-deps.sh"
 fi
 if ! bwrap --unshare-net --ro-bind / / -- /bin/true; then
     # This disposable Ubuntu runner needs permission to create user namespaces.
