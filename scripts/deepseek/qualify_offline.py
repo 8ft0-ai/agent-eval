@@ -27,7 +27,8 @@ def configure(agent, model, settings, prompt, task):
     return configure_native(agent, model, settings, prompt, task, max_tokens=512, idle_ms=10000)
 
 
-def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_ms):
+def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_ms,
+                     context_window=32768):
     assert agent == "deepseek"
     overlay = [
         {"id": "llm-deepseek", "disabled": True},
@@ -38,7 +39,7 @@ def configure_native(agent, model, settings, prompt, task, *, max_tokens, idle_m
             "baseURL": "http://127.0.0.1:8017/v1",
             "retryPolicy": {"mode": "normal", "maxRetries": 0},
             "streamIdleTimeoutMs": idle_ms,
-            "models": [{"id": model, "contextWindow": 32768, "maxTokens": max_tokens,
+            "models": [{"id": model, "contextWindow": context_window, "maxTokens": max_tokens,
                         "input": ["text"], "reasoningEfforts": False}],
         }}}},
         {"id": "session-persistence-jsonl", "config": {

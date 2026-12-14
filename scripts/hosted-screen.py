@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tempfile
 import threading
 from llm_telemetry import SCHEMA, MAX_BYTES, completion_fields, canonical, digest
+from phase2.capacity import capacity_for, capacity_request, PHASE2_IDLE_SECONDS
 from attempt_telemetry import event as telemetry_event, stamp as telemetry_stamp, encode as telemetry_encode, llm_to_event, parse as parse_telemetry
 import time
 from http.server import BaseHTTPRequestHandler
@@ -286,7 +287,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
             if (not isinstance(body, dict) or body.get("model") != self.server.model
                     or {"models", "route", "provider"}.intersection(body)):
                 raise ValueError
-            if os.environ.get("SCREEN_AGENT") == "deepseek":
+            if getattr(self.server, "phase2_budget", None) is not None:
+                body = capacity_request(body, self.server.model,
+                                        require_stream=os.environ.get("SCREEN_AGENT") == "deepseek")
+            elif os.environ.get("SCREEN_AGENT") == "deepseek":
                 bounds = [body[k] for k in ("max_tokens", "max_completion_tokens") if k in body]
                 if (body.get("stream") is not True or not bounds
                         or any(type(n) is not int or not 0 < n <= 4096 for n in bounds)):
@@ -319,9 +323,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
                         time.sleep(remaining)
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(
-                self.server.host, timeout=upstream_socket_timeout(
-                    self.server.ultra_paced, self.server.lightning_scored_timeout,
-                    self.server.minimax_scored_timeout))
+                self.server.host, timeout=(PHASE2_IDLE_SECONDS
+                    if getattr(self.server, "phase2_budget", None) is not None
+                    else upstream_socket_timeout(self.server.ultra_paced,
+                        self.server.lightning_scored_timeout, self.server.minimax_scored_timeout)))
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()
@@ -432,7 +437,8 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 if terminal_transient:
                     self.server.provider_hold.set()
 
-def configure(agent, model, settings, prompt, task):
+def configure(agent, model, settings, prompt, task, *, phase2=False):
+    capacity = capacity_for(model) if phase2 else None
     env = {"PATH": "/cli/bin:/usr/bin:/bin", "HOME": "/tmp/home",
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1",
            "OPENAI_API_KEY": "local-relay", "OPENAI_BASE_URL": BASE_URL + "/v1",
@@ -441,6 +447,10 @@ def configure(agent, model, settings, prompt, task):
         if PHASE != "score" or task is None or PROFILE not in {"lightning", "ultra", "super"}:
             raise ValueError("DeepSeek scored cohort only")
         native = runpy.run_path(str(ROOT / "scripts/deepseek/qualify_offline.py"))["configure_native"]
+        if capacity is not None:
+            return native(agent, model, settings, prompt, task,
+                          max_tokens=capacity["output_tokens"], context_window=capacity["context_tokens"],
+                          idle_ms=PHASE2_IDLE_SECONDS * 1000)
         return native(agent, model, settings, prompt, task, max_tokens=4096, idle_ms=100000)
     if agent == "qwen":
         env["QWEN_CODE_DISABLE_TELEMETRY"] = "1"
@@ -457,7 +467,9 @@ def configure(agent, model, settings, prompt, task):
         (settings / "pi").mkdir()
         (settings / "pi/models.json").write_text(json.dumps({"providers": {"screen": {
             "baseUrl": BASE_URL + "/v1", "api": "openai-completions", "apiKey": "OPENAI_API_KEY",
-            "models": [{"id": model, "input": ["text"], "reasoning": False}],
+            "models": [{"id": model, "input": ["text"], "reasoning": False,
+                        **({"contextWindow": capacity["context_tokens"],
+                            "maxTokens": capacity["output_tokens"]} if capacity else {})}],
         }}}))
         command = ["pi", "--provider", "screen", "--model", model, "--no-session",
                    "--mode", "json", "--tools", "read,bash,edit,write", "--no-extensions", "-p", prompt]
@@ -511,7 +523,10 @@ def configure(agent, model, settings, prompt, task):
                                "edit": "allow", "bash": "allow", "external_directory": "deny"},
                 "provider": {"pilot": {"npm": "@ai-sdk/openai-compatible", "name": "Benchmark",
                                       "options": {"baseURL": BASE_URL + "/v1", "apiKey": "local-relay"},
-                                      "models": {model: {"name": "Nemotron"}}}},
+                                      "models": {model: {"name": "Nemotron",
+                                           **({"limit": {"context": capacity["context_tokens"],
+                                                        "output": capacity["output_tokens"]}}
+                                              if capacity else {})}}}},
             }),
         )
         command = ["opencode", "run", "--standalone", "--format", "json", "--model", "pilot/" + model, prompt]
@@ -597,7 +612,10 @@ def run_fixture(root, cli, agent, provider, key, evidence, record):
 
 
 def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task, *mounts, phase2_budget=None):
-    env, command = configure(agent, ROUTES[provider][2], settings, prompt, task)
+    if phase2_budget is not None:
+        env, command = configure(agent, ROUTES[provider][2], settings, prompt, task, phase2=True)
+    else:
+        env, command = configure(agent, ROUTES[provider][2], settings, prompt, task)
     shutil.copyfile(ROOT / "scripts/screen-launch.sh", settings / "launch.sh")
     if agent in {"claude", "codex"}:
         shutil.copyfile(ROOT / "scripts/screen-protocol-bridge.py", settings / "start-bridge.py")
@@ -651,6 +669,15 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         record["usage_by_request"] = relay.usage or None
         if phase2_budget is not None:
             record["phase2_budget_reason"] = phase2_budget.reason
+            record["phase2_capacity"] = capacity_for(relay.model)
+            record["phase2_capacity_policy"] = "documented_nvidia_route_max_v1"
+            record["phase2_upstream_idle_seconds"] = PHASE2_IDLE_SECONDS
+            record["phase2_context_configuration"] = ("native_default_unverified" if agent == "cline"
+                                                       else "documented_capacity_configured")
+            record["phase2_length_responses"] = sum(e["finish_reason"] == "length"
+                                                      for e in relay.telemetry_events)
+            record["phase2_terminal_finish_reason"] = (relay.telemetry_events[-1]["finish_reason"]
+                                                         if relay.telemetry_events else None)
         telemetry = b"".join(canonical(item) for item in relay.telemetry_events)
         if len(telemetry) > MAX_BYTES:
             raise ValueError("telemetry_oversize")
@@ -898,6 +925,9 @@ def main():
             categories.append("upstream_transport")
         if record.get("termination_reason") == "request_budget_exhausted":
             categories.append("local_budget_exhausted")
+        if (phase2 is not None and not record.get("clean_exit", False)
+                and record.get("phase2_terminal_finish_reason") == "length"):
+            categories.append("response_length_termination")
         if record.get("patch_withheld"):
             categories.append("source_rejected")
         if record.get("harness_error"):

@@ -73,6 +73,116 @@ class RelayTests(TestCase):
                 pass
         return handler, Connection, queue
 
+    def test_phase2_all_harnesses_use_documented_output_capacity(self):
+        from scripts.phase2.capacity import CAPACITIES, PHASE2_IDLE_SECONDS
+        for agent in ("pi", "cline", "opencode", "deepseek"):
+            for model, (_, output) in CAPACITIES.items():
+                with self.subTest(agent=agent, model=model):
+                    handler, connection, _ = self.handler([FakeResponse(200)])
+                    handler.server.model = model
+                    handler.server.phase2_budget = SimpleNamespace(
+                        reason=None, observe=mock.Mock(return_value=False))
+                    body = {"model": model, "max_completion_tokens": 4096, "stream": True,
+                            "messages": [{"role": "user", "content": "synthetic"}]}
+                    raw = json.dumps(body).encode()
+                    handler.headers = {"Content-Length": str(len(raw))}
+                    handler.rfile = io.BytesIO(raw)
+                    sent = []
+                    idle = []
+
+                    class Response(FakeResponse):
+                        def getheader(self, name, default=None):
+                            return "text/event-stream" if name.lower() == "content-type" else default
+
+                        def __init__(self):
+                            self.status = 200
+                            payload = {"model": model, "choices": [{"finish_reason": "length"}],
+                                       "usage": {"prompt_tokens": 100, "completion_tokens": 20000,
+                                                 "total_tokens": 20100}}
+                            self.lines = iter([b"data: " + json.dumps(payload).encode() + b"\n",
+                                               b"data: [DONE]\n", b""])
+
+                        def readline(self, _size=-1):
+                            return next(self.lines)
+
+                    class Connection(connection):
+                        def __init__(self, _host, timeout):
+                            idle.append(timeout)
+
+                        def request(self, method, endpoint, raw, headers):
+                            sent.append(json.loads(raw))
+
+                        def getresponse(self):
+                            return Response()
+
+                    with mock.patch.dict(os.environ, {"SCREEN_AGENT": agent}), \
+                         mock.patch.object(module.http.client, "HTTPSConnection", Connection):
+                        handler.do_POST()
+                    self.assertEqual(idle, [PHASE2_IDLE_SECONDS])
+                    self.assertEqual(sent[0]["max_tokens"], output)
+                    self.assertNotIn("max_completion_tokens", sent[0])
+                    self.assertEqual(sent[0]["messages"], body["messages"])
+                    self.assertEqual(sent[0]["model"], model)
+                    self.assertEqual(handler.server.telemetry_events[0]["finish_reason"], "length")
+                    self.assertEqual(handler.server.telemetry_events[0]["completion_tokens"], 20000)
+                    self.assertFalse(handler.server.budget_exhausted.is_set())
+
+    def test_phase2_capacity_does_not_bypass_budget_or_identity_checks(self):
+        from scripts.phase2.capacity import CAPACITIES
+        model = next(iter(CAPACITIES))
+        for body, reason, expected in (
+            ({"model": model, "max_tokens": True, "stream": True}, None, 400),
+            ({"model": "different", "max_tokens": 4096, "stream": True}, None, 400),
+            ({"model": model, "max_tokens": 4096, "stream": False}, None, 400),
+            ({"model": model, "max_tokens": 4096, "stream": True}, "token_cap_exceeded", 429),
+        ):
+            handler, _, _ = self.handler([])
+            handler.server.model = model
+            handler.server.phase2_budget = SimpleNamespace(reason=reason)
+            raw = json.dumps(body).encode()
+            handler.headers = {"Content-Length": str(len(raw))}
+            handler.rfile = io.BytesIO(raw)
+            with mock.patch.dict(os.environ, {"SCREEN_AGENT": "deepseek"}), \
+                 mock.patch.object(module.http.client, "HTTPSConnection") as upstream:
+                handler.do_POST()
+            upstream.assert_not_called()
+            handler.send_error.assert_called_once_with(expected)
+
+    def test_phase2_model_metadata_and_legacy_deepseek_unchanged(self):
+        from scripts.phase2.capacity import CAPACITIES, capacity_request
+        for profile, model in (("lightning", "nvidia/nemotron-3.5-lightning-30b-a3b"),
+                               ("ultra", "nvidia/nemotron-3-ultra-550b-a55b"),
+                               ("super", "nvidia/nemotron-3.5-super-vl-120b-a12b")):
+            context, output = CAPACITIES[model]
+            with mock.patch.dict(os.environ, {"SCREEN_PHASE": "score", "PILOT_MODEL_PROFILE": profile}):
+                scope = runpy.run_path(str(SCRIPT))
+            for agent in ("pi", "opencode", "deepseek"):
+                with tempfile.TemporaryDirectory() as folder:
+                    settings = Path(folder)
+                    env, _ = scope["configure"](agent, model, settings, "test", settings, phase2=True)
+                    if agent == "pi":
+                        item = json.loads((settings / "pi/models.json").read_text())["providers"]["screen"]["models"][0]
+                        self.assertEqual((item["contextWindow"], item["maxTokens"]), (context, output))
+                    elif agent == "opencode":
+                        item = json.loads(env["OPENCODE_CONFIG_CONTENT"])["provider"]["pilot"]["models"][model]["limit"]
+                        self.assertEqual((item["context"], item["output"]), (context, output))
+                    else:
+                        overlay = json.loads((settings / "deepseek.json").read_text())
+                        item = overlay[3]["config"]["providers"]["benchmark-nvidia"]["models"][0]
+                        self.assertEqual((item["contextWindow"], item["maxTokens"]), (context, output))
+            with tempfile.TemporaryDirectory() as folder:
+                settings = Path(folder)
+                scope["configure"]("deepseek", model, settings, "test", settings)
+                item = json.loads((settings / "deepseek.json").read_text())[3]["config"]["providers"]["benchmark-nvidia"]["models"][0]
+                self.assertEqual((item["contextWindow"], item["maxTokens"]), (32768, 4096))
+        lightning = next(iter(CAPACITIES))
+        body = {"model": lightning, "reasoning_budget": 4096,
+                "chat_template_kwargs": {"reasoning_budget": 4096, "enable_thinking": True}}
+        result = capacity_request(body, lightning)
+        self.assertEqual(result["reasoning_budget"], -1)
+        self.assertEqual(result["chat_template_kwargs"]["reasoning_budget"], -1)
+        self.assertEqual(body["chat_template_kwargs"]["reasoning_budget"], 4096)
+
     def test_429_retries_and_each_upstream_attempt_consumes_budget(self):
         handler, connection, queue = self.handler([
             FakeResponse(429, "0"), FakeResponse(503, "0"), FakeResponse(200)])
