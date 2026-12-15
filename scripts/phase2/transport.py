@@ -180,13 +180,17 @@ def run_capped(args, raw, deadline, limit=1_500_000):
         proc.stdout.close()
 
 
-def run_agent_capped(args, env, budget_event, timeout, *, provider_hold_event=None, output_cap=4*1024*1024):
-    """Phase 2 only: bound agent stdout, wall time and process-group cleanup."""
+def run_agent_capped(args, env, budget_event, timeout, *, provider_hold_event=None,
+                     output_cap=4*1024*1024, diagnostic_stats=None):
+    """Drain agent diagnostics continuously; bound retained bytes, not execution."""
+    if type(output_cap) is not int or output_cap < 0:
+        raise ValueError("invalid diagnostic retention cap")
     import signal
     import subprocess
     proc=subprocess.Popen(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT,start_new_session=True)
     out=bytearray();deadline=time.monotonic()+timeout;reason=None
+    seen=0; eof=False
     try:
         fd=proc.stdout.fileno();os.set_blocking(fd,False)
         while True:
@@ -194,16 +198,21 @@ def run_agent_capped(args, env, budget_event, timeout, *, provider_hold_event=No
             if provider_hold_event is not None and provider_hold_event.is_set():reason='provider_transient_exhausted';break
             if budget_event.is_set():reason='request_budget_exhausted';break
             if left<=0:reason='agent_timeout';break
+            if eof:
+                if proc.poll() is not None:
+                    return proc.returncode, bytes(out), None
+                time.sleep(min(left, 0.25))
+                continue
             if not select.select([fd],[],[],min(left,0.25))[0]:continue
-            try:data=os.read(fd,min(65536,output_cap+1-len(out)))
+            try:data=os.read(fd,65536)
             except BlockingIOError:continue
             if not data:
-                try:return proc.wait(timeout=max(0,deadline-time.monotonic())),bytes(out),None
-                except subprocess.TimeoutExpired:reason='agent_timeout';break
-            out.extend(data)
-            if len(out)>output_cap:reason='phase2_output_cap_exceeded';break
+                eof=True
+                continue
+            seen += len(data)
+            out.extend(data[:max(0, output_cap-len(out))])
         return {'provider_transient_exhausted':126,'request_budget_exhausted':125,
-                'agent_timeout':124,'phase2_output_cap_exceeded':127}[reason],bytes(out[:output_cap]),reason
+                'agent_timeout':124}[reason],bytes(out),reason
     finally:
         if reason is not None or proc.poll() is None:
             try:os.killpg(proc.pid,signal.SIGTERM)
@@ -217,3 +226,6 @@ def run_agent_capped(args, env, budget_event, timeout, *, provider_hold_event=No
             try:os.killpg(proc.pid,signal.SIGKILL)
             except ProcessLookupError:pass
         proc.stdout.close()
+        if diagnostic_stats is not None:
+            diagnostic_stats.update(bytes_seen=seen, bytes_retained=len(out),
+                                    truncated=seen>len(out))

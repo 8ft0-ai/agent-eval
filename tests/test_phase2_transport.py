@@ -58,11 +58,30 @@ class TransportTests(unittest.TestCase):
             run_capped([sys.executable,"-c","import time;time.sleep(30)"],b"",start+0.15)
         self.assertLess(time.monotonic()-start,4)
 
-    def test_phase2_agent_output_cap(self):
+    def test_phase2_agent_output_retention_does_not_terminate_work(self):
         import threading
         from scripts.phase2.transport import run_agent_capped
-        rc,out,reason=run_agent_capped([sys.executable,"-c","print('x'*1000000)"],os.environ,threading.Event(),3,output_cap=1000)
-        self.assertEqual((rc,len(out),reason),(127,1000,"phase2_output_cap_exceeded"))
+        import tempfile
+        stats={}
+        with tempfile.TemporaryDirectory() as d:
+            marker=Path(d)/"completed"
+            script="import sys; from pathlib import Path; sys.stdout.write('x'*5000000); sys.stdout.flush(); Path(sys.argv[1]).write_text('done')"
+            rc,out,reason=run_agent_capped([sys.executable,"-c",script,str(marker)],os.environ,threading.Event(),5,output_cap=1000,diagnostic_stats=stats)
+            self.assertEqual((rc,len(out),reason),(0,1000,None))
+            self.assertEqual(marker.read_text(),"done")
+            self.assertEqual(stats,{"bytes_seen":5000000,"bytes_retained":1000,"truncated":True})
+    def test_verbose_run_still_stops_on_breaker(self):
+        import threading
+        from scripts.phase2.transport import run_agent_capped
+        budget=threading.Event()
+        timer=threading.Timer(0.2,budget.set);timer.start()
+        try:
+            rc,out,reason=run_agent_capped([sys.executable,"-c","import sys\nwhile True: sys.stdout.write('x'*65536)"],os.environ,budget,3,output_cap=1000)
+            self.assertEqual((rc,reason),(125,"request_budget_exhausted"))
+            self.assertLessEqual(len(out),1000)
+        finally:
+            timer.cancel();timer.join()
+
     def test_phase2_agent_deadline(self):
         import threading
         from scripts.phase2.transport import run_agent_capped

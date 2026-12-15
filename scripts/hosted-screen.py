@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tempfile
 import threading
 from llm_telemetry import SCHEMA, MAX_BYTES, completion_fields, canonical, digest
-from phase2.capacity import capacity_for, capacity_request, PHASE2_IDLE_SECONDS
+from phase2.capacity import capacity_for, capacity_request, transport_limits, PHASE2_IDLE_SECONDS
 from attempt_telemetry import event as telemetry_event, stamp as telemetry_stamp, encode as telemetry_encode, llm_to_event, parse as parse_telemetry
 import time
 from http.server import BaseHTTPRequestHandler
@@ -281,7 +281,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 1024 * 1024:
+            request_bytes, response_bytes = (transport_limits(self.server.model)
+                if getattr(self.server, "phase2_budget", None) is not None
+                else (1024 * 1024, 2 * 1024 * 1024))
+            if not 0 < length <= request_bytes:
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if (not isinstance(body, dict) or body.get("model") != self.server.model
@@ -382,11 +385,11 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.end_headers()
                 if "text/event-stream" in content_type:
                     completed = False
-                    lines = (iter(lambda: response.readline(2*1024*1024+1), b"")
+                    lines = (iter(lambda: response.readline(response_bytes+1), b"")
                              if getattr(self.server,"phase2_budget",None) is not None else iter(response.readline,b""))
                     for line in lines:
                         if getattr(self.server,"phase2_budget",None) is not None:
-                            if len(line)>2*1024*1024 or self.server.stop_requested.is_set():
+                            if len(line)>response_bytes or self.server.stop_requested.is_set():
                                 raise OSError("Phase 2 stream stopped or exceeded cap")
                         if line.startswith(b"data:"):
                             chunk = line[5:].strip()
@@ -409,7 +412,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     if not completed:
                         event["error"] = "stream_incomplete"
                 else:
-                    payload = response.read(2 * 1024 * 1024)
+                    phase2 = getattr(self.server, "phase2_budget", None) is not None
+                    payload = response.read(response_bytes + (1 if phase2 else 0))
+                    if phase2 and len(payload) > response_bytes:
+                        raise OSError("Phase 2 response exceeded transport headroom")
                     self.server.observe(payload)
                     try:
                         event.update(completion_fields(json.loads(payload)))
@@ -637,12 +643,17 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
             bounded_runner=run_with_budget
+            diagnostic_stats = {}
+            runner_options = {}
             if phase2_budget is not None:
                 from phase2.transport import run_agent_capped
                 bounded_runner=run_agent_capped
+                runner_options["diagnostic_stats"] = diagnostic_stats
             exit_code, output, termination = bounded_runner(
                 args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90,
-                provider_hold_event=relay.provider_hold)
+                provider_hold_event=relay.provider_hold, **runner_options)
+            if phase2_budget is not None:
+                record["phase2_diagnostic_output"] = diagnostic_stats
             record["agent_exit"] = exit_code
             record["agent_duration_seconds"] = round(time.monotonic() - start, 2)
             record["_agent_finished_at"] = telemetry_stamp()
@@ -670,7 +681,10 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         if phase2_budget is not None:
             record["phase2_budget_reason"] = phase2_budget.reason
             record["phase2_capacity"] = capacity_for(relay.model)
-            record["phase2_capacity_policy"] = "documented_nvidia_route_max_v1"
+            record["phase2_capacity_policy"] = "documented_nvidia_route_max_v2"
+            request_bytes, response_bytes = transport_limits(relay.model)
+            record["phase2_request_byte_limit"] = request_bytes
+            record["phase2_response_byte_limit"] = response_bytes
             record["phase2_upstream_idle_seconds"] = PHASE2_IDLE_SECONDS
             record["phase2_context_configuration"] = ("native_default_unverified" if agent == "cline"
                                                        else "documented_capacity_configured")

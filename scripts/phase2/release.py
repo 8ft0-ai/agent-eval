@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 from . import integration as p, materialise
+from .capacity import CAPACITIES
 
 SCHEMA = "phase2_release_v1"
 LIMITS = {"max_unique_cells": 96, "max_cells_per_release": 12,
@@ -15,6 +16,11 @@ LIMITS = {"max_unique_cells": 96, "max_cells_per_release": 12,
           "reported_token_cap": 3100000, "agent_timeout_seconds": 900,
           "workflow_timeout_minutes": 25, "additional_expenditure_aud": 0,
           "max_transient_retries": 2}
+# The prospective aggregate accounting breaker cannot bind before all allowed
+# requests at the largest published context plus output. This is an anomaly
+# ceiling, not a workload target; request, wall-clock and financial gates stay.
+CONTINUATION_LIMITS = dict(LIMITS, reported_token_cap=LIMITS["provider_request_cap"] *
+                          max(context + output for context, output in CAPACITIES.values()))
 ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
 
 
@@ -75,13 +81,19 @@ def draft(runner, holdout, grader, repository="8ft0-ai/agent-eval"):
 
 
 def first_ordinal(config):
-    return config.get('recovery', {}).get('first_ordinal', 1)
+    return config.get('continuation', config.get('recovery', {})).get('first_ordinal', 1)
 
 
 def validate(config, *, runner=None, approved_digest=None):
     fields=set(draft(None,None,None))
-    if type(config) is not dict or set(config) not in (fields, fields|{'recovery'}):
+    if type(config) is not dict or set(config) not in (fields, fields|{'recovery'}, fields|{'continuation'}):
         raise ValueError("invalid release fields")
+    if 'continuation' in config:
+        continuation=config['continuation']
+        if (type(continuation) is not dict or set(continuation)!={'previous_release_sha256','ledger_sha256','first_ordinal'}
+                or any(not hex_value(continuation[k],64) for k in ('previous_release_sha256','ledger_sha256'))
+                or type(continuation['first_ordinal']) is not int or continuation['first_ordinal']!=13):
+            raise ValueError("invalid prospective continuation binding")
     if 'recovery' in config:
         recovery=config['recovery']
         if (type(recovery) is not dict or set(recovery)!={'previous_release_sha256','ledger_sha256','failure_sha256','first_ordinal'}
@@ -90,6 +102,8 @@ def validate(config, *, runner=None, approved_digest=None):
             raise ValueError("invalid initial-window recovery binding")
     d=draft(config['runner_revision'],config['holdout_sha256'],config['grader_revision'],config['repository'])
     if type(config['repository']) is not str or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",config['repository']):raise ValueError("invalid owning repository")
+    if 'continuation' in config:
+        d['limits']=dict(CONTINUATION_LIMITS)
     for key in ("schema","design_revision","manifest_blob","ordered_cells_sha256","task_revisions","limits"):
         if config[key]!=d[key]:raise ValueError("release differs from reviewed design or proposed ceilings")
     # Bool is not a valid integer resource ceiling.

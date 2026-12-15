@@ -211,6 +211,49 @@ def _verify_recovered_grade(recovery):
     return record
 
 
+def verify_continuation(config, prior):
+    """Bind the completed initial window and its original recovery chain.
+
+    The exact owner-approved release accepts the frozen Cell 12 observation
+    failure as unknown, not a score. No original record is edited or regraded.
+    """
+    if not isinstance(prior,tuple) or len(prior)!=3:
+        raise ValueError("HOLD: completed initial ledger and recovery chain required")
+    old, old_ledger, ancestor=prior
+    binding=config['continuation']
+    digest=binding['previous_release_sha256']
+    release.validate(old,approved_digest=digest)
+    if ('continuation' in old or old['runner_revision']==config['runner_revision']
+            or not 1<=release.first_ordinal(old)<=12):
+        raise ValueError("HOLD: invalid continuation predecessor")
+    changed={'runner_revision','grader_release_sha256','recovery','continuation','limits'}
+    if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
+        raise ValueError("HOLD: continuation changes frozen experimental inputs")
+    verify_recovery(old,ancestor)
+    root=Path(old_ledger)
+    if root.is_symlink() or root.resolve().is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
+        raise ValueError("HOLD: invalid predecessor ledger")
+    if isinstance(ancestor,tuple) and len(ancestor)==5 and Path(ancestor[4]).resolve().parent!=root.resolve():
+        raise ValueError("HOLD: predecessor ledger differs from supplemental recovery")
+    hashes={}
+    for ordinal in range(release.first_ordinal(old),13):
+        identity=context(old,release.cell_at(ordinal),digest)
+        path,record=load_record(root,identity)
+        observation_unknown=(ordinal==12 and record.get('status')=='ungradeable'
+                             and record.get('reason')=='observation_unverified'
+                             and record.get('grade') is None)
+        if not (continuation_allowed(record) or observation_unknown):
+            raise ValueError("HOLD: initial outcome unresolved")
+        if (record.get('workflow_conclusion') not in ('success','failure')
+                or type(record.get('dispatch_baseline')) is not int
+                or validate_run(record.get('run'),identity,record['dispatch_baseline'])!=record.get('run_id')):
+            raise ValueError("HOLD: invalid initial run provenance")
+        verify_retained(root,identity,record)
+        hashes[path.name]=p.digest(path.read_bytes())
+    if set(hashes)!=set(f.name for f in root.glob('*.json')) or p.digest(p.canonical(hashes))!=binding['ledger_sha256']:
+        raise ValueError("HOLD: initial ledger differs from approved continuation")
+
+
 def verify_recovery(config, prior, *, pending_grade=False):
     """Verify initial-window recovery; retain each predecessor in place.
 
@@ -218,6 +261,9 @@ def verify_recovery(config, prior, *, pending_grade=False):
     terminal first-request upstream timeout is retained ungraded and skipped.
     A chained predecessor requires its own complete original proof.
     """
+    if 'continuation' in config:
+        if pending_grade:raise ValueError("HOLD: continuation cannot recover a grade")
+        return verify_continuation(config,prior)
     recovery=config.get('recovery')
     if recovery is None:
         if prior is not None:raise ValueError("unexpected predecessor")

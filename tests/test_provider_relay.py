@@ -127,6 +127,48 @@ class RelayTests(TestCase):
                     self.assertEqual(handler.server.telemetry_events[0]["completion_tokens"], 20000)
                     self.assertFalse(handler.server.budget_exhausted.is_set())
 
+    def test_phase2_large_wire_request_and_response_preserve_context_allowance(self):
+        from scripts.phase2.capacity import transport_limits
+        model="nvidia/nemotron-3.5-super-vl-120b-a12b"
+        request_cap,response_cap=transport_limits(model)
+        text="long context " * (1024*1024//len("long context ")+10000)
+        body={"model":model,"max_tokens":2048,"stream":True,
+              "messages":[{"role":"user","content":text}]}
+        raw=json.dumps(body).encode()
+        self.assertGreater(len(raw),1024*1024)
+        self.assertLess(len(raw),request_cap)
+        handler,connection,_=self.handler([])
+        handler.server.model=model
+        handler.server.phase2_budget=SimpleNamespace(reason=None,observe=mock.Mock(return_value=False))
+        handler.headers={"Content-Length":str(len(raw))}
+        handler.rfile=io.BytesIO(raw)
+        # Stress the byte envelope separately from the synthetic usage count.
+        content="reasoning " * 230000
+        chunks=[
+            {"model":model,"choices":[{"delta":{"reasoning_content":content}}]},
+            {"model":model,"choices":[{"delta":{"tool_calls":[{"index":0,"id":"fixture","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]},
+            {"model":model,"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":1500,"total_tokens":1600}},
+        ]
+        wire=b"".join(b"data: "+json.dumps(c).encode()+b"\n\n" for c in chunks)+b"data: [DONE]\n\n"
+        self.assertGreater(len(wire),2*1024*1024)
+        self.assertLess(len(wire),response_cap)
+        sent=[]
+        class Response(io.BytesIO):
+            status=200
+            def getheader(self,name,default=None):
+                return "text/event-stream" if name.lower()=="content-type" else default
+        class Connection(connection):
+            def request(self,method,endpoint,raw,headers):sent.append(json.loads(raw))
+            def getresponse(self):return Response(wire)
+        with mock.patch.dict(os.environ,{"SCREEN_AGENT":"deepseek"}), \
+             mock.patch.object(module.http.client,"HTTPSConnection",Connection):
+            handler.do_POST()
+        self.assertEqual(sent[0]["max_tokens"],2048)
+        self.assertEqual(sent[0]["messages"],body["messages"])
+        self.assertEqual(handler.wfile.getvalue(),wire)
+        self.assertEqual(handler.server.telemetry_events[0]["finish_reason"],"tool_calls")
+        self.assertFalse(handler.server.budget_exhausted.is_set())
+
     def test_phase2_capacity_does_not_bypass_budget_or_identity_checks(self):
         from scripts.phase2.capacity import CAPACITIES
         model = next(iter(CAPACITIES))

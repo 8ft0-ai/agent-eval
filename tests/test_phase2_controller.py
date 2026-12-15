@@ -122,6 +122,65 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'artefact changed'):
             a.verify_recovery(cfg,prior)
 
+    def test_prospective_continuation_binds_initial_ledger_and_starts_at_13(self):
+        from copy import deepcopy
+        old,old_sha=frozen()
+        ledger=self.root/'initial';ledger.mkdir(mode=0o700)
+        for ordinal in range(1,13):
+            identity=a.context(old,r.cell_at(ordinal),old_sha)
+            run={'id':100+ordinal,'event':'workflow_dispatch','head_sha':old['runner_revision'],
+                 'workflow':a.WORKFLOW,'attempt':1,'repository':old['repository']}
+            record={'identity':identity,'attempt_id':identity['attempt_id'],'status':'graded',
+                    'run_id':str(run['id']),'run':run,'dispatch_baseline':run['id']-1,
+                    'workflow_conclusion':'success','grade':{'score':25}}
+            if ordinal==12:
+                record.update(status='ungradeable',reason='observation_unverified',grade=None)
+            names={'runner_receipt_sha256':'run.json','telemetry_sha256':'telemetry.jsonl',
+                   'patch_sha256':'result.patch'}
+            incoming={}
+            for key,path in p.evidence_paths(ledger,identity['attempt_id']).items():
+                if ordinal==12 and key=='observation_sha256':continue
+                raw=(key+str(ordinal)).encode();p.persist(path,raw);record[key]=p.digest(raw)
+                if key in names:
+                    p.persist(ledger/'incoming'/identity['attempt_id']/names[key],raw)
+                    incoming[names[key]]=p.digest(raw)
+            record['incoming_sha256']=incoming
+            p.persist(a.path_for(ledger,identity),p.canonical(record))
+        hashes={x.name:p.digest(x.read_bytes()) for x in ledger.glob('*.json')}
+        cfg=deepcopy(old)
+        cfg.update(runner_revision='a'*40,grader_release_sha256='b'*64,
+                   limits=dict(r.CONTINUATION_LIMITS),
+                   continuation={'previous_release_sha256':old_sha,
+                       'ledger_sha256':p.digest(p.canonical(hashes)),'first_ordinal':13})
+        sha=p.digest(p.canonical(cfg));prior=(old,ledger,None)
+        cell=r.cell_at(13);new_ledger=self.root/'prospective'
+        a.verify_continuation(cfg,prior)
+        with self.assertRaises(ValueError):
+            a.reserve(cfg,r.cell_at(12),new_ledger,approved_digest=sha,prior=prior)
+        with self.assertRaises(ValueError):
+            a.reserve(cfg,cell,new_ledger,approved_digest=sha)
+        with self.assertRaises(RuntimeError):
+            a.reserve(cfg,r.cell_at(14),new_ledger,approved_digest=sha,prior=prior)
+        self.assertTrue(a.reserve(cfg,cell,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertFalse(a.reserve(cfg,cell,new_ledger,approved_digest=sha,prior=prior)[0])
+        self.assertEqual(hashes,{x.name:p.digest(x.read_bytes()) for x in ledger.glob('*.json')})
+        self.assertGreater(cfg['limits']['reported_token_cap'],old['limits']['reported_token_cap'])
+        self.assertEqual(cfg['limits']['additional_expenditure_aud'],0)
+        env=dict(self.env,PHASE2_RELEASE_JSON=p.canonical(cfg).decode(),
+                 PHASE2_APPROVED_RELEASE_SHA256=sha,GITHUB_SHA=cfg['runner_revision'],
+                 PHASE2_APPROVED_MAX_ORDINAL='24',PHASE2_ORDINAL='13',
+                 PHASE2_ATTEMPT_ID=r.attempt_id(cfg,cell,approved_digest=sha))
+        self.assertEqual(runner.activation(env)[1],cell)
+        with self.assertRaises(ValueError):
+            runner.activation(dict(env,PHASE2_APPROVED_MAX_ORDINAL='12'))
+        changed=deepcopy(cfg);changed['holdout_sha256']='0'*64
+        with self.assertRaises(ValueError):
+            a.verify_continuation(changed,prior)
+        first=a.context(old,r.cell_at(1),old_sha)
+        (ledger/'incoming'/first['attempt_id']/'run.json').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError,'artefact changed'):
+            a.verify_continuation(cfg,prior)
+
     def test_recovery_preflight_cannot_repeat_completed_prefix_or_extend_window(self):
         cfg,old_sha=frozen()
         cfg['recovery']={'previous_release_sha256':'a'*64,'ledger_sha256':'b'*64,
@@ -229,7 +288,37 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(ValueError):a.reserve(cfg,r.cell_at(4),self.root/'second-recovery',approved_digest=new_sha,prior=prior)
         self.assertTrue(a.reserve(cfg,r.cell_at(5),self.root/'second-recovery',approved_digest=new_sha,prior=prior)[0])
         self.assertEqual({x.name:p.digest(x.read_bytes()) for x in old_ledger.glob('*.json')},before)
+        # Exercise the real continuation verifier through the initial recovery
+        # chain, including a skipped terminal provider timeout at ordinal 4.
+        completed=self.root/'completed-initial';completed.mkdir(mode=0o700)
+        for ordinal in range(5,13):
+            run={'id':100+ordinal,'event':'workflow_dispatch','head_sha':cfg['runner_revision'],
+                 'workflow':a.WORKFLOW,'attempt':1,'repository':cfg['repository']}
+            fields=dict(run=run,run_id=str(run['id']),dispatch_baseline=run['id']-1,
+                        workflow_conclusion='success')
+            if ordinal==12:
+                retain(cfg,new_sha,ordinal,completed,'ungradeable',
+                       {k:v for k,v in evidence.items() if k!='observation_sha256'},
+                       reason='observation_unverified',**fields)
+            else:
+                retain(cfg,new_sha,ordinal,completed,'graded',evidence,grade={'score':100},**fields)
+        completed_hashes={x.name:p.digest(x.read_bytes()) for x in completed.glob('*.json')}
+        prospective=deepcopy(cfg);prospective.pop('recovery')
+        prospective.update(runner_revision='d'*40,grader_release_sha256='e'*64,
+                           limits=dict(r.CONTINUATION_LIMITS),
+                           continuation={'previous_release_sha256':new_sha,
+                               'ledger_sha256':p.digest(p.canonical(completed_hashes)),'first_ordinal':13})
+        prospective_sha=p.digest(p.canonical(prospective))
+        chain=(cfg,completed,prior)
+        a.verify_continuation(prospective,chain)
+        with self.assertRaises(ValueError):
+            a.verify_continuation(prospective,(cfg,completed,None))
+        self.assertTrue(a.reserve(prospective,r.cell_at(13),self.root/'continuation',
+                                 approved_digest=prospective_sha,prior=chain)[0])
+        self.assertEqual(completed_hashes,{x.name:p.digest(x.read_bytes()) for x in completed.glob('*.json')})
         (old_ledger/'incoming'/identity['attempt_id']/'telemetry.jsonl').write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError,'artefact changed'):
+            a.verify_continuation(prospective,chain)
         with self.assertRaisesRegex(ValueError,'artefact changed'):a.verify_recovery(cfg,prior)
 
 
