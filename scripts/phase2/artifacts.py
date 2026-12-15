@@ -562,12 +562,121 @@ def verify_review_only(config,root,record,*,historical=False):
     raise ValueError("HOLD: frozen intake failed before independent grading")
 
 
+def verify_deadline_interruption(config,root,record):
+    """Accept only an accounted prefix and one request interrupted at deadline.
+
+    Keep the original telemetry_invalid disposition and unknown usage. Re-run
+    the unchanged intake on scratch evidence; this is not a grading attempt.
+    """
+    from datetime import datetime, timedelta
+    from scripts.matrix110 import standalone as master
+    root=Path(root)
+    identity=_verify_bound_terminal(config,root,record)
+    if (record.get('status')!='telemetry_invalid' or record.get('reason')!='usage_incomplete'
+            or record.get('workflow_conclusion')!='failure' or record.get('agent_exit')!=124
+            or record.get('termination_reason')!='agent_timeout'
+            or record.get('grade') is not None or record.get('review_pending_verified') is not None
+            or record.get('patch_sha256') is not None or record.get('observation_sha256') is not None):
+        raise ValueError("HOLD: not a terminal deadline interruption")
+    incoming=verify_retained(root,identity,record)
+    names={'run.json':65536,'telemetry.jsonl':160*1024,'result.patch':p.MAX_PATCH}
+    if set(record['incoming_sha256'])!=set(names):
+        raise ValueError("HOLD: incomplete interruption evidence")
+    if any((incoming/n).stat().st_size>size for n,size in names.items()):
+        raise ValueError("HOLD: oversized interruption evidence")
+    data={n:(incoming/n).read_bytes() for n in names}
+    receipt=json.loads(data['run.json']); raw=data['telemetry.jsonl']; patch=data['result.patch']
+    if (p.canonical(receipt)!=data['run.json']
+            or p.digest(data['run.json'])!=record.get('runner_receipt_sha256')
+            or p.digest(raw)!=record.get('telemetry_sha256')
+            or receipt.get('patch_sha256')!=p.digest(patch)
+            or any(m in patch for m in (b'nvapi-',b'sk-or-',b'github_pat_'))):
+        raise ValueError("HOLD: interruption artefact mismatch")
+    p.validate_patch(patch)
+    cell=identity['cell'];limits=config['limits'];route=config['route_identity_receipts'][cell['model']]
+    binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
+        'fixture_sha256':identity['fixture_sha256'],'patch_sha256':'0'*64,
+        'holdout_sha256':identity['holdout_sha256'],'grader_revision':identity['grader_revision']})
+    scoring.validate_counts(record['expected_counts'])
+    extra={'release_sha256':identity['release_sha256'],'fixture_sha256':identity['fixture_sha256'],
+           'run_attempt':'1','environment_sha256':config['harness_environment_receipts'][cell['agent']]['environment_sha256']}
+    def forbidden(*_):
+        raise AssertionError("interrupted execution must never reach grading")
+    with tempfile.TemporaryDirectory(prefix='phase2-deadline-evidence-') as tmp:
+        scratch=Path(tmp)
+        result=p._collect(master,cell,receipt,raw,patch,scratch,binding,record['expected_counts'],
+            forbidden,identity['runner_revision'],p.evidence_paths(scratch,identity['attempt_id']),
+            dict(record),scope=PRODUCTION,run_id=record['run_id'],extra_identity=extra,
+            limits=limits,route_receipt=route)
+    if any(record.get(k)!=v for k,v in result.items()) or result.get('status')!='telemetry_invalid' or result.get('reason')!='usage_incomplete':
+        raise ValueError("HOLD: original intake disposition differs")
+    events=master.validate_telemetry(raw,{'run_id':record['run_id'],'source_revision':identity['runner_revision'],
+        'provider':'NVIDIA','requested_model':route['requested_model'],'llm_attempts':receipt['upstream_requests'],
+        'hash':receipt['telemetry_sha256'],'events':receipt['telemetry_event_count']})
+    execution=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='execution']
+    end=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='termination']
+    llm=[e for e in events if e['event_type']=='llm']
+    deadline=limits['agent_timeout_seconds']; n=len(llm)
+    if (len(execution)!=1 or len(end)!=1 or not 2<=n<=limits['provider_request_cap']
+            or receipt.get('request_limit')!=limits['provider_request_cap']
+            or receipt.get('clean_exit') is not False or receipt.get('agent_exit')!=124
+            or receipt.get('termination_reason')!='agent_timeout'
+            or receipt.get('phase2_budget_reason')!='usage_incomplete'
+            or receipt.get('transient_retries')!=0 or receipt.get('local_budget_rejections')!=0
+            or receipt.get('transport_failure_types') not in (['OSError'],['BrokenPipeError'],['ConnectionResetError'])
+            or receipt.get('provider_statuses')!=[200]*n
+            or receipt.get('reported_models')!=[route['served_model']]
+            or record.get('model_identity_qualification')!=route['qualification']
+            or execution[0]['data'].get('exit_code')!=124
+            or end[0]['data'].get('termination')!='agent_timeout'
+            or abs(execution[0]['duration_ms']-1000*deadline)>5000
+            or abs(receipt['agent_duration_seconds']-deadline)>5
+            or receipt.get('phase2_terminal_finish_reason') is not None):
+        raise ValueError("HOLD: deadline or route evidence differs")
+    def stamp(e):
+        return datetime.fromisoformat(e['started_at'].replace('Z','+00:00'))
+    started=stamp(execution[0]); stopped=stamp(end[0])
+    if abs((stopped-started).total_seconds()-deadline)>5:
+        raise ValueError("HOLD: inconsistent deadline clock")
+    usage=[]; previous_end=started
+    for i,e in enumerate(llm,1):
+        d=e['data']; begin=stamp(e); finish=begin+timedelta(milliseconds=e['duration_ms'])
+        if (d['logical_request']!=i or d['retry_ordinal']!=0 or d['status']!=200
+                or d['served_model']!=route['served_model'] or begin<previous_end-timedelta(milliseconds=2)
+                or d['latency_ms']!=e['duration_ms']):
+            raise ValueError("HOLD: unexpected request sequence")
+        previous_end=finish
+        fields=('prompt_tokens','completion_tokens','total_tokens')
+        if i<n:
+            if (d['error'] is not None or not d['finish_reason'] or finish>stopped
+                    or any(type(d[k]) is not int or d[k]<0 for k in fields)
+                    or d['prompt_tokens']+d['completion_tokens']!=d['total_tokens']):
+                raise ValueError("HOLD: incomplete preceding request")
+            usage.append({k:d[k] for k in fields})
+        elif (d['error']!='transport' or d['finish_reason'] is not None
+                or any(d[k] is not None for k in fields)
+                or not begin<=stopped<=finish
+                or (finish-stopped).total_seconds()>425):
+            raise ValueError("HOLD: final request does not straddle deadline")
+    metrics=result['telemetry_metrics']
+    if (receipt.get('usage_by_request')!=usage
+            or sum(u['total_tokens'] for u in usage)>limits['reported_token_cap']
+            or metrics['known_total_tokens']!=sum(u['total_tokens'] for u in usage)
+            or metrics['reported_total_tokens'] is not None
+            or metrics['requests']!=n or metrics['successful_responses']!=n-1):
+        raise ValueError("HOLD: inconsistent prefix accounting")
+    return True
+
+
 def execution_continuation_allowed(config,root,record):
     """Only the newly approved contract opts in to review-only continuation."""
     if 'execution_continuation' not in config:
         return continuation_allowed(record)
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
+    if (config['execution_continuation']['first_ordinal']==17
+            and record.get('status')=='telemetry_invalid' and record.get('reason')=='usage_incomplete'):
+        return verify_deadline_interruption(config,root,record)
     if continuation_allowed(record):
         verify_retained(root,identity,record)
         return True
@@ -584,8 +693,10 @@ def verify_execution_continuation(config,prior):
     old,ledger,ancestor=prior
     binding=config['execution_continuation'];digest=binding['previous_release_sha256']
     release.validate(old,approved_digest=digest)
-    if ('continuation' not in old or release.first_ordinal(old)!=13
-            or old['runner_revision']==config['runner_revision']):
+    start=binding['first_ordinal']
+    predecessor_ok=(start==15 and 'continuation' in old and release.first_ordinal(old)==13
+                    or start==17 and 'execution_continuation' in old and release.first_ordinal(old)==15)
+    if not predecessor_ok or old['runner_revision']==config['runner_revision']:
         raise ValueError("HOLD: invalid execution continuation predecessor")
     changed={'runner_revision','grader_release_sha256','continuation','execution_continuation'}
     if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
@@ -595,15 +706,20 @@ def verify_execution_continuation(config,prior):
     if root.is_symlink() or root.resolve().is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("HOLD: invalid execution predecessor ledger")
     hashes={};run_ids=set()
-    for ordinal in (13,14):
+    for ordinal in range(start-2,start):
         identity=context(old,release.cell_at(ordinal),digest)
         path,record=load_record(root,identity)
         _verify_bound_terminal(old,root,record)
         if ordinal==13:
             if record.get('status')!='graded':raise ValueError("HOLD: Cell 13 outcome unresolved")
             verify_retained(root,identity,record)
-        else:
+        elif ordinal==14:
             verify_review_only(old,root,record,historical=True)
+        elif ordinal==15:
+            if not execution_continuation_allowed(old,root,record):
+                raise ValueError('HOLD: Cell 15 execution unresolved')
+        else:
+            verify_deadline_interruption(old,root,record)
         if record['run_id'] in run_ids:raise ValueError("HOLD: duplicate predecessor run")
         run_ids.add(record['run_id']);hashes[path.name]=p.digest(path.read_bytes())
     if set(hashes)!=set(x.name for x in root.glob('*.json')) or p.digest(p.canonical(hashes))!=binding['ledger_sha256']:
