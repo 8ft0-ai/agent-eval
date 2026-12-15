@@ -24,6 +24,8 @@ def activation(env):
     if maximum>96 or maximum%12 or not max(maximum-11,release.first_ordinal(config))<=ordinal<=maximum:
         raise ValueError('HOLD: cell outside approved twelve-cell window')
     if 'recovery' in config and maximum!=12:raise ValueError('HOLD: recovery limited to initial window')
+    if 'execution_continuation' in config and maximum!=config['execution_continuation']['max_ordinal']:
+        raise ValueError('HOLD: execution continuation window mismatch')
     cell=release.cell_at(ordinal);identity=artifacts.context(config,cell,approved)
     if (env.get('PHASE2_ATTEMPT_ID')!=identity['attempt_id'] or env.get('GITHUB_RUN_ATTEMPT')!='1'
             or not re.fullmatch(r'[1-9][0-9]*',env.get('GITHUB_RUN_ID',''))):

@@ -81,13 +81,20 @@ def draft(runner, holdout, grader, repository="8ft0-ai/agent-eval"):
 
 
 def first_ordinal(config):
-    return config.get('continuation', config.get('recovery', {})).get('first_ordinal', 1)
+    return config.get('execution_continuation', config.get('continuation', config.get('recovery', {}))).get('first_ordinal', 1)
 
 
 def validate(config, *, runner=None, approved_digest=None):
     fields=set(draft(None,None,None))
-    if type(config) is not dict or set(config) not in (fields, fields|{'recovery'}, fields|{'continuation'}):
+    if type(config) is not dict or set(config) not in (fields, fields|{'recovery'}, fields|{'continuation'}, fields|{'execution_continuation'}):
         raise ValueError("invalid release fields")
+    if 'execution_continuation' in config:
+        continuation=config['execution_continuation']
+        if (type(continuation) is not dict or set(continuation)!={'previous_release_sha256','ledger_sha256','first_ordinal','max_ordinal'}
+                or any(not hex_value(continuation[k],64) for k in ('previous_release_sha256','ledger_sha256'))
+                or type(continuation['first_ordinal']) is not int or continuation['first_ordinal']!=15
+                or type(continuation['max_ordinal']) is not int or continuation['max_ordinal']!=24):
+            raise ValueError('invalid execution continuation binding')
     if 'continuation' in config:
         continuation=config['continuation']
         if (type(continuation) is not dict or set(continuation)!={'previous_release_sha256','ledger_sha256','first_ordinal'}
@@ -102,7 +109,7 @@ def validate(config, *, runner=None, approved_digest=None):
             raise ValueError("invalid initial-window recovery binding")
     d=draft(config['runner_revision'],config['holdout_sha256'],config['grader_revision'],config['repository'])
     if type(config['repository']) is not str or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",config['repository']):raise ValueError("invalid owning repository")
-    if 'continuation' in config:
+    if 'continuation' in config or 'execution_continuation' in config:
         d['limits']=dict(CONTINUATION_LIMITS)
     for key in ("schema","design_revision","manifest_blob","ordered_cells_sha256","task_revisions","limits"):
         if config[key]!=d[key]:raise ValueError("release differs from reviewed design or proposed ceilings")
@@ -144,7 +151,9 @@ def cell_at(ordinal):
 
 def attempt_id(config, cell, *, approved_digest=None):
     digest=validate(config,approved_digest=approved_digest)
-    if cell not in p.plan() or cell["ordinal"]<first_ordinal(config):raise ValueError("invalid release cell")
+    if (cell not in p.plan() or cell["ordinal"]<first_ordinal(config)
+            or cell["ordinal"]>config.get("execution_continuation",{}).get("max_ordinal",96)):
+        raise ValueError("invalid release cell")
     return p.digest(p.canonical({"release_sha256":digest,"cell":cell}))[:24]
 
 

@@ -26,6 +26,8 @@ def activation(master,config,digest,max_ordinal,ref):
     if master.repo()!=repository:raise ValueError('HOLD: owning repository mismatch')
     if type(max_ordinal) is not int or not 12<=max_ordinal<=96 or max_ordinal%12 or ('recovery' in config and max_ordinal!=12) or max_ordinal<release.first_ordinal(config):
         raise ValueError('invalid twelve-cell window')
+    if 'execution_continuation' in config and max_ordinal!=config['execution_continuation']['max_ordinal']:
+        raise ValueError('HOLD: execution continuation window mismatch')
     if not isinstance(ref,str) or not re.fullmatch(r'phase2-release-[A-Za-z0-9_.-]{1,64}',ref):
         raise ValueError('HOLD: immutable Phase 2 release tag required')
     if master.gh('api',f'repos/{repository}/commits/{ref}','--jq','.sha')!=config['runner_revision']:

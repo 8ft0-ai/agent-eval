@@ -261,6 +261,9 @@ def verify_recovery(config, prior, *, pending_grade=False):
     terminal first-request upstream timeout is retained ungraded and skipped.
     A chained predecessor requires its own complete original proof.
     """
+    if 'execution_continuation' in config:
+        if pending_grade:raise ValueError('HOLD: execution continuation cannot recover a grade')
+        return verify_execution_continuation(config,prior)
     if 'continuation' in config:
         if pending_grade:raise ValueError("HOLD: continuation cannot recover a grade")
         return verify_continuation(config,prior)
@@ -430,6 +433,24 @@ def reserve(config,cell,ledger,*,approved_digest=None,baseline=0,prior=None):
         if path.exists():
             _,record=load_record(root,identity)
             return False,record
+        # New opt-in execution continuation keeps assessment missingness separate.
+        # Historical release reservation behaviour is unchanged.
+        if 'execution_continuation' in config:
+            expected={path_for(root,context(config,release.cell_at(n),approved_digest))
+                      for n in range(release.first_ordinal(config),cell['ordinal'])}
+            if set(root.glob('*.json'))!=expected:
+                raise RuntimeError('HOLD: frozen ordering violation')
+            run_ids=set()
+            for n in range(release.first_ordinal(config),cell['ordinal']):
+                _,existing=load_record(root,context(config,release.cell_at(n),approved_digest))
+                if not execution_continuation_allowed(config,root,existing):
+                    raise RuntimeError('HOLD: prior attempt requires scientific/operational disposition')
+                if existing['run_id'] in run_ids:
+                    raise RuntimeError('HOLD: duplicate bound run')
+                run_ids.add(existing['run_id'])
+            record={'identity':identity,'attempt_id':identity['attempt_id'],'status':'dispatch_intent','dispatch_baseline':baseline}
+            p.persist(path,p.canonical(record))
+            return True,record
         # A previous unfinished intent must be reconciled, never skipped.
         for prior in root.glob('*.json'):
             existing=json.loads(prior.read_bytes())
@@ -458,6 +479,135 @@ def continuation_allowed(record):
             and record.get('runner_termination_reason')=='request_budget_exhausted'
             and record.get('workflow_conclusion')=='failure' and record.get('grade') is None
             and record.get('model_identity_qualification')=='model_identity_unverified')
+
+
+def _verify_bound_terminal(config, root, record):
+    """Read and bind the canonical record and actual first-attempt provenance."""
+    if root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o077:
+        raise ValueError("HOLD: unsafe execution ledger")
+    digest=release.validate(config,approved_digest=p.digest(p.canonical(config)))
+    cell=record.get('identity',{}).get('cell')
+    identity=context(config,cell,digest)
+    _,stored=load_record(root,identity)
+    if (stored!=record or identity['scope']!=PRODUCTION
+            or type(record.get('dispatch_baseline')) is not int
+            or record['dispatch_baseline']<0
+            or validate_run(record.get('run'),identity,record['dispatch_baseline'])!=record.get('run_id')
+            or record.get('workflow_conclusion') not in ('success','failure')):
+        raise ValueError("HOLD: invalid execution provenance")
+    return identity
+
+
+def verify_review_only(config,root,record,*,historical=False):
+    """Re-run frozen intake on scratch bytes, stopping before private grading.
+
+    A status string or hash alone is insufficient. Preserve actual identity,
+    usage, resource, clean-exit and source gates. Never execute candidate code.
+    """
+    from scripts.matrix110 import standalone as master
+    identity=_verify_bound_terminal(config,root,record)
+    pending=(record.get('status')=='grading_pending'
+             and record.get('review_pending_verified') is True
+             and record.get('reason') is None and not historical)
+    unknown=(record.get('status')=='ungradeable'
+             and record.get('reason')=='observation_unverified'
+             and 'review_pending_verified' not in record)
+    if (not (pending or unknown) or record.get('workflow_conclusion')!='success'
+            or record.get('grade') is not None or record.get('observation_sha256') is not None):
+        raise ValueError("HOLD: not review-only missingness")
+    scoring.validate_counts(record.get('expected_counts'))
+    names={'run.json':'runner_receipt_sha256','telemetry.jsonl':'telemetry_sha256','result.patch':'patch_sha256'}
+    expected=record.get('incoming_sha256')
+    incoming=root/'incoming'/identity['attempt_id']
+    paths=p.evidence_paths(root,identity['attempt_id'])
+    if (type(expected) is not dict or set(expected)!=set(names)
+            or incoming.is_symlink() or not incoming.is_dir()
+            or set(f.name for f in incoming.iterdir())!=set(names)
+            or paths['observation_sha256'].exists() or paths['observation_sha256'].is_symlink()):
+        raise ValueError("HOLD: incomplete review-only evidence")
+    data={}
+    bounds={'run.json':65536,'telemetry.jsonl':160*1024,'result.patch':p.MAX_PATCH}
+    for name,key in names.items():
+        f=incoming/name;retained=paths[key]
+        if any(x.is_symlink() or not x.is_file() or x.stat().st_size>bounds[name]
+               for x in (f,retained)):
+            raise ValueError("HOLD: unsafe retained review evidence")
+        raw=f.read_bytes()
+        if (p.digest(raw)!=expected[name] or expected[name]!=record.get(key)
+                or retained.read_bytes()!=raw):
+            raise ValueError("HOLD: retained review evidence changed")
+        data[name]=raw
+    receipt=json.loads(data['run.json'])
+    if (p.canonical(receipt)!=data['run.json'] or
+            any(x in data['result.patch'] for x in (b'nvapi-',b'sk-or-',b'github_pat_'))):
+        raise ValueError("HOLD: invalid review-only artefact")
+    cell=identity['cell']
+    binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
+        'fixture_sha256':identity['fixture_sha256'],'patch_sha256':'0'*64,
+        'holdout_sha256':identity['holdout_sha256'],'grader_revision':identity['grader_revision']})
+    extra={'release_sha256':identity['release_sha256'],'fixture_sha256':identity['fixture_sha256'],
+           'run_attempt':'1','environment_sha256':config['harness_environment_receipts'][cell['agent']]['environment_sha256']}
+    def stop_before_grading(*_):
+        raise scoring.ReviewPending
+    with tempfile.TemporaryDirectory(prefix='phase2-review-only-') as tmp:
+        scratch=Path(tmp)
+        try:
+            p._collect(master,cell,receipt,data['telemetry.jsonl'],data['result.patch'],scratch,
+                binding,record['expected_counts'],stop_before_grading,identity['runner_revision'],
+                p.evidence_paths(scratch,identity['attempt_id']),dict(record),scope=PRODUCTION,
+                run_id=record['run_id'],extra_identity=extra,limits=config['limits'],
+                route_receipt=config['route_identity_receipts'][cell['model']])
+        except scoring.ReviewPending:
+            return True
+    raise ValueError("HOLD: frozen intake failed before independent grading")
+
+
+def execution_continuation_allowed(config,root,record):
+    """Only the newly approved contract opts in to review-only continuation."""
+    if 'execution_continuation' not in config:
+        return continuation_allowed(record)
+    root=Path(root)
+    identity=_verify_bound_terminal(config,root,record)
+    if continuation_allowed(record):
+        verify_retained(root,identity,record)
+        return True
+    if (record.get('status')=='grading_pending' or
+            record.get('status')=='ungradeable' and record.get('reason')=='observation_unverified'):
+        return verify_review_only(config,root,record)
+    return False
+
+
+def verify_execution_continuation(config,prior):
+    """Bind the immutable 13-14 prefix plus the original initial-window chain."""
+    if not isinstance(prior,tuple) or len(prior)!=3:
+        raise ValueError("HOLD: execution continuation predecessor required")
+    old,ledger,ancestor=prior
+    binding=config['execution_continuation'];digest=binding['previous_release_sha256']
+    release.validate(old,approved_digest=digest)
+    if ('continuation' not in old or release.first_ordinal(old)!=13
+            or old['runner_revision']==config['runner_revision']):
+        raise ValueError("HOLD: invalid execution continuation predecessor")
+    changed={'runner_revision','grader_release_sha256','continuation','execution_continuation'}
+    if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
+        raise ValueError("HOLD: execution continuation changes frozen inputs")
+    verify_recovery(old,ancestor)
+    root=Path(ledger)
+    if root.is_symlink() or root.resolve().is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
+        raise ValueError("HOLD: invalid execution predecessor ledger")
+    hashes={};run_ids=set()
+    for ordinal in (13,14):
+        identity=context(old,release.cell_at(ordinal),digest)
+        path,record=load_record(root,identity)
+        _verify_bound_terminal(old,root,record)
+        if ordinal==13:
+            if record.get('status')!='graded':raise ValueError("HOLD: Cell 13 outcome unresolved")
+            verify_retained(root,identity,record)
+        else:
+            verify_review_only(old,root,record,historical=True)
+        if record['run_id'] in run_ids:raise ValueError("HOLD: duplicate predecessor run")
+        run_ids.add(record['run_id']);hashes[path.name]=p.digest(path.read_bytes())
+    if set(hashes)!=set(x.name for x in root.glob('*.json')) or p.digest(p.canonical(hashes))!=binding['ledger_sha256']:
+        raise ValueError("HOLD: execution predecessor ledger changed")
 
 
 def validate_run(run,identity,baseline):
@@ -572,6 +722,8 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
         record['expected_counts']=dict(counts) if 'expected_counts' not in record else record['expected_counts']
         if record['expected_counts']!=counts:raise RuntimeError("HOLD: frozen assertion count changed")
         record['status']='grading_pending'
+        # A crash before a fresh ReviewPending must not look review-ready.
+        if 'execution_continuation' in config:record.pop('review_pending_verified',None)
         p.persist(path,p.canonical(record),replace=True)
         binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
             'fixture_sha256':identity['fixture_sha256'],'patch_sha256':'0'*64,
@@ -599,6 +751,8 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
                     extra_identity=extra,limits=config['limits'],route_receipt=route)
         except scoring.ReviewPending:
             # The grader has not decided an outcome. No new candidate execution.
+            if 'execution_continuation' in config:
+                record['review_pending_verified']=True
             p.persist(path,p.canonical(record),replace=True)
             return record
         record.update(result)
