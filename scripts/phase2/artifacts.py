@@ -563,7 +563,11 @@ def verify_review_only(config,root,record,*,historical=False):
 
 
 def verify_deadline_interruption(config,root,record):
-    """Accept only an accounted prefix and one request interrupted at deadline.
+    return verify_interrupted_request(config,root,record)
+
+
+def verify_interrupted_request(config,root,record,*,contained=False):
+    """Accept only a verified terminal provider interruption with an accounted prefix.
 
     Keep the original telemetry_invalid disposition and unknown usage. Re-run
     the unchanged intake on scratch evidence; this is not a grading attempt.
@@ -572,9 +576,11 @@ def verify_deadline_interruption(config,root,record):
     from scripts.matrix110 import standalone as master
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
+    deadline_stop=record.get('agent_exit')==124 and record.get('termination_reason')=='agent_timeout'
+    accounting_stop=(contained and record.get('agent_exit')==125
+                     and record.get('termination_reason')=='request_budget_exhausted')
     if (record.get('status')!='telemetry_invalid' or record.get('reason')!='usage_incomplete'
-            or record.get('workflow_conclusion')!='failure' or record.get('agent_exit')!=124
-            or record.get('termination_reason')!='agent_timeout'
+            or record.get('workflow_conclusion')!='failure' or not (deadline_stop or accounting_stop)
             or record.get('grade') is not None or record.get('review_pending_verified') is not None
             or record.get('patch_sha256') is not None or record.get('observation_sha256') is not None):
         raise ValueError("HOLD: not a terminal deadline interruption")
@@ -619,25 +625,40 @@ def verify_deadline_interruption(config,root,record):
     deadline=limits['agent_timeout_seconds']; n=len(llm)
     if (len(execution)!=1 or len(end)!=1 or not 2<=n<=limits['provider_request_cap']
             or receipt.get('request_limit')!=limits['provider_request_cap']
-            or receipt.get('clean_exit') is not False or receipt.get('agent_exit')!=124
-            or receipt.get('termination_reason')!='agent_timeout'
+            or receipt.get('clean_exit') is not False or receipt.get('agent_exit')!=record['agent_exit']
+            or receipt.get('termination_reason')!=record['termination_reason']
             or receipt.get('phase2_budget_reason')!='usage_incomplete'
             or receipt.get('transient_retries')!=0 or receipt.get('local_budget_rejections')!=0
-            or receipt.get('transport_failure_types') not in (['OSError'],['BrokenPipeError'],['ConnectionResetError'])
+            or (deadline_stop and receipt.get('transport_failure_types') not in (['OSError'],['BrokenPipeError'],['ConnectionResetError']))
+            or (accounting_stop and receipt.get('transport_failure_types') not in ([],['TimeoutError']))
             or receipt.get('provider_statuses')!=[200]*n
             or receipt.get('reported_models')!=[route['served_model']]
             or record.get('model_identity_qualification')!=route['qualification']
-            or execution[0]['data'].get('exit_code')!=124
-            or end[0]['data'].get('termination')!='agent_timeout'
-            or abs(execution[0]['duration_ms']-1000*deadline)>5000
-            or abs(receipt['agent_duration_seconds']-deadline)>5
+            or execution[0]['data'].get('exit_code')!=record['agent_exit']
+            or end[0]['data'].get('termination')!=record['termination_reason']
+            or (deadline_stop and abs(execution[0]['duration_ms']-1000*deadline)>5000)
+            or (deadline_stop and abs(receipt['agent_duration_seconds']-deadline)>5)
             or receipt.get('phase2_terminal_finish_reason') is not None):
         raise ValueError("HOLD: deadline or route evidence differs")
     def stamp(e):
         return datetime.fromisoformat(e['started_at'].replace('Z','+00:00'))
     started=stamp(execution[0]); stopped=stamp(end[0])
-    if abs((stopped-started).total_seconds()-deadline)>5:
-        raise ValueError("HOLD: inconsistent deadline clock")
+    elapsed=(stopped-started).total_seconds()
+    if (deadline_stop and abs(elapsed-deadline)>5
+            or accounting_stop and (not 0<=elapsed<=deadline+5
+                or abs(elapsed-execution[0]['duration_ms']/1000)>5
+                or abs(elapsed-receipt['agent_duration_seconds'])>5)):
+        raise ValueError("HOLD: inconsistent termination clock")
+    if accounting_stop:
+        # EOF without DONE or an actual idle timeout are trusted relay
+        # observations. Generic transport/OSError may be a local byte cap;
+        # do not accept that ambiguity outside the proven deadline case.
+        categories=receipt.get('failure_categories')
+        types=receipt.get('transport_failure_types')
+        if (categories!=(['local_budget_exhausted'] if not types else ['upstream_transport','local_budget_exhausted'])
+                or receipt.get('harness_error') is not None or receipt.get('agent_error') is not None
+                or receipt.get('patch_withheld') is not None):
+            raise ValueError('HOLD: unrelated execution failure')
     usage=[]; previous_end=started
     for i,e in enumerate(llm,1):
         d=e['data']; begin=stamp(e); finish=begin+timedelta(milliseconds=e['duration_ms'])
@@ -653,12 +674,20 @@ def verify_deadline_interruption(config,root,record):
                     or d['prompt_tokens']+d['completion_tokens']!=d['total_tokens']):
                 raise ValueError("HOLD: incomplete preceding request")
             usage.append({k:d[k] for k in fields})
-        elif (d['error']!='transport' or d['finish_reason'] is not None
-                or any(d[k] is not None for k in fields)
-                or not begin<=stopped<=finish
-                or (finish-stopped).total_seconds()>425):
-            raise ValueError("HOLD: final request does not straddle deadline")
+        else:
+            if d['finish_reason'] is not None or any(d[k] is not None for k in fields):
+                raise ValueError('HOLD: contradictory final receipt')
+            if deadline_stop and (d['error']!='transport' or not begin<=stopped<=finish
+                    or (finish-stopped).total_seconds()>425):
+                raise ValueError("HOLD: final request does not straddle deadline")
+            if accounting_stop:
+                expected_error='timeout' if receipt['transport_failure_types'] else 'stream_incomplete'
+                if d['error']!=expected_error or not -0.002<=(stopped-finish).total_seconds()<=5:
+                    raise ValueError('HOLD: missing usage not corroborated by terminal provider interruption')
     metrics=result['telemetry_metrics']
+    if contained and (sum(u['total_tokens'] for u in usage)+sum(release.CAPACITIES[route['requested_model']])
+                      >limits['reported_token_cap']):
+        raise ValueError('HOLD: insufficient accounting headroom for unknown final usage')
     if (receipt.get('usage_by_request')!=usage
             or sum(u['total_tokens'] for u in usage)>limits['reported_token_cap']
             or metrics['known_total_tokens']!=sum(u['total_tokens'] for u in usage)
@@ -676,7 +705,8 @@ def execution_continuation_allowed(config,root,record):
     identity=_verify_bound_terminal(config,root,record)
     if (config['execution_continuation']['first_ordinal']>=17
             and record.get('status')=='telemetry_invalid' and record.get('reason')=='usage_incomplete'):
-        return verify_deadline_interruption(config,root,record)
+        return verify_interrupted_request(config,root,record,
+            contained=config['execution_continuation'].get('failure_policy')==release.CONTAINED_FAILURE_POLICY)
     if continuation_allowed(record):
         verify_retained(root,identity,record)
         return True
@@ -695,10 +725,17 @@ def verify_execution_continuation(config,prior):
     release.validate(old,approved_digest=digest)
     start=binding['first_ordinal']
     full_window=start>=25
+    contained=binding.get('failure_policy')==release.CONTAINED_FAILURE_POLICY
+    partial=full_window and (start-1)%12!=0
+    old_binding=old.get('execution_continuation',{})
+    if old_binding.get('failure_policy') and not contained:
+        raise ValueError('HOLD: contained failure policy removed')
     predecessor_ok=(start==15 and 'continuation' in old and release.first_ordinal(old)==13
                     or start==17 and 'execution_continuation' in old and release.first_ordinal(old)==15
-                    or full_window and 'execution_continuation' in old
-                    and old['execution_continuation']['max_ordinal']==start-1)
+                    or full_window and not partial and 'execution_continuation' in old
+                    and old_binding['max_ordinal']==start-1
+                    or partial and contained and old_binding.get('max_ordinal')==binding['max_ordinal']
+                    and release.first_ordinal(old)<start)
     same_runner=old['runner_revision']==config['runner_revision']
     if (not predecessor_ok or same_runner and
             (not full_window or old['grader_release_sha256']!=config['grader_release_sha256'])):
@@ -717,7 +754,13 @@ def verify_execution_continuation(config,prior):
         path,record=load_record(root,identity)
         _verify_bound_terminal(old,root,record)
         if full_window:
-            if not execution_continuation_allowed(old,root,record):
+            # A successor explicitly binds the stopped prefix. Only its last
+            # terminal, ungraded provider interruption can use the new proof;
+            # the predecessor's original release and records are untouched.
+            if (partial and ordinal==start-1 and record.get('status')=='telemetry_invalid'
+                    and record.get('reason')=='usage_incomplete'):
+                verify_interrupted_request(old,root,record,contained=True)
+            elif not execution_continuation_allowed(old,root,record):
                 raise ValueError("HOLD: predecessor execution unresolved")
         elif ordinal==13:
             if record.get('status')!='graded':raise ValueError("HOLD: Cell 13 outcome unresolved")

@@ -27,8 +27,10 @@ class DeadlineContinuation(unittest.TestCase):
         self.cfg['grader_release_sha256']=p.digest(p.canonical(self.grader.manifest()))
     def forbidden(self,*_):
         self.fail('failed candidate must never reach grader')
-    def failed(self, name, *, start=17, final=None, first=None, receipt_delta=None):
+    def failed(self, name, *, start=17, final=None, first=None, receipt_delta=None, contained=False, accounting=False):
         cfg=copy.deepcopy(self.cfg);cfg['execution_continuation']['first_ordinal']=start
+        if start>=25:cfg['execution_continuation']['max_ordinal']=((start-1)//12+1)*12
+        if contained:cfg['execution_continuation']['failure_policy']=r.CONTAINED_FAILURE_POLICY
         sha=p.digest(p.canonical(cfg));cell=r.cell_at(start);identity=a.context(cfg,cell,sha)
         ledger=self.root/name
         with patch.object(a,'verify_execution_continuation'):
@@ -46,15 +48,21 @@ class DeadlineContinuation(unittest.TestCase):
             error=None,prompt_tokens=100,completion_tokens=25,total_tokens=125,finish_reason='tool_calls')
         two=dict(common,logical_request=2,sequence=2,started_at='2026-12-10T00:14:30.000Z',latency_ms=38000,
             error='transport',prompt_tokens=None,completion_tokens=None,total_tokens=None,finish_reason=None)
+        exit_code=125 if accounting else 124
+        termination='request_budget_exhausted' if accounting else 'agent_timeout'
+        duration=600005 if accounting else 900000
+        stop='2026-12-10T00:10:00.005Z' if accounting else STOP
+        if accounting:two.update(started_at='2026-12-10T00:09:59.000Z',latency_ms=1000,error='stream_incomplete')
         one.update(first or {});two.update(final or {})
-        events=[event('agent','runner_clock',START,900000,{'phase':'execution','outcome':'failed','exit_code':124}),
-            llm_to_event(one),llm_to_event(two),event('agent','runner_clock',STOP,0,{'phase':'termination','outcome':'failed','termination':'agent_timeout'})]
+        events=[event('agent','runner_clock',START,duration,{'phase':'execution','outcome':'failed','exit_code':exit_code}),
+            llm_to_event(one),llm_to_event(two),event('agent','runner_clock',stop,0,{'phase':'termination','outcome':'failed','termination':termination})]
         raw=encode(events)
         receipt.update(environment_sha256=cfg['harness_environment_receipts'][cell['agent']]['environment_sha256'],
             reported_models=[route['served_model']],provider_statuses=[200,200],upstream_requests=2,
-            telemetry_event_count=len(events),clean_exit=False,agent_exit=124,agent_duration_seconds=900.0,
-            termination_reason='agent_timeout',phase2_budget_reason='usage_incomplete',request_limit=128,
-            transient_retries=0,local_budget_rejections=0,transport_failure_types=['OSError'],
+            telemetry_event_count=len(events),clean_exit=False,agent_exit=exit_code,agent_duration_seconds=duration/1000,
+            termination_reason=termination,phase2_budget_reason='usage_incomplete',request_limit=128,
+            transient_retries=0,local_budget_rejections=0,transport_failure_types=[] if accounting else ['OSError'],
+            failure_categories=['local_budget_exhausted'] if accounting else ['upstream_transport'],
             phase2_terminal_finish_reason=None,usage_by_request=[{'prompt_tokens':100,'completion_tokens':25,'total_tokens':125}])
         receipt.update(receipt_delta or {})
         artifact=a.candidate_artifact(receipt,raw,source,identity,'101')
@@ -96,6 +104,49 @@ class DeadlineContinuation(unittest.TestCase):
         (ledger/'incoming'/identity['attempt_id']/'telemetry.jsonl').write_bytes(b'tampered')
         with self.assertRaises((ValueError,RuntimeError)):
             a.execution_continuation_allowed(cfg,ledger,result)
+    def test_contained_stream_and_idle_timeout(self):
+        for kind,delta in [('stream_incomplete',{}),('timeout',{'transport_failure_types':['TimeoutError'],'failure_categories':['upstream_transport','local_budget_exhausted']})]:
+            with self.subTest(kind=kind):
+                cfg,sha,ledger,identity,result=self.failed(kind,start=25,contained=True,accounting=True,final={'error':kind},receipt_delta=delta)
+                self.assertEqual((result['status'],result['reason']),('telemetry_invalid','usage_incomplete'))
+                self.assertIsNone(result['telemetry_metrics']['reported_total_tokens'])
+                before=a.path_for(ledger,identity).read_bytes()
+                self.assertTrue(a.execution_continuation_allowed(cfg,ledger,result))
+                with patch.object(a,'verify_execution_continuation'):
+                    self.assertTrue(a.reserve(cfg,r.cell_at(26),ledger,approved_digest=sha,baseline=101)[0])
+                self.assertEqual(a.path_for(ledger,identity).read_bytes(),before)
+    def test_contained_policy_fails_closed(self):
+        variants=[{'final':{'error':None}}, {'final':{'error':'transport'}},
+                  {'final':{'started_at':'2026-12-10T00:09:40.000Z'}},
+                  {'receipt_delta':{'failure_categories':['harness_error','local_budget_exhausted']}},
+                  {'receipt_delta':{'transport_failure_types':['OSError']}},
+                  {'receipt_delta':{'local_budget_rejections':1}},
+                  {'receipt_delta':{'phase2_budget_reason':'token_cap_exceeded'}},
+                  {'first':{'prompt_tokens':None,'completion_tokens':None,'total_tokens':None}}]
+        for n,kw in enumerate(variants):
+            with self.subTest(kw=kw):
+                cfg,_,ledger,_,result=self.failed('contained-bad-'+str(n),start=25,contained=True,accounting=True,**kw)
+                self.assertEqual((result['status'],result['reason']),('telemetry_invalid','usage_incomplete'))
+                with self.assertRaises(ValueError):a.execution_continuation_allowed(cfg,ledger,result)
+    def test_partial_window_preserves_original_and_exact_boundary(self):
+        old,oldsha,ledger,identity,result=self.failed('partial',start=25,accounting=True)
+        with self.assertRaises(ValueError):a.execution_continuation_allowed(old,ledger,result)
+        before=a.path_for(ledger,identity).read_bytes()
+        cfg=copy.deepcopy(old);cfg.update(runner_revision='d'*40,grader_release_sha256='e'*64,
+            execution_continuation={'first_ordinal':26,'max_ordinal':36,'previous_release_sha256':oldsha,
+                'ledger_sha256':p.digest(p.canonical({a.path_for(ledger,identity).name:p.digest(before)})),
+                'failure_policy':r.CONTAINED_FAILURE_POLICY})
+        with patch.object(a,'verify_recovery'):
+            a.verify_execution_continuation(cfg,(old,ledger,None))
+            bad=copy.deepcopy(cfg);bad['execution_continuation']['first_ordinal']=27
+            with self.assertRaises((ValueError,RuntimeError)):a.verify_execution_continuation(bad,(old,ledger,None))
+            bad=copy.deepcopy(cfg);bad['execution_continuation']['max_ordinal']=48
+            with self.assertRaises(ValueError):r.validate(bad,approved_digest=p.digest(p.canonical(bad)))
+        self.assertEqual(a.path_for(ledger,identity).read_bytes(),before)
+        sha=p.digest(p.canonical(cfg))
+        for n in (25,37):
+            with self.assertRaises(ValueError):r.attempt_id(cfg,r.cell_at(n),approved_digest=sha)
+        self.assertEqual(len({r.attempt_id(cfg,r.cell_at(n),approved_digest=sha) for n in range(26,37)}),11)
     def test_exact_window(self):
         sha=p.digest(p.canonical(self.cfg))
         for n in (15,16,25,36):

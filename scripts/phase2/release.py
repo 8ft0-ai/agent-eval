@@ -22,6 +22,7 @@ LIMITS = {"max_unique_cells": 96, "max_cells_per_release": 12,
 CONTINUATION_LIMITS = dict(LIMITS, reported_token_cap=LIMITS["provider_request_cap"] *
                           max(context + output for context, output in CAPACITIES.values()))
 ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
+CONTAINED_FAILURE_POLICY = "contained_provider_failure_v1"
 
 
 class SealedEvaluator:
@@ -90,14 +91,21 @@ def validate(config, *, runner=None, approved_digest=None):
         raise ValueError("invalid release fields")
     if 'execution_continuation' in config:
         continuation=config['execution_continuation']
-        if (type(continuation) is not dict or set(continuation)!={'previous_release_sha256','ledger_sha256','first_ordinal','max_ordinal'}
+        binding_fields={'previous_release_sha256','ledger_sha256','first_ordinal','max_ordinal'}
+        if (type(continuation) is not dict or set(continuation) not in (binding_fields,binding_fields|{'failure_policy'})
+                or ('failure_policy' in continuation and continuation['failure_policy']!=CONTAINED_FAILURE_POLICY)
                 or any(not hex_value(continuation[k],64) for k in ('previous_release_sha256','ledger_sha256'))
                 or type(continuation['first_ordinal']) is not int
                 or type(continuation['max_ordinal']) is not int
                 or not ((continuation['first_ordinal'] in (15,17) and continuation['max_ordinal']==24)
                         or (25<=continuation['first_ordinal']<=85
                             and (continuation['first_ordinal']-1)%12==0
-                            and continuation['max_ordinal']==continuation['first_ordinal']+11))):
+                            and continuation['max_ordinal']==continuation['first_ordinal']+11)
+                        or (continuation.get('failure_policy')==CONTAINED_FAILURE_POLICY
+                            and 25<=continuation['first_ordinal']<=continuation['max_ordinal']<=96
+                            and continuation['max_ordinal']%12==0
+                            and continuation['max_ordinal']-11<=continuation['first_ordinal']))
+                or ('failure_policy' in continuation and continuation['first_ordinal']<25)):
             raise ValueError('invalid execution continuation binding')
     if 'continuation' in config:
         continuation=config['continuation']
