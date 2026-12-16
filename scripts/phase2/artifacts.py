@@ -674,7 +674,7 @@ def execution_continuation_allowed(config,root,record):
         return continuation_allowed(record)
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
-    if (config['execution_continuation']['first_ordinal']==17
+    if (config['execution_continuation']['first_ordinal']>=17
             and record.get('status')=='telemetry_invalid' and record.get('reason')=='usage_incomplete'):
         return verify_deadline_interruption(config,root,record)
     if continuation_allowed(record):
@@ -687,16 +687,21 @@ def execution_continuation_allowed(config,root,record):
 
 
 def verify_execution_continuation(config,prior):
-    """Bind the immutable 13-14 prefix plus the original initial-window chain."""
+    """Bind the exact predecessor window and recursively preserve its history."""
     if not isinstance(prior,tuple) or len(prior)!=3:
         raise ValueError("HOLD: execution continuation predecessor required")
     old,ledger,ancestor=prior
     binding=config['execution_continuation'];digest=binding['previous_release_sha256']
     release.validate(old,approved_digest=digest)
     start=binding['first_ordinal']
+    full_window=start>=25
     predecessor_ok=(start==15 and 'continuation' in old and release.first_ordinal(old)==13
-                    or start==17 and 'execution_continuation' in old and release.first_ordinal(old)==15)
-    if not predecessor_ok or old['runner_revision']==config['runner_revision']:
+                    or start==17 and 'execution_continuation' in old and release.first_ordinal(old)==15
+                    or full_window and 'execution_continuation' in old
+                    and old['execution_continuation']['max_ordinal']==start-1)
+    same_runner=old['runner_revision']==config['runner_revision']
+    if (not predecessor_ok or same_runner and
+            (not full_window or old['grader_release_sha256']!=config['grader_release_sha256'])):
         raise ValueError("HOLD: invalid execution continuation predecessor")
     changed={'runner_revision','grader_release_sha256','continuation','execution_continuation'}
     if {k:v for k,v in config.items() if k not in changed}!={k:v for k,v in old.items() if k not in changed}:
@@ -706,11 +711,15 @@ def verify_execution_continuation(config,prior):
     if root.is_symlink() or root.resolve().is_relative_to(p.ROOT) or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("HOLD: invalid execution predecessor ledger")
     hashes={};run_ids=set()
-    for ordinal in range(start-2,start):
+    first=release.first_ordinal(old) if full_window else start-2
+    for ordinal in range(first,start):
         identity=context(old,release.cell_at(ordinal),digest)
         path,record=load_record(root,identity)
         _verify_bound_terminal(old,root,record)
-        if ordinal==13:
+        if full_window:
+            if not execution_continuation_allowed(old,root,record):
+                raise ValueError("HOLD: predecessor execution unresolved")
+        elif ordinal==13:
             if record.get('status')!='graded':raise ValueError("HOLD: Cell 13 outcome unresolved")
             verify_retained(root,identity,record)
         elif ordinal==14:

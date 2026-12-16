@@ -92,8 +92,12 @@ def validate(config, *, runner=None, approved_digest=None):
         continuation=config['execution_continuation']
         if (type(continuation) is not dict or set(continuation)!={'previous_release_sha256','ledger_sha256','first_ordinal','max_ordinal'}
                 or any(not hex_value(continuation[k],64) for k in ('previous_release_sha256','ledger_sha256'))
-                or type(continuation['first_ordinal']) is not int or continuation['first_ordinal'] not in (15,17)
-                or type(continuation['max_ordinal']) is not int or continuation['max_ordinal']!=24):
+                or type(continuation['first_ordinal']) is not int
+                or type(continuation['max_ordinal']) is not int
+                or not ((continuation['first_ordinal'] in (15,17) and continuation['max_ordinal']==24)
+                        or (25<=continuation['first_ordinal']<=85
+                            and (continuation['first_ordinal']-1)%12==0
+                            and continuation['max_ordinal']==continuation['first_ordinal']+11))):
             raise ValueError('invalid execution continuation binding')
     if 'continuation' in config:
         continuation=config['continuation']
