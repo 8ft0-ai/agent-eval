@@ -315,6 +315,13 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.server.budget_exhausted.set()
                 self.send_error(429)
                 return
+            phase2_budget=getattr(self.server, "phase2_budget", None)
+            if (getattr(phase2_budget, "unknown_attempt_cap", None) is not None
+                    and not phase2_budget.admit()):
+                self.server.local_budget_rejections += 1
+                self.server.budget_exhausted.set()
+                self.send_error(429)
+                return
             if self.server.request_spacing:
                 remaining = self.server.next_upstream_at - time.monotonic()
                 if remaining > 0:
@@ -359,7 +366,26 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     response.status, retry_after, attempt, self.server.ultra_paced,
                     scored_paced=self.server.scored_paced)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
-                    response.read(2 * 1024 * 1024)
+                    if getattr(phase2_budget, "unknown_attempt_cap", None) is not None:
+                        # In the new policy even a retryable error must have a
+                        # bounded body and no contradictory response metadata.
+                        payload=response.read(response_bytes+1)
+                        if len(payload)>response_bytes:
+                            raise OSError("Phase 2 retry response exceeded transport headroom")
+                        self.server.observe(payload)
+                        try:
+                            event.update(completion_fields(json.loads(payload)))
+                        except (ValueError, UnicodeDecodeError):
+                            pass
+                        event["error"]="http"
+                        from phase2.release import missing_transient_usage
+                        if not missing_transient_usage(event):
+                            phase2_budget.reason="unexpected_transient_metadata"
+                            terminal_transient=True
+                            self.close_connection=True
+                            return
+                    else:
+                        response.read(2 * 1024 * 1024)
                     self.server.transient_retries += 1
                     self.server.retry_wait_seconds.append(round(delay, 2))
                     event["error"] = "http"
@@ -773,7 +799,9 @@ def run_phase2_score(root, cli, agent, provider, key, evidence, record, config):
     prompt = (work/"README.md").read_text() + (
         "\nEdit only Python implementation files in the task root. Do not modify README.md or test_smoke.py. "
         "Remove incidental non-source outputs before finishing. Run probe-check for the public smoke tests.\n")
-    budget=release.ReportedBudget(config['limits']['reported_token_cap'])
+    reserve=(sum(release.CAPACITIES[config["route_identity_receipts"][record["model_profile"]]["requested_model"]])
+             if config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY else None)
+    budget=release.ReportedBudget(config['limits']['reported_token_cap'],unknown_attempt_cap=reserve)
     run_agent(root, work, settings, cli, agent, provider, key, record, prompt, work, phase2_budget=budget)
     try:
         patch = phase2_candidate_patch(record["task"], work, key)

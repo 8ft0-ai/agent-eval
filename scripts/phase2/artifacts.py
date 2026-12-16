@@ -512,7 +512,10 @@ def verify_review_only(config,root,record,*,historical=False):
     unknown=(record.get('status')=='ungradeable'
              and record.get('reason')=='observation_unverified'
              and 'review_pending_verified' not in record)
-    if (not (pending or unknown) or record.get('workflow_conclusion')!='success'
+    timeout=(not historical and config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY
+             and record.get('status')=='ungradeable' and record.get('reason')=='timeout'
+             and record.get('grader_cleanup_verified') is True and 'review_pending_verified' not in record)
+    if (not (pending or unknown or timeout) or record.get('workflow_conclusion')!='success'
             or record.get('grade') is not None or record.get('observation_sha256') is not None):
         raise ValueError("HOLD: not review-only missingness")
     scoring.validate_counts(record.get('expected_counts'))
@@ -700,29 +703,15 @@ def verify_interrupted_request(config,root,record,*,contained=False):
 REQUEST_REJECTION_STATUSES = frozenset((400, 413, 422))
 
 
-def verify_contained_rejection(config, root, record):
-    """Verify a terminal request rejection without inventing identity or usage.
-
-    Only request-specific HTTP errors are eligible; authentication, billing,
-    route availability, throttling and ambiguous transport remain distinct.
-    The original failed attempt and every recorded measurement are immutable.
-    """
-    from datetime import datetime, timedelta
+def _replay_provider_missingness(config,root,record):
     from scripts.matrix110 import standalone as master
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
-    if (record.get('status') not in ('model_identity_unverified','telemetry_invalid')
-            or record.get('workflow_conclusion')!='failure'
-            or record.get('agent_exit')!=125
-            or record.get('termination_reason')!='request_budget_exhausted'
-            or any(record.get(k) is not None for k in ('grade','review_pending_verified',
-                'patch_sha256','observation_sha256'))):
-        raise ValueError('HOLD: not an ungraded terminal request rejection')
     incoming=verify_retained(root,identity,record)
     bounds={'run.json':65536,'telemetry.jsonl':160*1024,'result.patch':p.MAX_PATCH}
     if (set(record['incoming_sha256'])!=set(bounds)
             or any((incoming/n).stat().st_size>size for n,size in bounds.items())):
-        raise ValueError('HOLD: incomplete rejection evidence')
+        raise ValueError('HOLD: incomplete provider evidence')
     data={n:(incoming/n).read_bytes() for n in bounds}
     receipt=json.loads(data['run.json']);raw=data['telemetry.jsonl'];patch=data['result.patch']
     if (p.canonical(receipt)!=data['run.json']
@@ -730,7 +719,7 @@ def verify_contained_rejection(config, root, record):
             or p.digest(raw)!=record.get('telemetry_sha256')
             or receipt.get('patch_sha256')!=p.digest(patch)
             or any(m in patch for m in (b'nvapi-',b'sk-or-',b'github_pat_'))):
-        raise ValueError('HOLD: rejection artefact mismatch')
+        raise ValueError('HOLD: provider artefact mismatch')
     p.validate_patch(patch)
     cell=identity['cell'];limits=config['limits'];route=config['route_identity_receipts'][cell['model']]
     binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
@@ -741,17 +730,37 @@ def verify_contained_rejection(config, root, record):
            'run_attempt':'1','environment_sha256':config['harness_environment_receipts'][cell['agent']]['environment_sha256']}
     def forbidden(*_):
         raise AssertionError('rejected request must never reach grading')
-    with tempfile.TemporaryDirectory(prefix='phase2-rejection-evidence-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='phase2-provider-evidence-') as tmp:
         scratch=Path(tmp)
         result=p._collect(master,cell,receipt,raw,patch,scratch,binding,record['expected_counts'],
             forbidden,identity['runner_revision'],p.evidence_paths(scratch,identity['attempt_id']),
             dict(record),scope=PRODUCTION,run_id=record['run_id'],extra_identity=extra,
             limits=limits,route_receipt=route)
     if any(record.get(k)!=v for k,v in result.items()):
-        raise ValueError('HOLD: original rejection intake differs')
+        raise ValueError('HOLD: original provider intake differs')
     events=master.validate_telemetry(raw,{'run_id':record['run_id'],'source_revision':identity['runner_revision'],
         'provider':'NVIDIA','requested_model':route['requested_model'],'llm_attempts':receipt['upstream_requests'],
         'hash':receipt['telemetry_sha256'],'events':receipt['telemetry_event_count']})
+    return receipt,patch,result,events,limits,route
+
+
+def verify_contained_rejection(config, root, record):
+    """Verify a terminal request rejection without inventing identity or usage.
+
+    Only request-specific HTTP errors are eligible; authentication, billing,
+    route availability, throttling and ambiguous transport remain distinct.
+    The original failed attempt and every recorded measurement are immutable.
+    """
+    from datetime import datetime, timedelta
+    root=Path(root)
+    if (record.get('status') not in ('model_identity_unverified','telemetry_invalid')
+            or record.get('workflow_conclusion')!='failure'
+            or record.get('agent_exit')!=125
+            or record.get('termination_reason')!='request_budget_exhausted'
+            or any(record.get(k) is not None for k in ('grade','review_pending_verified',
+                'patch_sha256','observation_sha256'))):
+        raise ValueError('HOLD: not an ungraded terminal request rejection')
+    receipt,patch,result,events,limits,route=_replay_provider_missingness(config,root,record)
     execution=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='execution']
     end=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='termination']
     llm=[e for e in events if e['event_type']=='llm']
@@ -824,7 +833,110 @@ def verify_contained_rejection(config, root, record):
     return True
 
 
-def _has_rejection_status(root, record):
+def verify_contained_transients(config,root,record):
+    """A recovered retry or terminal throttling failure is not a wrong model.
+
+    Require every successful request to have the pinned identity and complete
+    usage; reserve the full documented route capacity for every missing
+    transient receipt. Preserve strict totals as unknown and never grade here.
+    """
+    from datetime import datetime,timedelta
+    if (record.get('status') not in ('model_identity_unverified','telemetry_invalid')
+            or any(record.get(k) is not None for k in ('grade','review_pending_verified',
+                'patch_sha256','observation_sha256'))):
+        raise ValueError('HOLD: not an ungraded transient outcome')
+    receipt,patch,result,events,limits,route=_replay_provider_missingness(config,root,record)
+    llm=[e for e in events if e['event_type']=='llm']
+    execution=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='execution']
+    end=[e for e in events if e['event_type']=='agent' and e['data'].get('phase') in ('completion','termination')]
+    n=len(llm);cap=sum(release.CAPACITIES[route['requested_model']])
+    clean=receipt.get('clean_exit') is True
+    last_status=llm[-1]['data']['status'] if llm else None
+    rejected=last_status in REQUEST_REJECTION_STATUSES
+    terminal_reason=None if clean else 'request_budget_exhausted' if rejected else 'provider_transient_exhausted'
+    exit_code=0 if clean else 125 if rejected else 126
+    local=receipt.get('local_budget_rejections')
+    if (not 1<=n<=limits['provider_request_cap'] or len(execution)!=1 or len(end)!=1
+            or receipt.get('request_limit')!=limits['provider_request_cap']
+            or receipt.get('upstream_requests')!=n
+            or receipt.get('agent_exit')!=exit_code or record.get('agent_exit')!=exit_code
+            or receipt.get('termination_reason')!=terminal_reason or record.get('termination_reason')!=terminal_reason
+            or record.get('workflow_conclusion')!=('success' if clean else 'failure')
+            or receipt.get('phase2_budget_reason') not in (('usage_incomplete',) if rejected else (None,'token_cap_reached'))
+            or receipt.get('failure_categories')!=(['upstream_transient','local_budget_exhausted'] if rejected else ['upstream_transient'])
+            or receipt.get('transport_failure_types')!=[]
+            or type(local) is not int or not 0<=local<=(limits['provider_request_cap'] if rejected else 0)
+            or any(receipt.get(k) is not None for k in ('agent_error','harness_error','patch_withheld'))
+            or end[0]['data'].get('termination')!=terminal_reason
+            or receipt.get('phase2_terminal_finish_reason')!=llm[-1]['data']['finish_reason']):
+        raise ValueError('HOLD: transient lifecycle or accounting differs')
+    def stamp(e):return datetime.fromisoformat(e['started_at'].replace('Z','+00:00'))
+    started=stamp(execution[0]);stopped=stamp(end[0])
+    elapsed=(stopped-started).total_seconds();duration=receipt.get('agent_duration_seconds')
+    if (type(duration) not in (int,float) or not 0<=duration<=limits['agent_timeout_seconds']+5
+            or not 0<=elapsed<=limits['agent_timeout_seconds']+5 or abs(elapsed-duration)>5
+            or abs(elapsed-execution[0]['duration_ms']/1000)>5):
+        raise ValueError('HOLD: transient termination clock differs')
+    fields=('prompt_tokens','completion_tokens','total_tokens')
+    usage=[];unknown=0;backoffs=[];previous=None;previous_end=started
+    for i,e in enumerate(llm):
+        d=e['data'];begin=stamp(e);finish=begin+timedelta(milliseconds=e['duration_ms'])
+        if (e['source']!='provider_relay' or d['latency_ms']!=e['duration_ms']
+                or not 0<=d['retry_ordinal']<=limits['max_transient_retries']
+                or begin<previous_end-timedelta(milliseconds=50) or finish>stopped+timedelta(seconds=5)):
+            raise ValueError('HOLD: transient request chronology differs')
+        if previous is not None:
+            if previous['backoff_ms'] is not None:
+                if (d['logical_request']!=previous['logical_request']
+                        or d['retry_ordinal']!=previous['retry_ordinal']+1
+                        or begin<previous_end+timedelta(milliseconds=previous['backoff_ms']-50)):
+                    raise ValueError('HOLD: retry was not the same backed-off request')
+            elif previous['status']!=200 or d['logical_request']!=previous['logical_request']+1 or d['retry_ordinal']!=0:
+                raise ValueError('HOLD: continued after a non-retryable terminal request')
+        previous=d;previous_end=finish
+        if d['status']==200:
+            if (d['served_model']!=route['served_model'] or d['error'] is not None
+                    or d['backoff_ms'] is not None or not d['finish_reason']
+                    or any(type(d[k]) is not int or d[k]<0 for k in fields)
+                    or d['prompt_tokens']+d['completion_tokens']!=d['total_tokens'] or d['total_tokens']>cap):
+                raise ValueError('HOLD: unaccounted or wrong-model successful request')
+            usage.append({k:d[k] for k in fields})
+        elif release.missing_transient_usage(d):
+            unknown+=1
+            if d['backoff_ms'] is not None:
+                if (i==n-1 or d['retry_ordinal']>=limits['max_transient_retries']
+                        or not (30000*(d['retry_ordinal']+1)<=d['backoff_ms']<=120000)):
+                    raise ValueError('HOLD: unbounded or unfinished retry')
+                backoffs.append(d['backoff_ms'])
+            elif i!=n-1:
+                raise ValueError('HOLD: nonterminal unretried transient')
+        elif (i==n-1 and rejected and d['error']=='http' and d['backoff_ms'] is None
+                and all(d[k] is None for k in (*fields,'served_model','finish_reason','cached_tokens','reasoning_tokens','tool_calls'))):
+            unknown+=1
+        else:
+            raise ValueError('HOLD: unknown provider failure mixed with retries')
+    waits=receipt.get('retry_wait_seconds');total=sum(x['total_tokens'] for x in usage)
+    expected_status='telemetry_invalid' if usage else 'model_identity_unverified'
+    expected_reason='usage_incomplete' if usage else None
+    expected_identity=route['qualification'] if usage else 'model_identity_unverified'
+    m=result['telemetry_metrics']
+    if (not unknown or (llm[-1]['data']['status']==200)!=clean
+            or (not clean and not -5<=(stopped-previous_end).total_seconds()<=5)
+            or (not usage and patch) or receipt.get('reported_models')!=([route['served_model']] if usage else [])
+            or receipt.get('usage_by_request')!=(usage or None)
+            or receipt.get('transient_retries')!=len(backoffs)
+            or type(waits) is not list or len(waits)!=len(backoffs)
+            or any(type(w) not in (int,float) or abs(w*1000-b)>11 for w,b in zip(waits,backoffs))
+            or total+unknown*cap>limits['reported_token_cap']
+            or record.get('status')!=expected_status or record.get('reason')!=expected_reason
+            or record.get('model_identity_qualification')!=expected_identity
+            or m['known_total_tokens']!=(total if usage else None)
+            or m['reported_total_tokens'] is not None or m['requests']!=n or m['successful_responses']!=len(usage)):
+        raise ValueError('HOLD: transient usage or identity proof differs')
+    return True
+
+
+def _has_provider_status(root, record, statuses_of_interest, *, terminal=True):
     # This is a selector, not proof. A positive match still requires full
     # retained artefact, intake, lifecycle and accounting verification.
     identity=record['identity']
@@ -834,7 +946,8 @@ def _has_rejection_status(root, record):
     receipt=json.loads(path.read_bytes())
     statuses=receipt.get('provider_statuses')
     return (isinstance(statuses,list) and bool(statuses)
-            and type(statuses[-1]) is int and statuses[-1] in REQUEST_REJECTION_STATUSES)
+            and any(type(x) is int and x in statuses_of_interest
+                    for x in (statuses[-1:] if terminal else statuses)))
 
 
 def execution_continuation_allowed(config,root,record):
@@ -844,9 +957,13 @@ def execution_continuation_allowed(config,root,record):
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
     policy=config['execution_continuation'].get('failure_policy')
-    if (policy==release.REJECTION_FAILURE_POLICY
+    if (policy==release.RESILIENT_FAILURE_POLICY
             and record.get('status') in ('model_identity_unverified','telemetry_invalid')
-            and _has_rejection_status(root,record)):
+            and _has_provider_status(root,record,release.TRANSIENT_STATUSES,terminal=False)):
+        return verify_contained_transients(config,root,record)
+    if (policy in release.REJECTION_FAILURE_POLICIES
+            and record.get('status') in ('model_identity_unverified','telemetry_invalid')
+            and _has_provider_status(root,record,REQUEST_REJECTION_STATUSES)):
         return verify_contained_rejection(config,root,record)
     if (config['execution_continuation']['first_ordinal']>=17
             and record.get('status')=='telemetry_invalid' and record.get('reason')=='usage_incomplete'):
@@ -856,7 +973,9 @@ def execution_continuation_allowed(config,root,record):
         verify_retained(root,identity,record)
         return True
     if (record.get('status')=='grading_pending' or
-            record.get('status')=='ungradeable' and record.get('reason')=='observation_unverified'):
+            record.get('status')=='ungradeable' and (record.get('reason')=='observation_unverified'
+                or policy==release.RESILIENT_FAILURE_POLICY and record.get('reason')=='timeout'
+                    and record.get('grader_cleanup_verified') is True)):
         return verify_review_only(config,root,record)
     return False
 
@@ -874,9 +993,9 @@ def verify_execution_continuation(config,prior):
     contained=policy in release.CONTAINED_FAILURE_POLICIES
     partial=full_window and (start-1)%12!=0
     old_binding=old.get('execution_continuation',{})
-    if (old_binding.get('failure_policy') and not contained
-            or old_binding.get('failure_policy')==release.REJECTION_FAILURE_POLICY
-            and policy!=release.REJECTION_FAILURE_POLICY):
+    old_policy=old_binding.get('failure_policy')
+    if (old_policy and (not contained or
+            release.CONTAINED_FAILURE_POLICIES.index(policy)<release.CONTAINED_FAILURE_POLICIES.index(old_policy))):
         raise ValueError('HOLD: contained failure policy removed')
     predecessor_ok=(start==15 and 'continuation' in old and release.first_ordinal(old)==13
                     or start==17 and 'execution_continuation' in old and release.first_ordinal(old)==15
@@ -905,9 +1024,13 @@ def verify_execution_continuation(config,prior):
             # A successor explicitly binds the stopped prefix. Only its last
             # terminal, ungraded provider interruption can use the new proof;
             # the predecessor's original release and records are untouched.
-            if (partial and ordinal==start-1 and policy==release.REJECTION_FAILURE_POLICY
+            if (partial and ordinal==start-1 and policy==release.RESILIENT_FAILURE_POLICY
                     and record.get('status') in ('model_identity_unverified','telemetry_invalid')
-                    and _has_rejection_status(root,record)):
+                    and _has_provider_status(root,record,release.TRANSIENT_STATUSES,terminal=False)):
+                verify_contained_transients(old,root,record)
+            elif (partial and ordinal==start-1 and policy in release.REJECTION_FAILURE_POLICIES
+                    and record.get('status') in ('model_identity_unverified','telemetry_invalid')
+                    and _has_provider_status(root,record,REQUEST_REJECTION_STATUSES)):
                 verify_contained_rejection(old,root,record)
             elif (partial and ordinal==start-1 and record.get('status')=='telemetry_invalid'
                     and record.get('reason')=='usage_incomplete'):
@@ -983,7 +1106,7 @@ def candidate_artifact(receipt,telemetry,patch,identity,run_id):
     return {'run.json':p.canonical(updated),'telemetry.jsonl':telemetry,'result.patch':patch}
 
 
-def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_digest=None):
+def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_digest=None,verify_cleanup=None):
     """Grade only a bound run; no executor callback and no repeated dispatch.
 
     On review-pending, original artefacts stay immutable. Later calls use the
@@ -1078,4 +1201,16 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
         record.update(result)
         p.verify_evidence(record,paths)
         p.persist(path,p.canonical(record),replace=True)
+        # Only a typed evaluator timeout, with verified intake and explicit
+        # owner-side cleanup confirmation, is separable from candidate execution.
+        # An unexpected grader exception or CleanupUnconfirmed remains a HOLD.
+        if (config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY
+                and result.get('status')=='ungradeable' and result.get('reason')=='timeout'
+                and verify_cleanup is not None):
+            release.verify_evaluator(config,grader)
+            if verify_cleanup() is not True:
+                raise RuntimeError('HOLD: grader timeout cleanup not confirmed')
+            record['grader_cleanup_verified']=True
+            p.persist(path,p.canonical(record),replace=True)
+            verify_review_only(config,root,record)
         return record

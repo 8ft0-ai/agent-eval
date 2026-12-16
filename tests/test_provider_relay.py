@@ -239,6 +239,34 @@ class RelayTests(TestCase):
         self.assertEqual(len(queue), 0)
         handler.send_response.assert_called_once_with(200)
 
+    def test_phase2_v3_retry_budget_does_not_latch_on_missing_error_usage(self):
+        from scripts.phase2.release import ReportedBudget
+        from scripts.phase2.capacity import CAPACITIES
+        model=next(iter(CAPACITIES));cap=sum(CAPACITIES[model])
+        class Response(FakeResponse):
+            def read(self,_size):
+                return (b'{"error":{"message":"synthetic retryable"}}' if self.status!=200
+                        else json.dumps({"model":model,"choices":[{"finish_reason":"stop"}],
+                              "usage":{"prompt_tokens":100,"completion_tokens":25,"total_tokens":125}}).encode())
+        handler,connection,queue=self.handler([Response(429,"0"),Response(503,"0"),Response(200)])
+        handler.server.model=model;handler.server.scored_paced=True
+        handler.server.phase2_budget=ReportedBudget(16*cap,unknown_attempt_cap=cap)
+        body=json.dumps({"model":model,"messages":[{"role":"user","content":"synthetic"}]}).encode()
+        handler.headers={"Content-Length":str(len(body))};handler.rfile=io.BytesIO(body)
+        with mock.patch.object(module.http.client,"HTTPSConnection",connection), \
+             mock.patch.object(handler.server.stop_requested,"wait",return_value=False), \
+             mock.patch.dict(os.environ,{"SCREEN_AGENT":"pi"}):
+            handler.do_POST()
+        self.assertEqual(handler.server.statuses,[429,503,200])
+        self.assertEqual(handler.server.transient_retries,2)
+        self.assertEqual(handler.server.phase2_budget.reserved_unknown,2*cap)
+        self.assertEqual(handler.server.phase2_budget.total,125)
+        self.assertEqual([x["total_tokens"] for x in handler.server.telemetry_events],[None,None,125])
+        self.assertFalse(handler.server.budget_exhausted.is_set())
+        self.assertFalse(handler.server.provider_hold.is_set())
+        self.assertEqual(queue,[])
+        handler.send_response.assert_called_once_with(200)
+
     def test_large_retry_after_is_respected_without_long_wait(self):
         handler, connection, queue = self.handler([FakeResponse(429, "120")])
         with mock.patch.object(module.http.client, "HTTPSConnection", connection):

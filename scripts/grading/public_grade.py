@@ -24,6 +24,22 @@ TASKS = {
 IMAGE = 'agent-eval-public-grader:v1'
 
 
+def build_failure_category(stderr):
+    """Allowlisted diagnostics from the trusted public build, never raw logs."""
+    text=(stderr or b"").decode("utf-8","replace").lower() if isinstance(stderr,bytes) else str(stderr or "").lower()
+    for code,patterns in (
+        ("registry_rate_limit", ("toomanyrequests","too many requests","pull rate limit","429 too many")),
+        ("registry_authentication", ("unauthorized","authentication required","denied: requested access")),
+        ("network_dns", ("no such host","temporary failure resolving","could not resolve","name resolution")),
+        ("network_transport", ("connection reset","connection refused","i/o timeout","tls handshake timeout","network is unreachable","context deadline exceeded")),
+        ("storage_exhausted", ("no space left on device","disk quota exceeded")),
+        ("dependency_resolution", ("unable to locate package","failed to fetch","has no installation candidate","repository is not signed")),
+        ("base_image_unavailable", ("manifest unknown","not found","failed to resolve source metadata")),
+    ):
+        if any(x in text for x in patterns):return code
+    return "unclassified_build_failure"
+
+
 def grade(task: str, patch: Path) -> dict:
     if task not in TASKS:
         raise ValueError('Unsupported frozen task')
@@ -31,9 +47,14 @@ def grade(task: str, patch: Path) -> dict:
     if not patch.is_file() or patch.stat().st_size > 256 * 1024:
         raise ValueError('Invalid patch')
     fixture = (ROOT / 'tasks/engineering' / TASKS[task]).resolve(strict=True)
-    subprocess.run(['docker', 'build', '-q', '-t', IMAGE, '-f',
-                    str(ROOT / 'scripts/grading/Dockerfile'),
-                    str(ROOT / 'scripts/grading')], check=True, capture_output=True, timeout=180)
+    try:
+        subprocess.run(['docker', 'build', '-q', '-t', IMAGE, '-f',
+                        str(ROOT / 'scripts/grading/Dockerfile'),
+                        str(ROOT / 'scripts/grading')], check=True, capture_output=True, timeout=180)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"public grader build failed: {build_failure_category(exc.stderr)} (exit {exc.returncode})") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("public grader build failed: build_timeout") from None
     command = [
         'docker', 'run', '--rm', '--network', 'none', '--read-only',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',

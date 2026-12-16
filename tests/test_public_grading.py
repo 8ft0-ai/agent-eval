@@ -37,6 +37,11 @@ class PublicGraderTests(unittest.TestCase):
         self.assertIn('test_integrity_failure', source)
         self.assertNotIn('hidden_tests', source)
 
+    def test_build_diagnostics_are_allowlisted_not_raw(self):
+        self.assertEqual(grader.build_failure_category(b"toomanyrequests: secret=not-emitted"),"registry_rate_limit")
+        self.assertEqual(grader.build_failure_category(b"lookup registry: no such host"),"network_dns")
+        self.assertEqual(grader.build_failure_category(b"unexpected secret"),"unclassified_build_failure")
+
     def test_forkable_workflow(self):
         workflow = (ROOT / '.github/workflows/standalone-eval.yml').read_text()
         self.assertIn('permissions:\n  contents: read', workflow)

@@ -24,7 +24,18 @@ CONTINUATION_LIMITS = dict(LIMITS, reported_token_cap=LIMITS["provider_request_c
 ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
 CONTAINED_FAILURE_POLICY = "contained_provider_failure_v1"
 REJECTION_FAILURE_POLICY = "contained_provider_failure_v2"
-CONTAINED_FAILURE_POLICIES = (CONTAINED_FAILURE_POLICY, REJECTION_FAILURE_POLICY)
+RESILIENT_FAILURE_POLICY = "contained_provider_failure_v3"
+CONTAINED_FAILURE_POLICIES = (CONTAINED_FAILURE_POLICY, REJECTION_FAILURE_POLICY, RESILIENT_FAILURE_POLICY)
+REJECTION_FAILURE_POLICIES = (REJECTION_FAILURE_POLICY, RESILIENT_FAILURE_POLICY)
+TRANSIENT_STATUSES = frozenset((429, 503))
+
+
+def missing_transient_usage(event):
+    """Trusted relay observation only; no synthetic token or model receipt."""
+    return (event.get('status') in TRANSIENT_STATUSES and event.get('error')=='http'
+            and all(k in event and event[k] is None for k in
+                ('served_model','finish_reason','prompt_tokens','completion_tokens',
+                 'total_tokens','cached_tokens','reasoning_tokens','tool_calls')))
 
 
 class SealedEvaluator:
@@ -186,16 +197,34 @@ class ReportedBudget:
     cross the threshold. Such a run is not accepted as a within-budget grade.
     No claim is made about billing or a strict pre-request token estimate.
     """
-    def __init__(self, limit=LIMITS['reported_token_cap']):
+    def __init__(self, limit=LIMITS['reported_token_cap'], *, unknown_attempt_cap=None):
         if type(limit) is not int or limit<=0:raise ValueError("invalid token cap")
+        if unknown_attempt_cap is not None and (type(unknown_attempt_cap) is not int
+                or unknown_attempt_cap<=0 or unknown_attempt_cap>limit):
+            raise ValueError("invalid unknown attempt reservation")
         self.limit=limit;self.total=0;self.reason=None
+        self.unknown_attempt_cap=unknown_attempt_cap
+        # Accounting upper bound, not reported usage and never emitted as such.
+        self.reserved_unknown=0
+
+    def admit(self):
+        if self.reason is None and self.unknown_attempt_cap is not None:
+            if self.total+self.reserved_unknown+self.unknown_attempt_cap>self.limit:
+                self.reason='token_cap_headroom'
+        return self.reason is None
 
     def observe(self,event):
         value=event.get('total_tokens')
         if type(value) is not int or value<0:
-            self.reason=self.reason or 'usage_incomplete'
+            if self.unknown_attempt_cap is not None and missing_transient_usage(event):
+                self.reserved_unknown+=self.unknown_attempt_cap
+            else:
+                self.reason=self.reason or 'usage_incomplete'
         else:
             self.total+=value
-            if self.total>self.limit:self.reason=self.reason or 'token_cap_exceeded'
-            elif self.total==self.limit:self.reason=self.reason or 'token_cap_reached'
+            if self.unknown_attempt_cap is not None and value>self.unknown_attempt_cap:
+                self.reason=self.reason or 'route_capacity_exceeded'
+        upper=self.total+self.reserved_unknown
+        if upper>self.limit:self.reason=self.reason or 'token_cap_exceeded'
+        elif upper==self.limit:self.reason=self.reason or 'token_cap_reached'
         return self.reason

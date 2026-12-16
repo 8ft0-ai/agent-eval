@@ -908,6 +908,10 @@ def download(repository, run_id, name):
         return files
 
 
+class RecoverableControlRead(RuntimeError):
+    """Exhausted bounded read/wait; an existing dispatch must be reconciled."""
+
+
 def required_download(repository, run_id, name, required_file):
     for attempt in range(4):
         try:
@@ -918,7 +922,7 @@ def required_download(repository, run_id, name, required_file):
             return files
         if attempt < 3:
             time.sleep(2 ** (attempt + 1))
-    raise RuntimeError("HOLD: required artifact unavailable; retain running receipt")
+    raise RecoverableControlRead("HOLD: required artifact unavailable; retain running receipt")
 
 
 def read_gh(*args, json_result=False):
@@ -932,7 +936,7 @@ def read_gh(*args, json_result=False):
             return gh(*args, json_result=json_result)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
             if attempt == 3:
-                raise RuntimeError("GitHub read failed after 4 bounded attempts; preserve receipt") from None
+                raise RecoverableControlRead("GitHub read failed after 4 bounded attempts; preserve receipt") from None
             time.sleep(2 ** (attempt + 1))
 
 
@@ -945,7 +949,7 @@ def wait(repository, run_id):
         if result["status"] == "completed":
             return result
         time.sleep(12)
-    raise RuntimeError("Timeout waiting for workflow; retain dispatch intent")
+    raise RecoverableControlRead("Timeout waiting for workflow; retain dispatch intent")
 
 
 def evaluate(repository, ident, record, sha, path, publish=False):
