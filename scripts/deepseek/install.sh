@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-sudo apt-get update
-sudo apt-get install -y bubblewrap socat
+bash "$(dirname "${BASH_SOURCE[0]}")/../phase2/install-system-deps.sh"
 if ! bwrap --unshare-net --ro-bind / / -- /bin/true; then
   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   bwrap --unshare-net --ro-bind / / -- /bin/true

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tempfile
 import threading
 from llm_telemetry import SCHEMA, MAX_BYTES, completion_fields, canonical, digest
+from phase2.capacity import capacity_for, capacity_request, transport_limits, PHASE2_IDLE_SECONDS
 from attempt_telemetry import event as telemetry_event, stamp as telemetry_stamp, encode as telemetry_encode, llm_to_event, parse as parse_telemetry
 import time
 from http.server import BaseHTTPRequestHandler
@@ -143,9 +144,9 @@ def upstream_socket_timeout(ultra_paced, lightning_scored=False, minimax_scored=
 
 
 def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False,
-                          *, scored_paced=False):
+                          *, scored_paced=False, statuses=TRANSIENT_STATUSES):
     """Bounded server-directed backoff; None means do not retry."""
-    if status not in TRANSIENT_STATUSES or attempt_index >= MAX_TRANSIENT_RETRIES:
+    if status not in statuses or attempt_index >= MAX_TRANSIENT_RETRIES:
         return None
     conservative = scored_paced or (ultra_paced and status == 429)
     minimum = (ULTRA_429_RETRY_SECONDS[attempt_index] if conservative
@@ -207,7 +208,8 @@ def run_with_budget(args, env, budget_event, timeout, *, provider_hold_event=Non
 class ProviderRelay(socketserver.UnixStreamServer):
     """Expose only the selected Chat Completions route via a mounted socket."""
 
-    def __init__(self, path, provider, key):
+    def __init__(self, path, provider, key, *, phase2_budget=None):
+        self.phase2_budget = phase2_budget
         self.host, self.endpoint, self.model = ROUTES[provider]
         self.key = key
         self.statuses = []
@@ -255,6 +257,11 @@ class ProviderRelay(socketserver.UnixStreamServer):
 
 
 class ProviderRequest(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        if getattr(self.server,"phase2_budget",None) is not None:
+            self.connection.settimeout(10)
+
     def log_message(self, *_args):
         pass
 
@@ -266,20 +273,27 @@ class ProviderRequest(BaseHTTPRequestHandler):
                                          or self.server.stop_requested.is_set()):
             self.send_error(503)
             return
-        if len(self.server.statuses) >= self.server.request_limit:
+        if (len(self.server.statuses) >= self.server.request_limit
+                or getattr(self.server, "phase2_budget", None) is not None and self.server.phase2_budget.reason):
             self.server.local_budget_rejections += 1
             self.server.budget_exhausted.set()
             self.send_error(429)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 1024 * 1024:
+            request_bytes, response_bytes = (transport_limits(self.server.model)
+                if getattr(self.server, "phase2_budget", None) is not None
+                else (1024 * 1024, 2 * 1024 * 1024))
+            if not 0 < length <= request_bytes:
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if (not isinstance(body, dict) or body.get("model") != self.server.model
                     or {"models", "route", "provider"}.intersection(body)):
                 raise ValueError
-            if os.environ.get("SCREEN_AGENT") == "deepseek":
+            if getattr(self.server, "phase2_budget", None) is not None:
+                body = capacity_request(body, self.server.model,
+                                        require_stream=os.environ.get("SCREEN_AGENT") == "deepseek")
+            elif os.environ.get("SCREEN_AGENT") == "deepseek":
                 bounds = [body[k] for k in ("max_tokens", "max_completion_tokens") if k in body]
                 if (body.get("stream") is not True or not bounds
                         or any(type(n) is not int or not 0 < n <= 4096 for n in bounds)):
@@ -295,7 +309,16 @@ class ProviderRequest(BaseHTTPRequestHandler):
                                              or self.server.stop_requested.is_set()):
                 self.close_connection = True
                 return
-            if len(self.server.statuses) >= self.server.request_limit:
+            if (len(self.server.statuses) >= self.server.request_limit
+                    or getattr(self.server, "phase2_budget", None) is not None and self.server.phase2_budget.reason):
+                self.server.local_budget_rejections += 1
+                self.server.budget_exhausted.set()
+                self.send_error(429)
+                return
+            phase2_budget=getattr(self.server, "phase2_budget", None)
+            transient_statuses=getattr(phase2_budget,"transient_statuses",TRANSIENT_STATUSES)
+            if (getattr(phase2_budget, "unknown_attempt_cap", None) is not None
+                    and not phase2_budget.admit()):
                 self.server.local_budget_rejections += 1
                 self.server.budget_exhausted.set()
                 self.send_error(429)
@@ -311,9 +334,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
                         time.sleep(remaining)
                 self.server.next_upstream_at = time.monotonic() + self.server.request_spacing
             connection = http.client.HTTPSConnection(
-                self.server.host, timeout=upstream_socket_timeout(
-                    self.server.ultra_paced, self.server.lightning_scored_timeout,
-                    self.server.minimax_scored_timeout))
+                self.server.host, timeout=(PHASE2_IDLE_SECONDS
+                    if getattr(self.server, "phase2_budget", None) is not None
+                    else upstream_socket_timeout(self.server.ultra_paced,
+                        self.server.lightning_scored_timeout, self.server.minimax_scored_timeout)))
             sequence = len(self.server.statuses) + 1
             self.server.statuses.append(None)
             started = time.monotonic()
@@ -341,9 +365,28 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 retry_after = response.getheader("Retry-After")
                 delay = transient_retry_delay(
                     response.status, retry_after, attempt, self.server.ultra_paced,
-                    scored_paced=self.server.scored_paced)
+                    scored_paced=self.server.scored_paced,statuses=transient_statuses)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
-                    response.read(2 * 1024 * 1024)
+                    if getattr(phase2_budget, "unknown_attempt_cap", None) is not None:
+                        # In the new policy even a retryable error must have a
+                        # bounded body and no contradictory response metadata.
+                        payload=response.read(response_bytes+1)
+                        if len(payload)>response_bytes:
+                            raise OSError("Phase 2 retry response exceeded transport headroom")
+                        self.server.observe(payload)
+                        try:
+                            event.update(completion_fields(json.loads(payload)))
+                        except (ValueError, UnicodeDecodeError):
+                            pass
+                        event["error"]="http"
+                        from phase2.release import missing_transient_usage
+                        if not missing_transient_usage(event,transient_statuses):
+                            phase2_budget.reason="unexpected_transient_metadata"
+                            terminal_transient=True
+                            self.close_connection=True
+                            return
+                    else:
+                        response.read(2 * 1024 * 1024)
                     self.server.transient_retries += 1
                     self.server.retry_wait_seconds.append(round(delay, 2))
                     event["error"] = "http"
@@ -360,7 +403,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 # Latch after recording/forwarding the terminal response so the
                 # agent termination cannot truncate the provider ledger.
                 terminal_transient = (self.server.scored_paced and
-                                      response.status in TRANSIENT_STATUSES)
+                                      response.status in transient_statuses)
                 content_type = response.getheader("Content-Type", "")
                 self.send_response(response.status)
                 self.send_header("Content-Type", content_type)
@@ -369,7 +412,12 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.end_headers()
                 if "text/event-stream" in content_type:
                     completed = False
-                    for line in iter(response.readline, b""):
+                    lines = (iter(lambda: response.readline(response_bytes+1), b"")
+                             if getattr(self.server,"phase2_budget",None) is not None else iter(response.readline,b""))
+                    for line in lines:
+                        if getattr(self.server,"phase2_budget",None) is not None:
+                            if len(line)>response_bytes or self.server.stop_requested.is_set():
+                                raise OSError("Phase 2 stream stopped or exceeded cap")
                         if line.startswith(b"data:"):
                             chunk = line[5:].strip()
                             if chunk == b"[DONE]":
@@ -391,7 +439,10 @@ class ProviderRequest(BaseHTTPRequestHandler):
                     if not completed:
                         event["error"] = "stream_incomplete"
                 else:
-                    payload = response.read(2 * 1024 * 1024)
+                    phase2 = getattr(self.server, "phase2_budget", None) is not None
+                    payload = response.read(response_bytes + (1 if phase2 else 0))
+                    if phase2 and len(payload) > response_bytes:
+                        raise OSError("Phase 2 response exceeded transport headroom")
                     self.server.observe(payload)
                     try:
                         event.update(completion_fields(json.loads(payload)))
@@ -412,11 +463,15 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 if sequence != len(self.server.telemetry_events) + 1:
                     raise RuntimeError("nonsequential_telemetry")
                 self.server.telemetry_events.append(event)
+                phase2_budget = getattr(self.server, "phase2_budget", None)
+                if phase2_budget is not None and phase2_budget.observe(event):
+                    self.server.budget_exhausted.set()
                 connection.close()
                 if terminal_transient:
                     self.server.provider_hold.set()
 
-def configure(agent, model, settings, prompt, task):
+def configure(agent, model, settings, prompt, task, *, phase2=False):
+    capacity = capacity_for(model) if phase2 else None
     env = {"PATH": "/cli/bin:/usr/bin:/bin", "HOME": "/tmp/home",
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1",
            "OPENAI_API_KEY": "local-relay", "OPENAI_BASE_URL": BASE_URL + "/v1",
@@ -425,6 +480,10 @@ def configure(agent, model, settings, prompt, task):
         if PHASE != "score" or task is None or PROFILE not in {"lightning", "ultra", "super"}:
             raise ValueError("DeepSeek scored cohort only")
         native = runpy.run_path(str(ROOT / "scripts/deepseek/qualify_offline.py"))["configure_native"]
+        if capacity is not None:
+            return native(agent, model, settings, prompt, task,
+                          max_tokens=capacity["output_tokens"], context_window=capacity["context_tokens"],
+                          idle_ms=PHASE2_IDLE_SECONDS * 1000)
         return native(agent, model, settings, prompt, task, max_tokens=4096, idle_ms=100000)
     if agent == "qwen":
         env["QWEN_CODE_DISABLE_TELEMETRY"] = "1"
@@ -441,7 +500,9 @@ def configure(agent, model, settings, prompt, task):
         (settings / "pi").mkdir()
         (settings / "pi/models.json").write_text(json.dumps({"providers": {"screen": {
             "baseUrl": BASE_URL + "/v1", "api": "openai-completions", "apiKey": "OPENAI_API_KEY",
-            "models": [{"id": model, "input": ["text"], "reasoning": False}],
+            "models": [{"id": model, "input": ["text"], "reasoning": False,
+                        **({"contextWindow": capacity["context_tokens"],
+                            "maxTokens": capacity["output_tokens"]} if capacity else {})}],
         }}}))
         command = ["pi", "--provider", "screen", "--model", model, "--no-session",
                    "--mode", "json", "--tools", "read,bash,edit,write", "--no-extensions", "-p", prompt]
@@ -495,7 +556,10 @@ def configure(agent, model, settings, prompt, task):
                                "edit": "allow", "bash": "allow", "external_directory": "deny"},
                 "provider": {"pilot": {"npm": "@ai-sdk/openai-compatible", "name": "Benchmark",
                                       "options": {"baseURL": BASE_URL + "/v1", "apiKey": "local-relay"},
-                                      "models": {model: {"name": "Nemotron"}}}},
+                                      "models": {model: {"name": "Nemotron",
+                                           **({"limit": {"context": capacity["context_tokens"],
+                                                        "output": capacity["output_tokens"]}}
+                                              if capacity else {})}}}},
             }),
         )
         command = ["opencode", "run", "--standalone", "--format", "json", "--model", "pilot/" + model, prompt]
@@ -580,8 +644,11 @@ def run_fixture(root, cli, agent, provider, key, evidence, record):
             and record.get("independent_test_exit") == 0)
 
 
-def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task, *mounts):
-    env, command = configure(agent, ROUTES[provider][2], settings, prompt, task)
+def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, task, *mounts, phase2_budget=None):
+    if phase2_budget is not None:
+        env, command = configure(agent, ROUTES[provider][2], settings, prompt, task, phase2=True)
+    else:
+        env, command = configure(agent, ROUTES[provider][2], settings, prompt, task)
     shutil.copyfile(ROOT / "scripts/screen-launch.sh", settings / "launch.sh")
     if agent in {"claude", "codex"}:
         shutil.copyfile(ROOT / "scripts/screen-protocol-bridge.py", settings / "start-bridge.py")
@@ -589,9 +656,12 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
     if SCORED_NVIDIA_PACED and provider == "NVIDIA":
         env["BENCHMARK_SCORED_RELAY_PACED"] = "1"
     if task:
-        env["PYTHONPATH"] = "/task/src"
+        env["PYTHONPATH"] = "/task" if phase2_budget is not None else "/task/src"
+    if phase2_budget is not None:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
     socket = root / "upstream"
-    with ProviderRelay(socket, provider, key) as relay:
+    relay_args = {"phase2_budget": phase2_budget} if phase2_budget is not None else {}
+    with ProviderRelay(socket, provider, key, **relay_args) as relay:
         thread = threading.Thread(target=relay.serve_forever, daemon=True)
         thread.start()
         start = time.monotonic()
@@ -599,9 +669,18 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         try:
             args = sandbox(work, cli, settings, "--ro-bind", str(socket), "/upstream", *mounts)
             args.extend(["/bin/sh", "/settings/launch.sh", *command])
-            exit_code, output, termination = run_with_budget(
+            bounded_runner=run_with_budget
+            diagnostic_stats = {}
+            runner_options = {}
+            if phase2_budget is not None:
+                from phase2.transport import run_agent_capped
+                bounded_runner=run_agent_capped
+                runner_options["diagnostic_stats"] = diagnostic_stats
+            exit_code, output, termination = bounded_runner(
                 args, env, relay.budget_exhausted, SCORED_CIRCUIT_BREAKER_SECONDS if task else 90,
-                provider_hold_event=relay.provider_hold)
+                provider_hold_event=relay.provider_hold, **runner_options)
+            if phase2_budget is not None:
+                record["phase2_diagnostic_output"] = diagnostic_stats
             record["agent_exit"] = exit_code
             record["agent_duration_seconds"] = round(time.monotonic() - start, 2)
             record["_agent_finished_at"] = telemetry_stamp()
@@ -626,6 +705,20 @@ def run_agent(root, work, settings, cli, agent, provider, key, record, prompt, t
         record["transport_failure_types"] = relay.transport_error_types[:16]
         record["reported_models"] = sorted(relay.models)
         record["usage_by_request"] = relay.usage or None
+        if phase2_budget is not None:
+            record["phase2_budget_reason"] = phase2_budget.reason
+            record["phase2_capacity"] = capacity_for(relay.model)
+            record["phase2_capacity_policy"] = "documented_nvidia_route_max_v2"
+            request_bytes, response_bytes = transport_limits(relay.model)
+            record["phase2_request_byte_limit"] = request_bytes
+            record["phase2_response_byte_limit"] = response_bytes
+            record["phase2_upstream_idle_seconds"] = PHASE2_IDLE_SECONDS
+            record["phase2_context_configuration"] = ("native_default_unverified" if agent == "cline"
+                                                       else "documented_capacity_configured")
+            record["phase2_length_responses"] = sum(e["finish_reason"] == "length"
+                                                      for e in relay.telemetry_events)
+            record["phase2_terminal_finish_reason"] = (relay.telemetry_events[-1]["finish_reason"]
+                                                         if relay.telemetry_events else None)
         telemetry = b"".join(canonical(item) for item in relay.telemetry_events)
         if len(telemetry) > MAX_BYTES:
             raise ValueError("telemetry_oversize")
@@ -671,6 +764,59 @@ def source_scope_report(changed):
         "non_source_paths": paths,
         "non_source_paths_omitted": max(0, len(outside) - len(paths)),
     }
+
+
+def phase2_candidate_patch(task, work, key=""):
+    """Offline-qualified Phase 2 source artefact collector.
+
+    Uses the flat pinned public fixture; never supplies the private evaluator.
+    Existing hosted execution paths remain disabled for Phase 2 until freeze.
+    """
+    from phase2.integration import collect_patch
+    patch = collect_patch(task, work)
+    markers = (b"nvapi-", b"sk-or-", b"github_pat_")
+    if key:
+        markers += (key.encode(), base64.b64encode(key.encode()))
+    if any(marker in patch for marker in markers):
+        raise ValueError("output_validation")
+    return patch
+
+
+def phase2_candidate_artifact(task, work, receipt, telemetry, identity, run_id, key=""):
+    """Collect the same source-only artefact in qualification and release paths."""
+    from phase2 import artifacts
+    patch = phase2_candidate_patch(task, work, key)
+    return artifacts.candidate_artifact(receipt, telemetry, patch, identity, run_id)
+
+
+def run_phase2_score(root, cli, agent, provider, key, evidence, record, config):
+    from phase2 import materialise, release
+    work = materialise.materialise(record["task"], root / "task")
+    settings = root / "settings"
+    settings.mkdir()
+    check = settings / "probe-check"
+    check.write_text('#!/bin/sh\nset -e\npython3 -B -m unittest discover -p test_smoke.py\n')
+    check.chmod(0o755)
+    prompt = (work/"README.md").read_text() + (
+        "\nEdit only Python implementation files in the task root. Do not modify README.md or test_smoke.py. "
+        "Remove incidental non-source outputs before finishing. Run probe-check for the public smoke tests.\n")
+    policy=config.get('execution_continuation',{}).get('failure_policy')
+    reserve=(sum(release.CAPACITIES[config["route_identity_receipts"][record["model_profile"]]["requested_model"]])
+             if policy in release.RESUME_POLICIES else None)
+    transient_statuses=release.SERVICE_TRANSIENT_STATUSES if policy==release.CONTAINMENT_POLICY else release.TRANSIENT_STATUSES
+    budget=release.ReportedBudget(config['limits']['reported_token_cap'],unknown_attempt_cap=reserve,transient_statuses=transient_statuses)
+    run_agent(root, work, settings, cli, agent, provider, key, record, prompt, work, phase2_budget=budget)
+    try:
+        patch = phase2_candidate_patch(record["task"], work, key)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        record["patch_withheld"] = "phase2_source_rejected"
+        if policy==release.CONTAINMENT_POLICY:
+            from phase2.integration import source_rejection_code
+            record["source_rejection_code"]=source_rejection_code(exc)
+        return False
+    (evidence/"result.patch").write_bytes(patch)
+    record["patch_sha256"]=hashlib.sha256(patch).hexdigest()
+    return bool(record.get("clean_exit")) and budget.reason in (None,"token_cap_reached")
 
 
 def run_score(root, cli, agent, provider, key, evidence, record):
@@ -743,6 +889,16 @@ def run_score(root, cli, agent, provider, key, evidence, record):
 
 
 def main():
+    phase2 = None
+    if "PHASE2_RELEASE_JSON" in os.environ:
+        from phase2 import runner as phase2_runner
+        phase2 = phase2_runner.activation(os.environ)
+        config, cell, identity = phase2
+        if (PHASE != "score" or os.environ.get("SCREEN_AGENT") != cell["agent"]
+                or PROFILE != cell["model"] or os.environ.get("SCREEN_TASK") != cell["task"]
+                or os.environ.get("PILOT_PROVIDER") != "NVIDIA"):
+            raise ValueError("HOLD: release/runner selection mismatch")
+        environment_sha = phase2_runner.check_environment(config, cell, Path(os.environ["RUNNER_TEMP"])/"cli")
     temp = Path(os.environ["RUNNER_TEMP"])
     evidence = temp / "evidence"
     evidence.mkdir(exist_ok=True)
@@ -769,6 +925,10 @@ def main():
         # Explicit qualification contract; actual upstream model IDs stay raw in telemetry.
         "model_identity_policy": "provider_route_alias_v1" if PHASE == "score" else "legacy_strict",
     }
+    if phase2 is not None:
+        record.update(scope=identity['scope'],release_sha256=identity['release_sha256'],
+                      attempt_id=identity['attempt_id'],fixture_sha256=identity['fixture_sha256'],
+                      environment_sha256=environment_sha)
     if agent in {"claude", "codex"}:
         record["adapter"] = ("SkillEvaluator Messages-to-Chat-Completions + fixed relay" if agent == "claude"
                              else "SkillEvaluator Responses-to-Chat-Completions + fixed relay")
@@ -787,19 +947,30 @@ def main():
             if provider != "NVIDIA":
                 raise ValueError("scored comparison uses NVIDIA")
             task_id = os.environ.get("SCREEN_TASK") or TASK_ID
-            if task_id not in TASKS:
-                raise ValueError("unknown scored fixture")
-            record.update(task=task_id, fixture_revision=FIXTURE_REVISIONS.get(task_id, FIXTURE_REVISION))
+            if phase2 is not None:
+                record.update(task=task_id)
+            else:
+                if task_id not in TASKS:
+                    raise ValueError("unknown scored fixture")
+                record.update(task=task_id, fixture_revision=FIXTURE_REVISIONS.get(task_id, FIXTURE_REVISION))
         run = run_score if score else run_fixture
         with tempfile.TemporaryDirectory(prefix="screen-", dir=temp) as directory:
-            record["passed"] = run(Path(directory), temp / "cli", agent, provider,
-                                   key, evidence, record)
+            if phase2 is not None:
+                record["passed"] = run_phase2_score(Path(directory), temp/"cli", agent,provider,key,evidence,record,config)
+            else:
+                record["passed"] = run(Path(directory), temp / "cli", agent, provider,
+                                       key, evidence, record)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         record["harness_error"] = type(error).__name__
     finally:
         statuses = record.get("provider_statuses") or []
         categories = []
-        if any(s in TRANSIENT_STATUSES for s in statuses):
+        classified_transients=TRANSIENT_STATUSES
+        if phase2 is not None:
+            from phase2 import release
+            if config.get('execution_continuation',{}).get('failure_policy')==release.CONTAINMENT_POLICY:
+                classified_transients=release.SERVICE_TRANSIENT_STATUSES
+        if any(s in classified_transients for s in statuses):
             categories.append("upstream_transient")
         if any(s is None for s in statuses) or record.get("transport_failure_types"):
             # A 200 response can still fail while its body is forwarded to the
@@ -807,6 +978,9 @@ def main():
             categories.append("upstream_transport")
         if record.get("termination_reason") == "request_budget_exhausted":
             categories.append("local_budget_exhausted")
+        if (phase2 is not None and not record.get("clean_exit", False)
+                and record.get("phase2_terminal_finish_reason") == "length"):
+            categories.append("response_length_termination")
         if record.get("patch_withheld"):
             categories.append("source_rejected")
         if record.get("harness_error"):
@@ -859,7 +1033,11 @@ def main():
             record.pop("_agent_started_at", None)
             record.pop("_agent_finished_at", None)
             record.pop("_public_checks_started_at", None)
-        (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
+        if phase2 is not None:
+            from phase2.integration import canonical as phase2_canonical
+            (evidence / "run.json").write_bytes(phase2_canonical(record))
+        else:
+            (evidence / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return 0 if record["passed"] else 1
 
 

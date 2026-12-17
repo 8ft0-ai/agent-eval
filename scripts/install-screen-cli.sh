@@ -2,8 +2,7 @@
 set -euo pipefail
 
 if ! command -v bwrap >/dev/null || ! command -v socat >/dev/null; then
-    sudo apt-get update
-    sudo apt-get install -y bubblewrap socat
+    bash "$(dirname "${BASH_SOURCE[0]}")/phase2/install-system-deps.sh"
 fi
 if ! bwrap --unshare-net --ro-bind / / -- /bin/true; then
     # This disposable Ubuntu runner needs permission to create user namespaces.
@@ -13,6 +12,19 @@ fi
 
 cli="$RUNNER_TEMP/cli"
 mkdir -p "$cli/bin" "$RUNNER_TEMP/evidence"
+# Phase 2 installs the previously qualified dependency tree.
+# Historical workflows retain their original install behaviour.
+install_phase2_npm() {
+    local package="$1" locks
+    if [[ "${PHASE2_LOCKED_INSTALL:-0}" == 1 ]]; then
+        locks="$(dirname "${BASH_SOURCE[0]}")/phase2/npm/$SCREEN_AGENT"
+        cp "$locks/package.json" "$locks/package-lock.json" "$cli/"
+        npm ci --ignore-scripts --no-audit --no-fund --prefix "$cli"
+        cmp "$locks/package-lock.json" "$cli/package-lock.json"
+    else
+        npm install --ignore-scripts --no-audit --no-fund --prefix "$cli" "$package"
+    fi
+}
 case "$SCREEN_AGENT" in
     qwen)
         npm install --ignore-scripts --no-audit --no-fund --prefix "$cli" @qwen-code/qwen-code@0.28.6
@@ -21,7 +33,7 @@ case "$SCREEN_AGENT" in
         "$cli/bin/qwen" --version | grep -Fx '0.28.6'
         ;;
     pi)
-        npm install --ignore-scripts --no-audit --no-fund --prefix "$cli" @earendil-works/pi-coding-agent@1.6.1
+        install_phase2_npm @earendil-works/pi-coding-agent@1.6.1
         install "$(command -v node)" "$cli/bin/node"
         ln -s ../node_modules/.bin/pi "$cli/bin/pi"
         "$cli/bin/pi" --version | grep -Fx '1.6.1'
@@ -42,7 +54,7 @@ case "$SCREEN_AGENT" in
             cline) package=cline@3.0.76; executable=cline ;;
             continue) package=@continuedev/cli@1.5.47; executable=cn ;;
         esac
-        npm install --ignore-scripts --no-audit --no-fund --prefix "$cli" "$package"
+        install_phase2_npm "$package"
         install "$(command -v node)" "$cli/bin/node"
         ln -s "../node_modules/.bin/$executable" "$cli/bin/$executable"
         "$cli/bin/$executable" --version

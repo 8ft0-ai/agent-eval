@@ -1,0 +1,113 @@
+name: Phase 2 candidate evaluation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/phase2-candidate.yml'
+      - 'scripts/phase2/**'
+      - 'scripts/hosted-screen.py'
+      - 'scripts/install-screen-cli.sh'
+      - 'scripts/deepseek/**'
+  workflow_dispatch:
+    inputs:
+      release_json:
+        description: Canonical immutable Phase 2 release (no secrets)
+        required: true
+        type: string
+      release_sha256:
+        description: Exact owner-approved release digest
+        required: true
+        type: string
+      ordinal:
+        description: Frozen cell ordinal
+        required: true
+        type: string
+      attempt_id:
+        description: Controller-reserved attempt identity
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  qualify-environment:
+    # Offline dependency/runner identity only. No provider key or candidate.
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [pi, cline, opencode, deepseek]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PHASE2_LOCKED_INSTALL: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Install pinned harness (no inference)
+        env:
+          SCREEN_AGENT: ${{ matrix.agent }}
+        run: |
+          if [ "$SCREEN_AGENT" = deepseek ]; then bash scripts/deepseek/install.sh
+          else bash scripts/install-screen-cli.sh; fi
+      - name: Record environment identity
+        env:
+          SCREEN_AGENT: ${{ matrix.agent }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/phase2-environment"
+          python3 -m scripts.phase2.runner environment > "$RUNNER_TEMP/phase2-environment/environment.json"
+          if [ -f "$RUNNER_TEMP/cli/package-lock.json" ]; then
+            cp "$RUNNER_TEMP/cli/package-lock.json" "$RUNNER_TEMP/phase2-environment/"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase2-environment-${{ matrix.agent }}
+          path: ${{ runner.temp }}/phase2-environment/
+          retention-days: 7
+  evaluate:
+    # Default-deny. No activation variable is set by this implementation.
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      vars.PHASE2_APPROVED_RELEASE_SHA256 != '' &&
+      inputs.release_sha256 == vars.PHASE2_APPROVED_RELEASE_SHA256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: standalone-eval
+      cancel-in-progress: false
+    env:
+      PHASE2_LOCKED_INSTALL: '1'
+      PHASE2_RELEASE_JSON: ${{ inputs.release_json }}
+      PHASE2_APPROVED_RELEASE_SHA256: ${{ vars.PHASE2_APPROVED_RELEASE_SHA256 }}
+      PHASE2_APPROVED_MAX_ORDINAL: ${{ vars.PHASE2_APPROVED_MAX_ORDINAL }}
+      PHASE2_ORDINAL: ${{ inputs.ordinal }}
+      PHASE2_ATTEMPT_ID: ${{ inputs.attempt_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact approved release before installing or reading credentials
+        run: python3 -m scripts.phase2.runner preflight
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Install pinned harness
+        run: |
+          if [ "$SCREEN_AGENT" = deepseek ]; then bash scripts/deepseek/install.sh
+          else bash scripts/install-screen-cli.sh; fi
+      - name: Execute one candidate (independent grading is owner-local)
+        env:
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python3 scripts/hosted-screen.py
+      - name: Retain source-only candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 7
+          if-no-files-found: warn

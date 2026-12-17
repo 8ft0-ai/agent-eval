@@ -908,6 +908,10 @@ def download(repository, run_id, name):
         return files
 
 
+class RecoverableControlRead(RuntimeError):
+    """Exhausted bounded read/wait; an existing dispatch must be reconciled."""
+
+
 def required_download(repository, run_id, name, required_file):
     for attempt in range(4):
         try:
@@ -918,7 +922,7 @@ def required_download(repository, run_id, name, required_file):
             return files
         if attempt < 3:
             time.sleep(2 ** (attempt + 1))
-    raise RuntimeError("HOLD: required artifact unavailable; retain running receipt")
+    raise RecoverableControlRead("HOLD: required artifact unavailable; retain running receipt")
 
 
 def read_gh(*args, json_result=False):
@@ -932,7 +936,7 @@ def read_gh(*args, json_result=False):
             return gh(*args, json_result=json_result)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
             if attempt == 3:
-                raise RuntimeError("GitHub read failed after 4 bounded attempts; preserve receipt") from None
+                raise RecoverableControlRead("GitHub read failed after 4 bounded attempts; preserve receipt") from None
             time.sleep(2 ** (attempt + 1))
 
 
@@ -945,7 +949,7 @@ def wait(repository, run_id):
         if result["status"] == "completed":
             return result
         time.sleep(12)
-    raise RuntimeError("Timeout waiting for workflow; retain dispatch intent")
+    raise RecoverableControlRead("Timeout waiting for workflow; retain dispatch intent")
 
 
 def evaluate(repository, ident, record, sha, path, publish=False):
@@ -1200,6 +1204,20 @@ def provider_hold_reason(record):
     return None
 
 
+def phase2_offline_cell(cell, **kwargs):
+    """Trusted local synthetic integration; never invokes a workflow dispatch."""
+    sys.path.insert(0, str(ROOT))
+    from scripts.phase2 import integration
+    return integration.offline_cell(sys.modules[__name__], cell, **kwargs)
+
+
+def phase2_candidate_cell(config, cell, ledger, counts, grader, **activation):
+    """Separate future owner-activated candidate workflow; never called by #5."""
+    sys.path.insert(0, str(ROOT))
+    from scripts.phase2 import controller
+    return controller.run_cell(sys.modules[__name__], config, cell, ledger, counts, grader, **activation)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--agents", default="opencode")
@@ -1234,6 +1252,17 @@ def main():
     p.add_argument("--v12-reviewed-batch", action="store_true",
                    help="Explicit bounded v12 MiniMax continuation after verified capacity qualification")
     args = p.parse_args()
+    # Phase 2 is a separate, explicitly unfrozen offline catalogue. Never
+    # allow it to fall through to the historical dispatch or reporting path.
+    if args.configuration.startswith("phase2"):
+        sys.path.insert(0, str(ROOT))
+        from scripts.phase2 import integration
+        if (args.configuration != integration.CONFIG or not args.dry_run
+                or args.publish or args.auto_continue or not 1 <= args.max_cells <= 12):
+            p.error("HOLD: Phase 2 supports only the unfrozen offline plan")
+        for cell in integration.plan()[:args.max_cells]:
+            print(cell["ordinal"], cell["agent"], cell["model"], cell["task"], cell["repetition"])
+        return
     if REF == "standalone-deepseek-v1":
         p.error("Use dedicated fixed DeepSeek cohort entrypoint")
     if args.configuration not in ("default",) and not (
