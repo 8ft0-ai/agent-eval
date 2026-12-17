@@ -25,14 +25,20 @@ ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
 CONTAINED_FAILURE_POLICY = "contained_provider_failure_v1"
 REJECTION_FAILURE_POLICY = "contained_provider_failure_v2"
 RESILIENT_FAILURE_POLICY = "contained_provider_failure_v3"
-CONTAINED_FAILURE_POLICIES = (CONTAINED_FAILURE_POLICY, REJECTION_FAILURE_POLICY, RESILIENT_FAILURE_POLICY)
+CONTAINMENT_POLICY = "verified_containment_v4"
+CONTAINED_FAILURE_POLICIES = (CONTAINED_FAILURE_POLICY, REJECTION_FAILURE_POLICY, RESILIENT_FAILURE_POLICY, CONTAINMENT_POLICY)
+RESUME_POLICIES = (RESILIENT_FAILURE_POLICY, CONTAINMENT_POLICY)
+# Retry service pressure and gateway/server failures, not authentication,
+# payment, route/configuration, or unknown protocol errors.
+SERVICE_TRANSIENT_STATUSES = frozenset((408, 429, 500, 502, 503, 504))
+REQUEST_REJECTION_STATUSES = frozenset((400, 413, 422))
 REJECTION_FAILURE_POLICIES = (REJECTION_FAILURE_POLICY, RESILIENT_FAILURE_POLICY)
 TRANSIENT_STATUSES = frozenset((429, 503))
 
 
-def missing_transient_usage(event):
+def missing_transient_usage(event, statuses=TRANSIENT_STATUSES):
     """Trusted relay observation only; no synthetic token or model receipt."""
-    return (event.get('status') in TRANSIENT_STATUSES and event.get('error')=='http'
+    return (event.get('status') in statuses and event.get('error')=='http'
             and all(k in event and event[k] is None for k in
                 ('served_model','finish_reason','prompt_tokens','completion_tokens',
                  'total_tokens','cached_tokens','reasoning_tokens','tool_calls')))
@@ -197,13 +203,14 @@ class ReportedBudget:
     cross the threshold. Such a run is not accepted as a within-budget grade.
     No claim is made about billing or a strict pre-request token estimate.
     """
-    def __init__(self, limit=LIMITS['reported_token_cap'], *, unknown_attempt_cap=None):
+    def __init__(self, limit=LIMITS['reported_token_cap'], *, unknown_attempt_cap=None, transient_statuses=TRANSIENT_STATUSES):
         if type(limit) is not int or limit<=0:raise ValueError("invalid token cap")
         if unknown_attempt_cap is not None and (type(unknown_attempt_cap) is not int
                 or unknown_attempt_cap<=0 or unknown_attempt_cap>limit):
             raise ValueError("invalid unknown attempt reservation")
         self.limit=limit;self.total=0;self.reason=None
         self.unknown_attempt_cap=unknown_attempt_cap
+        self.transient_statuses=transient_statuses
         # Accounting upper bound, not reported usage and never emitted as such.
         self.reserved_unknown=0
 
@@ -216,7 +223,7 @@ class ReportedBudget:
     def observe(self,event):
         value=event.get('total_tokens')
         if type(value) is not int or value<0:
-            if self.unknown_attempt_cap is not None and missing_transient_usage(event):
+            if self.unknown_attempt_cap is not None and missing_transient_usage(event,self.transient_statuses):
                 self.reserved_unknown+=self.unknown_attempt_cap
             else:
                 self.reason=self.reason or 'usage_incomplete'

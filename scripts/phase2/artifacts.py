@@ -512,7 +512,7 @@ def verify_review_only(config,root,record,*,historical=False):
     unknown=(record.get('status')=='ungradeable'
              and record.get('reason')=='observation_unverified'
              and 'review_pending_verified' not in record)
-    timeout=(not historical and config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY
+    timeout=(not historical and config.get('execution_continuation',{}).get('failure_policy') in release.RESUME_POLICIES
              and record.get('status')=='ungradeable' and record.get('reason')=='timeout'
              and record.get('grader_cleanup_verified') is True and 'review_pending_verified' not in record)
     if (not (pending or unknown or timeout) or record.get('workflow_conclusion')!='success'
@@ -703,24 +703,27 @@ def verify_interrupted_request(config,root,record,*,contained=False):
 REQUEST_REJECTION_STATUSES = frozenset((400, 413, 422))
 
 
-def _replay_provider_missingness(config,root,record):
+def _replay_provider_missingness(config,root,record,*,allow_withheld=False):
     from scripts.matrix110 import standalone as master
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
     incoming=verify_retained(root,identity,record)
     bounds={'run.json':65536,'telemetry.jsonl':160*1024,'result.patch':p.MAX_PATCH}
-    if (set(record['incoming_sha256'])!=set(bounds)
-            or any((incoming/n).stat().st_size>size for n,size in bounds.items())):
+    names=set(record['incoming_sha256'])
+    if (names!=set(bounds) and not (allow_withheld and names=={'run.json','telemetry.jsonl'})
+            or any((incoming/n).stat().st_size>bounds[n] for n in names)):
         raise ValueError('HOLD: incomplete provider evidence')
-    data={n:(incoming/n).read_bytes() for n in bounds}
-    receipt=json.loads(data['run.json']);raw=data['telemetry.jsonl'];patch=data['result.patch']
+    data={n:(incoming/n).read_bytes() for n in names}
+    receipt=json.loads(data['run.json']);raw=data['telemetry.jsonl'];patch=data.get('result.patch')
     if (p.canonical(receipt)!=data['run.json']
             or p.digest(data['run.json'])!=record.get('runner_receipt_sha256')
             or p.digest(raw)!=record.get('telemetry_sha256')
-            or receipt.get('patch_sha256')!=p.digest(patch)
-            or any(m in patch for m in (b'nvapi-',b'sk-or-',b'github_pat_'))):
+            or patch is None and (receipt.get('patch_withheld')!='phase2_source_rejected'
+                                  or receipt.get('patch_sha256') is not None)
+            or patch is not None and (receipt.get('patch_sha256')!=p.digest(patch)
+                or any(m in patch for m in (b'nvapi-',b'sk-or-',b'github_pat_')))):
         raise ValueError('HOLD: provider artefact mismatch')
-    p.validate_patch(patch)
+    if patch is not None:p.validate_patch(patch)
     cell=identity['cell'];limits=config['limits'];route=config['route_identity_receipts'][cell['model']]
     binding=scoring.validate_binding({'task':cell['task'],'attempt_id':identity['attempt_id'],
         'fixture_sha256':identity['fixture_sha256'],'patch_sha256':'0'*64,
@@ -950,6 +953,178 @@ def _has_provider_status(root, record, statuses_of_interest, *, terminal=True):
                     for x in (statuses[-1:] if terminal else statuses)))
 
 
+def containment_candidate(record):
+    """Select ungraded attempt outcomes, never integrity or grader holds."""
+    return (record.get('status')=='model_identity_unverified'
+            or record.get('status')=='telemetry_invalid' and record.get('reason')=='usage_incomplete'
+            or record.get('status')=='execution_failed' and record.get('reason') in
+                ('unclean_candidate_execution','provider_transport','phase2_budget_or_accounting')
+            or record.get('status')=='ungradeable' and record.get('reason') in ('source_rejected','invalid_source'))
+
+
+def verify_contained_outcome(config,root,record,*,legacy_boundary=False):
+    """Orthogonal proof of candidate failure containment, not a new grade.
+
+    Verify provenance, source quarantine, lifecycle, every request and the
+    conservative resource envelope independently. Multiple contained faults
+    compose; uncertainty about a boundary never becomes a successful score.
+    """
+    from datetime import datetime,timedelta
+    def require(ok,reason):
+        if not ok:raise ValueError('HOLD: containment '+reason)
+    require(containment_candidate(record) and all(record.get(k) is None for k in
+        ('grade','review_pending_verified','patch_sha256','observation_sha256')), 'not an ungraded candidate outcome')
+    receipt,patch,result,events,limits,route=_replay_provider_missingness(config,root,record,allow_withheld=True)
+    prior_policy=config['execution_continuation'].get('failure_policy')
+    withheld=receipt.get('patch_withheld')
+    code=receipt.get('source_rejection_code')
+    if withheld:
+        require(withheld=='phase2_source_rejected' and patch is None
+            and receipt.get('patch_sha256') is None,'source quarantine inconsistent')
+        # The previous trusted collector deliberately withheld all source
+        # bytes but did not distinguish structural and operational causes.
+        # Only the explicitly bound last historical failure may use this
+        # compatibility proof; V4 must attest a safe, content-free cause.
+        require(code in p.CONTAINED_SOURCE_CODES or
+            (legacy_boundary and prior_policy==release.RESILIENT_FAILURE_POLICY and code is None),
+            'source rejection cause unresolved or security-sensitive')
+    else:
+        require(patch is not None and code is None,'unexplained missing or conflicting source')
+    require(all(receipt.get(k) is None for k in ('harness_error','agent_error','telemetry_error','actual_cost')),
+            'unresolved harness, accounting or telemetry failure')
+    llm=[e for e in events if e['event_type']=='llm']
+    execution=[e for e in events if e['event_type']=='agent' and e['data'].get('phase')=='execution']
+    end=[e for e in events if e['event_type']=='agent' and e['data'].get('phase') in ('completion','termination')]
+    n=len(llm);clean=receipt.get('clean_exit');termination=receipt.get('termination_reason')
+    budget_reason=receipt.get('phase2_budget_reason');exit_code=receipt.get('agent_exit')
+    deadline=limits['agent_timeout_seconds'];local=receipt.get('local_budget_rejections')
+    require(1<=n<=limits['provider_request_cap'] and len(execution)==len(end)==1
+        and receipt.get('request_limit')==limits['provider_request_cap']
+        and receipt.get('upstream_requests')==n and type(clean) is bool
+        and type(exit_code) is int and (exit_code==0 if clean else True)
+        and end[0]['data'].get('termination')==termination
+        and type(local) is int and 0<=local<=limits['provider_request_cap']
+        and budget_reason in (None,'usage_incomplete','token_cap_reached','token_cap_headroom'),
+        'lifecycle or accounting control differs')
+    require(clean==(exit_code==0 and llm[-1]['data']['status']==200)
+        and (not clean or termination is None),'clean execution contradicts terminal evidence')
+    require(termination in (None,'agent_timeout','request_budget_exhausted',
+        'provider_transient_exhausted','phase2_output_cap_exceeded'),'unknown termination')
+    require(record.get('workflow_conclusion')==('success' if clean and not withheld
+        and budget_reason in (None,'token_cap_reached') else 'failure'),'terminal workflow differs')
+    if 'passed' in receipt:
+        require(receipt['passed'] is (record['workflow_conclusion']=='success'),'runner disposition differs')
+    def stamp(e):return datetime.fromisoformat(e['started_at'].replace('Z','+00:00'))
+    start=stamp(execution[0]);stop=stamp(end[0]);elapsed=(stop-start).total_seconds()
+    duration=receipt.get('agent_duration_seconds')
+    require(type(duration) in (int,float) and 0<=duration<=deadline+5
+        and 0<=elapsed<=deadline+5 and abs(elapsed-duration)<=5
+        and abs(elapsed-execution[0]['duration_ms']/1000)<=5,'termination clock differs')
+    if termination=='agent_timeout':require(abs(elapsed-deadline)<=5,'deadline stop not corroborated')
+    types=receipt.get('transport_failure_types')
+    require(type(types) is list and all(t in ('TimeoutError','OSError','BrokenPipeError','ConnectionResetError')
+        for t in types) and len(types)<=1,'unclassified transport failure')
+    fields=('prompt_tokens','completion_tokens','total_tokens')
+    context,output=release.CAPACITIES[route['requested_model']];cap=context+output
+    usage=[];unknown=0;backoffs=[];previous=None;previous_end=start;served=set();transport_seen=False
+    for i,e in enumerate(llm):
+        d=e['data'];begin=stamp(e);finish=begin+timedelta(milliseconds=e['duration_ms'])
+        last=i==n-1;status=d['status'];error=d['error'];backoff=d['backoff_ms']
+        require(d['served_model'] in (None,route['served_model']),'unexpected served model')
+        if d['served_model'] is not None:served.add(d['served_model'])
+        require(d['latency_ms']==e['duration_ms'] and 0<=d['retry_ordinal']<=limits['max_transient_retries']
+            and begin>=previous_end-timedelta(milliseconds=50),'request chronology differs')
+        if previous is None:require(d['logical_request']==1 and d['retry_ordinal']==0,'first request differs')
+        elif previous['backoff_ms'] is not None:
+            require(d['logical_request']==previous['logical_request']
+                and d['retry_ordinal']==previous['retry_ordinal']+1
+                and begin>=previous_end+timedelta(milliseconds=previous['backoff_ms']-50),'retry chronology differs')
+        else:
+            require(previous['status']==200 and previous['error'] is None
+                and previous['total_tokens'] is not None and d['logical_request']==previous['logical_request']+1
+                and d['retry_ordinal']==0,'request after terminal failure')
+        previous=d;previous_end=finish
+        complete=all(type(d[k]) is int and d[k]>=0 for k in fields)
+        missing=all(d[k] is None for k in fields)
+        if complete:
+            require(status==200 and error is None and d['served_model']==route['served_model']
+                and d['finish_reason'] is not None and backoff is None
+                and d['prompt_tokens']<=context and d['completion_tokens']<=output
+                and d['prompt_tokens']+d['completion_tokens']==d['total_tokens'],
+                'contradictory successful response or capacity exceeded')
+            usage.append({k:d[k] for k in fields})
+        else:
+            require(missing and all(d[k] is None for k in ('cached_tokens','reasoning_tokens')),
+                'partially contradictory usage')
+            unknown+=1
+            if release.missing_transient_usage(d,release.SERVICE_TRANSIENT_STATUSES):
+                if backoff is not None:
+                    require(d['retry_ordinal']<limits['max_transient_retries']
+                        and 30000*(d['retry_ordinal']+1)<=backoff<=120000,'unbounded backoff')
+                    backoffs.append(backoff)
+                    if last:require(not clean and stop<=finish+timedelta(milliseconds=backoff+5000),
+                        'unfinished retry not contained')
+                else:require(last,'unretried service failure not terminal')
+            elif release.missing_transient_usage(d,release.REQUEST_REJECTION_STATUSES):
+                require(last and backoff is None,'request rejection not terminal')
+            elif status==200 and error is None:
+                require(last and d['served_model']==route['served_model'] and d['finish_reason'] is not None
+                    and backoff is None,'unverified successful response')
+            elif (status in (None,200) and error in ('timeout','stream_incomplete','transport')
+                    and d['finish_reason'] is None):
+                require(last and backoff is None,'interrupted request not terminal')
+                if error=='timeout':
+                    require(types==['TimeoutError'],'timeout lacks trusted transport evidence');transport_seen=True
+                elif error=='stream_incomplete':
+                    require(status==200 and types==[],'incomplete stream inconsistent')
+                else:
+                    require(termination=='agent_timeout' and bool(types)
+                        and begin<=stop<=finish,'ambiguous transport outside deadline')
+                    transport_seen=True
+                if status is None:require(d['served_model'] is None,'response identity without response')
+            else:raise ValueError('HOLD: containment provider identity, billing, route or failure unknown')
+        if finish>stop+timedelta(seconds=5):
+            require(last and termination=='agent_timeout' and finish<=stop+timedelta(seconds=425)
+                and error in ('transport','timeout','stream_incomplete'),'request outlived bounded termination')
+    require(bool(types)==transport_seen,'unmatched transport error')
+    require(receipt.get('reported_models')==sorted(served)
+        and record.get('model_identity_qualification')==(route['qualification'] if served else 'model_identity_unverified'),
+        'served-model evidence differs')
+    waits=receipt.get('retry_wait_seconds')
+    require(type(waits) is list and receipt.get('transient_retries')==len(waits)==len(backoffs)
+        and all(type(w) in (int,float) and abs(w*1000-b)<=11 for w,b in zip(waits,backoffs)),
+        'retry accounting differs')
+    known=sum(x['total_tokens'] for x in usage)
+    upper=known+unknown*cap
+    require((budget_reason!='usage_incomplete' or unknown>0)
+        and (budget_reason!='token_cap_reached' or upper==limits['reported_token_cap'])
+        and (budget_reason!='token_cap_headroom' or upper+cap>limits['reported_token_cap']),
+        'accounting stop contradicts measured bounds')
+    m=result['telemetry_metrics']
+    require(receipt.get('usage_by_request')==(usage or None)
+        and known+unknown*cap<=limits['reported_token_cap']
+        and m['known_total_tokens']==(known if usage else None)
+        and m['reported_total_tokens']==(None if unknown else known)
+        and m['requests']==n and m['successful_responses']==sum(
+            e['data']['status']==200 and e['data']['error'] is None for e in llm),
+        'conservative accounting bound differs')
+    require(receipt.get('phase2_terminal_finish_reason')==llm[-1]['data']['finish_reason'],
+        'terminal finish metadata differs')
+    # Check independent fault indicators, not an enumeration of combinations.
+    categories=receipt.get('failure_categories');expected=set()
+    transient_statuses=(release.SERVICE_TRANSIENT_STATUSES if prior_policy==release.CONTAINMENT_POLICY
+        else release.TRANSIENT_STATUSES)
+    if any(e['data']['status'] in transient_statuses for e in llm):expected.add('upstream_transient')
+    if types or any(e['data']['status'] is None for e in llm):expected.add('upstream_transport')
+    if termination=='request_budget_exhausted':expected.add('local_budget_exhausted')
+    if not clean and llm[-1]['data']['finish_reason']=='length':expected.add('response_length_termination')
+    if withheld:expected.add('source_rejected')
+    if not clean and not expected:expected.add('agent_nonzero_exit')
+    require(type(categories) is list and len(categories)==len(set(categories))
+        and set(categories)==expected,'unexplained failure indicator')
+    return True
+
+
 def execution_continuation_allowed(config,root,record):
     """Only the newly approved contract opts in to review-only continuation."""
     if 'execution_continuation' not in config:
@@ -957,6 +1132,8 @@ def execution_continuation_allowed(config,root,record):
     root=Path(root)
     identity=_verify_bound_terminal(config,root,record)
     policy=config['execution_continuation'].get('failure_policy')
+    if policy==release.CONTAINMENT_POLICY and containment_candidate(record):
+        return verify_contained_outcome(config,root,record)
     if (policy==release.RESILIENT_FAILURE_POLICY
             and record.get('status') in ('model_identity_unverified','telemetry_invalid')
             and _has_provider_status(root,record,release.TRANSIENT_STATUSES,terminal=False)):
@@ -974,7 +1151,7 @@ def execution_continuation_allowed(config,root,record):
         return True
     if (record.get('status')=='grading_pending' or
             record.get('status')=='ungradeable' and (record.get('reason')=='observation_unverified'
-                or policy==release.RESILIENT_FAILURE_POLICY and record.get('reason')=='timeout'
+                or policy in release.RESUME_POLICIES and record.get('reason')=='timeout'
                     and record.get('grader_cleanup_verified') is True)):
         return verify_review_only(config,root,record)
     return False
@@ -1024,7 +1201,10 @@ def verify_execution_continuation(config,prior):
             # A successor explicitly binds the stopped prefix. Only its last
             # terminal, ungraded provider interruption can use the new proof;
             # the predecessor's original release and records are untouched.
-            if (partial and ordinal==start-1 and policy==release.RESILIENT_FAILURE_POLICY
+            if (partial and ordinal==start-1 and policy==release.CONTAINMENT_POLICY
+                    and containment_candidate(record)):
+                verify_contained_outcome(old,root,record,legacy_boundary=True)
+            elif (partial and ordinal==start-1 and policy==release.RESILIENT_FAILURE_POLICY
                     and record.get('status') in ('model_identity_unverified','telemetry_invalid')
                     and _has_provider_status(root,record,release.TRANSIENT_STATUSES,terminal=False)):
                 verify_contained_transients(old,root,record)
@@ -1204,7 +1384,7 @@ def grade_cell(master,config,cell,ledger,counts,grader,*,artifact=None,approved_
         # Only a typed evaluator timeout, with verified intake and explicit
         # owner-side cleanup confirmation, is separable from candidate execution.
         # An unexpected grader exception or CleanupUnconfirmed remains a HOLD.
-        if (config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY
+        if (config.get('execution_continuation',{}).get('failure_policy') in release.RESUME_POLICIES
                 and result.get('status')=='ungradeable' and result.get('reason')=='timeout'
                 and verify_cleanup is not None):
             release.verify_evaluator(config,grader)

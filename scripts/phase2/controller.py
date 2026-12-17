@@ -37,7 +37,7 @@ def activation(master,config,digest,max_ordinal,ref):
     if config['status']!='frozen' or config['dispatch_authorised'] is not True:
         raise ValueError('HOLD: frozen owner-approved release required')
     repository=config['repository']
-    resilient=config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY
+    resilient=config.get('execution_continuation',{}).get('failure_policy') in release.RESUME_POLICIES
     def read(call):return activation_read(call,resilient=resilient)
     if read(master.repo)!=repository:raise ValueError('HOLD: owning repository mismatch')
     if type(max_ordinal) is not int or not 12<=max_ordinal<=96 or max_ordinal%12 or ('recovery' in config and max_ordinal!=12) or max_ordinal<release.first_ordinal(config):
@@ -80,7 +80,7 @@ def resume_inventory(master,config,ledger,prior_ids,*,approved_digest,max_ordina
     chain and evaluator. No missing intent is recreated or dispatched here.
     """
     repository=activation(master,config,approved_digest,max_ordinal,ref)
-    if config.get('execution_continuation',{}).get('failure_policy')!=release.RESILIENT_FAILURE_POLICY:
+    if config.get('execution_continuation',{}).get('failure_policy') not in release.RESUME_POLICIES:
         raise ValueError('HOLD: restart policy not enabled')
     root=Path(ledger)
     if (root.is_symlink() or root.resolve().is_relative_to(p.ROOT)

@@ -144,9 +144,9 @@ def upstream_socket_timeout(ultra_paced, lightning_scored=False, minimax_scored=
 
 
 def transient_retry_delay(status, retry_after, attempt_index, ultra_paced=False,
-                          *, scored_paced=False):
+                          *, scored_paced=False, statuses=TRANSIENT_STATUSES):
     """Bounded server-directed backoff; None means do not retry."""
-    if status not in TRANSIENT_STATUSES or attempt_index >= MAX_TRANSIENT_RETRIES:
+    if status not in statuses or attempt_index >= MAX_TRANSIENT_RETRIES:
         return None
     conservative = scored_paced or (ultra_paced and status == 429)
     minimum = (ULTRA_429_RETRY_SECONDS[attempt_index] if conservative
@@ -316,6 +316,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 self.send_error(429)
                 return
             phase2_budget=getattr(self.server, "phase2_budget", None)
+            transient_statuses=getattr(phase2_budget,"transient_statuses",TRANSIENT_STATUSES)
             if (getattr(phase2_budget, "unknown_attempt_cap", None) is not None
                     and not phase2_budget.admit()):
                 self.server.local_budget_rejections += 1
@@ -364,7 +365,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 retry_after = response.getheader("Retry-After")
                 delay = transient_retry_delay(
                     response.status, retry_after, attempt, self.server.ultra_paced,
-                    scored_paced=self.server.scored_paced)
+                    scored_paced=self.server.scored_paced,statuses=transient_statuses)
                 if delay is not None and len(self.server.statuses) < self.server.request_limit:
                     if getattr(phase2_budget, "unknown_attempt_cap", None) is not None:
                         # In the new policy even a retryable error must have a
@@ -379,7 +380,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                             pass
                         event["error"]="http"
                         from phase2.release import missing_transient_usage
-                        if not missing_transient_usage(event):
+                        if not missing_transient_usage(event,transient_statuses):
                             phase2_budget.reason="unexpected_transient_metadata"
                             terminal_transient=True
                             self.close_connection=True
@@ -402,7 +403,7 @@ class ProviderRequest(BaseHTTPRequestHandler):
                 # Latch after recording/forwarding the terminal response so the
                 # agent termination cannot truncate the provider ledger.
                 terminal_transient = (self.server.scored_paced and
-                                      response.status in TRANSIENT_STATUSES)
+                                      response.status in transient_statuses)
                 content_type = response.getheader("Content-Type", "")
                 self.send_response(response.status)
                 self.send_header("Content-Type", content_type)
@@ -799,14 +800,19 @@ def run_phase2_score(root, cli, agent, provider, key, evidence, record, config):
     prompt = (work/"README.md").read_text() + (
         "\nEdit only Python implementation files in the task root. Do not modify README.md or test_smoke.py. "
         "Remove incidental non-source outputs before finishing. Run probe-check for the public smoke tests.\n")
+    policy=config.get('execution_continuation',{}).get('failure_policy')
     reserve=(sum(release.CAPACITIES[config["route_identity_receipts"][record["model_profile"]]["requested_model"]])
-             if config.get('execution_continuation',{}).get('failure_policy')==release.RESILIENT_FAILURE_POLICY else None)
-    budget=release.ReportedBudget(config['limits']['reported_token_cap'],unknown_attempt_cap=reserve)
+             if policy in release.RESUME_POLICIES else None)
+    transient_statuses=release.SERVICE_TRANSIENT_STATUSES if policy==release.CONTAINMENT_POLICY else release.TRANSIENT_STATUSES
+    budget=release.ReportedBudget(config['limits']['reported_token_cap'],unknown_attempt_cap=reserve,transient_statuses=transient_statuses)
     run_agent(root, work, settings, cli, agent, provider, key, record, prompt, work, phase2_budget=budget)
     try:
         patch = phase2_candidate_patch(record["task"], work, key)
-    except (ValueError, OSError, subprocess.SubprocessError):
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
         record["patch_withheld"] = "phase2_source_rejected"
+        if policy==release.CONTAINMENT_POLICY:
+            from phase2.integration import source_rejection_code
+            record["source_rejection_code"]=source_rejection_code(exc)
         return False
     (evidence/"result.patch").write_bytes(patch)
     record["patch_sha256"]=hashlib.sha256(patch).hexdigest()
@@ -959,7 +965,12 @@ def main():
     finally:
         statuses = record.get("provider_statuses") or []
         categories = []
-        if any(s in TRANSIENT_STATUSES for s in statuses):
+        classified_transients=TRANSIENT_STATUSES
+        if phase2 is not None:
+            from phase2 import release
+            if config.get('execution_continuation',{}).get('failure_policy')==release.CONTAINMENT_POLICY:
+                classified_transients=release.SERVICE_TRANSIENT_STATUSES
+        if any(s in classified_transients for s in statuses):
             categories.append("upstream_transient")
         if any(s is None for s in statuses) or record.get("transport_failure_types"):
             # A 200 response can still fail while its body is forwarded to the

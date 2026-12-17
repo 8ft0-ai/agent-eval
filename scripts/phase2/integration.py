@@ -100,6 +100,30 @@ def git_command(home, *args, cwd=None):
                            "-c", "core.autocrlf=false", *map(str,args)], cwd=cwd,
                           env=env, check=True, timeout=15, capture_output=True).stdout
 
+# Content-free classification, never emit candidate paths, exception strings
+# or secret material. An unknown/operational rejection remains a safety HOLD.
+_SOURCE_REJECTION_CODES={
+    "unsafe workspace root":"workspace_boundary",
+    "unsafe workspace entry":"workspace_boundary",
+    "protected file changed":"protected_file",
+    "non-source workspace entry":"non_source",
+    "non-text source":"non_text",
+    "incomplete or oversized workspace":"workspace_boundary",
+    "invalid source patch":"invalid_diff",
+    "invalid diff headers":"invalid_diff",
+    "non-source diff path":"non_source",
+    "duplicate diff path":"invalid_diff",
+    "unsupported diff metadata":"invalid_diff",
+    "output_validation":"credential_marker",
+}
+CONTAINED_SOURCE_CODES=frozenset(("workspace_boundary","protected_file","non_source","non_text","invalid_diff"))
+
+def source_rejection_code(exc):
+    if isinstance(exc,UnicodeError):return "non_text"
+    if isinstance(exc,ValueError):return _SOURCE_REJECTION_CODES.get(str(exc),"unknown_validation")
+    return "collector_unavailable"
+
+
 def collect_patch(task, work):
     inventory(task, work)
     with tempfile.TemporaryDirectory(prefix="phase2-source-") as tmp:
