@@ -13,7 +13,7 @@ from scripts.phase2.transport import CleanupUnconfirmed
 from scripts.phase2b import hosted, hosted_controller, local_ledger, plan
 
 
-def score_cell(config, ledger, identity, grader, counts):
+def score_cell(config, ledger, identity, grader, counts, measurement_receipt):
     digest = integration.digest(integration.canonical(config))
     hosted.validate(config, digest, config["runner_revision"])
     release.verify_evaluator(config, grader)
@@ -42,6 +42,7 @@ def score_cell(config, ledger, identity, grader, counts):
                 grader_release_sha256=config["grader_release_sha256"])
     output = directory / "grade.json"
     observation_path = directory / "observation.json"
+    measurement_path = directory / "measurement.json"
     if output.exists():
         raw = local_ledger.read(output)
         if any(raw.get(k) != v for k,v in base.items()):
@@ -51,6 +52,8 @@ def score_cell(config, ledger, identity, grader, counts):
             if (integration.digest(integration.canonical(observation)) != raw["observation_sha256"]
                     or raw["grade"] != scoring.score_observation(observation,binding,counts(cell["task"]))):
                 raise ValueError("stored grade evidence mismatch")
+        if raw.get("measurement_sha256") != integration.digest(measurement_path.read_bytes()):
+            raise ValueError("stored measurement mismatch")
         return raw
     try:
         with tempfile.TemporaryDirectory(prefix="phase2b-grade-",dir=ledger) as scratch:
@@ -62,9 +65,14 @@ def score_cell(config, ledger, identity, grader, counts):
             numeric = scoring.score_observation(observation,binding,counts(cell["task"]))
             release.verify_evaluator(config,grader)
             raw = integration.canonical(observation)
+            measurement = measurement_receipt(binding)
+            decoded = json.loads(measurement)
+            if decoded.get("binding") != binding or "independent_reviews" not in decoded:
+                raise ValueError("measurement binding or review evidence missing")
+            integration.persist(measurement_path,measurement)
             integration.persist(observation_path,raw)
             result = {**base,"status":numeric["status"],"score":numeric["score"],"grade":numeric,
-                      "observation_sha256":integration.digest(raw)}
+                      "observation_sha256":integration.digest(raw), "measurement_sha256":integration.digest(measurement)}
     except scoring.ReviewPending:
         return {**base,"status":"pending_independent_review","score":None}
     except source_review.ObservationUnverified:
