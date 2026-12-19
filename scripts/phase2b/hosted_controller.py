@@ -92,7 +92,7 @@ def launch(config, acceptance, evidence, ledger, ref):
     repository = hosted.REPOSITORY
     def check_activation():
         if (master.gh("api", f"repos/{repository}/commits/{ref}", "--jq", ".sha") != revision
-                or master.gh("variable", "get", "PHASE2B_APPROVED_RELEASE_SHA256", "-R", repository) != digest):
+                or master.gh("api", f"repos/{repository}/actions/variables/PHASE2B_APPROVED_RELEASE_SHA256", "--jq", ".value") != digest):
             raise ValueError("hosted activation changed")
     def execute(identity, directory):
         check_activation()
