@@ -128,15 +128,17 @@ def environment(values):
                 os.environ[key] = value
 
 
-def _candidate(identity, directory, config, cli_root, key):
+def _candidate(identity, directory, config, cli_root, key, *, run_id=None, environment_receipt=None):
     """Run one activated cell. Retain only source patch, content-free telemetry and receipt."""
     cell = identity["cell"]
     agent, model = cell["agent"], cell["model"]
     arm = config["arms"][arm_key(agent, model)]
     revision = config["runner_revision"]
+    run_id = run_id or identity["attempt_id"]
     record = {"identity": identity, "task": cell["task"], "model_profile": model,
               "agent": agent, "requested_model": arm["requested_model"], "provider": "NVIDIA",
-              "run_id": identity["attempt_id"], "source_revision": revision,
+              "run_id": run_id, "source_revision": revision,
+              "version": plan.VERSIONS[agent], "environment": environment_receipt,
               "clean_exit": False, "actual_cost": None}
     artefacts = {}
     status, hold = "execution_failed", False
@@ -147,7 +149,7 @@ def _candidate(identity, directory, config, cli_root, key):
         evidence.mkdir()
         values = {"SCREEN_PHASE": "score", "SCREEN_AGENT": agent,
                   "PILOT_MODEL_PROFILE": model, "RUNNER_TEMP": str(temp),
-                  "GITHUB_RUN_ID": identity["attempt_id"], "GITHUB_SHA": revision}
+                  "GITHUB_RUN_ID": run_id, "GITHUB_SHA": revision}
         try:
             with environment(values):
                 screen = runpy.run_path(str(ROOT / "scripts/hosted-screen.py"))
