@@ -37,6 +37,9 @@ class Phase2BCandidateTests(unittest.TestCase):
         first = observation.replay_exchange(t, "call", rid, [cb, done])
         self.assertEqual(first, observation.replay_exchange(t, "call", rid, [cb, done]))
         self.assertEqual(first[0]["traces"]["transform"], [["x", 2]])
+        self.assertEqual(observation.replay_exchange(t, "call", rid, [done])[0]["traces"]["transform"], [])
+        with self.assertRaises(ValueError):
+            observation.replay_exchange(t, "call", "z" * 32, [done])
         with self.assertRaises(RuntimeError):
             observation.replay_exchange(t, "call", rid, [dict(cb, callback_seq=2), done])
         with self.assertRaises(ValueError):

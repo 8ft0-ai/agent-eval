@@ -3,6 +3,8 @@
 The trusted evaluator owns operation classification and the transcript.
 The candidate never sees the case, review decisions or these receipts.
 """
+import re
+
 from scripts.phase2 import callbacks, integration
 
 # These are host-side operations, not candidate callback opportunities.
@@ -36,7 +38,7 @@ def replay_exchange(task, op, request_id, messages):
     Return a content-addressed observation and callback trace. This is not
     Python-level callback attestation; source corroboration remains required.
     """
-    if not isinstance(request_id, str) or len(request_id) != 32:
+    if not isinstance(request_id, str) or re.fullmatch(r"[0-9a-f]{32}", request_id) is None:
         raise ValueError("invalid request identity")
     exchange = callbacks.Exchange(task, op)
     exchange.request_id = request_id

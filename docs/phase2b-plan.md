@@ -33,3 +33,32 @@ technical/scientific readiness acceptance; use fresh isolated sessions and
 durable unique-cell dispatch/recovery. Unsupported arms remain explicit missing
 cells; never substitute a different model or paid fallback. This draft implements
 the plan and measurement helpers only, not the complete qualified runner.
+
+## Nexus-local qualification and activation boundary
+
+The original fixed-route provider relay, protocol bridge, bwrap isolation,
+Phase 2 capacity policy, source collector and content-free request telemetry
+are reused. The small local launcher keeps an owner-private serial ledger with
+an immutable campaign identity; verified completed cells are reused, missing
+configurations are explicit, and ambiguous dispatch is held rather than
+replayed. Terminal contained failures can continue. A live execution receipt
+is not a grade; independent adjudication and sealed grading follow separately.
+
+`scripts.phase2b.qualify_bridge` exercises the pinned clients and bridge with a
+local Unix mock; `scripts.phase2b.qualify_local_candidate` exercises the entire
+candidate collection path with fake HTTPS responses injected in the trusted
+relay. No provider call or new scored attempt occurs in either probe.
+The prospective Claude output allowance uses the documented Phase 2 route
+capacity, rather than the old 8192-token client setting. The actual native
+context behaviour of both clients remains unverified.
+
+The launcher requires the exact independently accepted release and evaluator
+manifest, content-addressed synthetic/authenticated/free-eligibility evidence,
+local binary/bridge/lock identities and the already approved free NVIDIA
+credential, injected into its owner-side environment by an authorised
+mechanism. It never reads another user's credential store, accepts a paid
+fallback, or treats synthetic probes as authenticated qualification. The
+receipt checks are a trusted owner-local boundary, not cryptographic proof of
+reviewer independence or billing. Both native subscription arms require their
+own supported execution and isolation qualification; they cannot run through
+the NVIDIA relay. The 48-cell plan is still **not frozen for live execution**.

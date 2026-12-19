@@ -522,7 +522,7 @@ def configure(agent, model, settings, prompt, task, *, phase2=False):
             ANTHROPIC_MODEL=model, ANTHROPIC_DEFAULT_HAIKU_MODEL=model,
             ANTHROPIC_DEFAULT_SONNET_MODEL=model, ANTHROPIC_DEFAULT_OPUS_MODEL=model,
             CLAUDE_CODE_SUBAGENT_MODEL=model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-            CLAUDE_CODE_MAX_OUTPUT_TOKENS="8192",
+            CLAUDE_CODE_MAX_OUTPUT_TOKENS=str(capacity["output_tokens"]) if capacity else "8192",
         )
         command = ["claude", "--bare", "--model", model, "--permission-mode", "bypassPermissions",
                    "--strict-mcp-config", "--tools", "Read,Write,Edit,Glob,Grep,Bash",
