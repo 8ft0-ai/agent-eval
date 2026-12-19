@@ -27,7 +27,7 @@ def read(path):
     return obj
 
 
-def run_serial(root, release_sha256, cells, eligible, execute):
+def run_serial(root, release_sha256, cells, eligible, execute, *, resume=None):
     """Resume only unstarted eligible cells; never repeat ambiguous effects.
 
     The launcher verifies the frozen release/admission beforehand. The executor
@@ -75,8 +75,12 @@ def run_serial(root, release_sha256, cells, eligible, execute):
             if intent.exists():
                 if read(intent) != ident:
                     raise ValueError("intent binding mismatch")
-                raise RuntimeError("HOLD: ambiguous first-pass dispatch; reconcile without rerun")
-            if (cell["agent"], cell["model"]) not in eligible:
+                if resume is None:
+                    raise RuntimeError("HOLD: ambiguous first-pass dispatch; reconcile without rerun")
+                result = resume(ident, attempt)
+                if result.get("attempted") is not True or result.get("identity") != ident or type(result.get("hold")) is not bool:
+                    raise ValueError("invalid resumed disposition")
+            elif (cell["agent"], cell["model"]) not in eligible:
                 result = {"identity": ident, "status": "configuration_unavailable",
                           "attempted": False, "artefacts": {}, "hold": False}
             else:
@@ -86,12 +90,12 @@ def run_serial(root, release_sha256, cells, eligible, execute):
                         or result.get("attempted") is not True
                         or type(result.get("hold")) is not bool):
                     raise ValueError("invalid executor disposition")
-                for name, digest in result.get("artefacts", {}).items():
-                    if name not in ("run.json", "telemetry.jsonl", "result.patch"):
-                        raise ValueError("unexpected artefact")
-                    f = attempt / name
-                    if f.is_symlink() or not f.is_file() or integration.digest(f.read_bytes()) != digest:
-                        raise ValueError("executor artefact binding mismatch")
+            for name, digest in result.get("artefacts", {}).items():
+                if name not in ("run.json", "telemetry.jsonl", "result.patch"):
+                    raise ValueError("unexpected artefact")
+                f = attempt / name
+                if f.is_symlink() or not f.is_file() or integration.digest(f.read_bytes()) != digest:
+                    raise ValueError("executor artefact binding mismatch")
             integration.persist(terminal, integration.canonical(result))
             results.append(result)
             if result.get("hold") is True:

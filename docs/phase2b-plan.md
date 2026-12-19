@@ -62,3 +62,20 @@ receipt checks are a trusted owner-local boundary, not cryptographic proof of
 reviewer independence or billing. Both native subscription arms require their
 own supported execution and isolation qualification; they cannot run through
 the NVIDIA relay. The 48-cell plan is still **not frozen for live execution**.
+
+## Hosted NVIDIA execution (owner-confirmed)
+
+Resume the accepted Phase 2 deployment architecture: standard public-repository
+GitHub Actions workers run NVIDIA candidates with the existing approved secret;
+Nexus coordinates and retains independent sealed grading. The 16 native
+subscription cells remain unavailable until supported Nexus-local execution is
+qualified. The public workflow uses a separate Phase 2B activation digest (never
+the historical Phase 2 variables), the same fixed NVIDIA relay, pinned installer
+and isolated fresh candidate sessions. PR CI verifies actual installed environment
+and synthetic collection without provider credentials. Exact accepted earlier
+live integration receipts for each of the four arms can supply route qualification;
+the observed Super alias is not exact checkpoint proof. Each hosted record binds
+the immutable Phase 2B cell/release, actual workflow run, installer receipt,
+requested/served model and retained source-only artefacts. Read-only reconciliation
+resumes an existing workflow, never redispatches an ambiguous cell. No candidate
+runs until the final independently accepted release is activated.
