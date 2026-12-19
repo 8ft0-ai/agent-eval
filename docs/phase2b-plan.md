@@ -79,3 +79,13 @@ the immutable Phase 2B cell/release, actual workflow run, installer receipt,
 requested/served model and retained source-only artefacts. Read-only reconciliation
 resumes an existing workflow, never redispatches an ambiguous cell. No candidate
 runs until the final independently accepted release is activated.
+
+The independent grader consumes candidate-specific receipts from designated
+reviewers; one definitive independent assessment suffices when uncontradicted.
+Conflicting validated decisions require a distinct designated adjudicator.
+The actual evaluator reads this combined store rather than an unused helper;
+all available receipt identities and decision provenance are retained privately.
+The Phase 2B grading entrypoint verifies the pinned evaluator manifest, immutable
+candidate evidence and exact fixture/holdout/patch/attempt binding, then invokes
+the external evaluator and unchanged Phase 2 score arithmetic. Pending or
+unverified reviews never produce a numeric score.

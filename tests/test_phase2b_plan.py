@@ -51,3 +51,27 @@ class Phase2BCandidateTests(unittest.TestCase):
         self.assertIsNone(observation.adjudicate([True, False]))
         self.assertIsNone(observation.adjudicate([True, None]))
         self.assertFalse(observation.adjudicate([True, False], adjudicator=False))
+
+    def test_verified_review_store_conflict(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from scripts.phase2 import source_review
+        with TemporaryDirectory() as root:
+            b = dict(task="phase2.plugin_lifecycle",attempt_id="a"*24,fixture_sha256="b"*64,
+                patch_sha256="c"*64,holdout_sha256="d"*64,grader_revision="e"*40)
+            case, rubric = "f"*64, "1"*64
+            stores = observation.IndependentReviewStore(Path(root),reviewers=("one","two"),adjudicator="third",rubric_sha256=rubric)
+            data=b"independent synthetic test evidence"
+            def add(reviewer, passed):
+                s=source_review.Store(Path(root)/reviewer,reviewer=reviewer,rubric_sha256=rubric)
+                r=dict(schema=source_review.SCHEMA,binding=b,case_sha256=case,rubric_sha256=rubric,reviewer=reviewer,
+                       evidence_sha256=integration.digest(data),passed=passed)
+                s.retain(r,data,b,case)
+            self.assertIsNone(stores.read(b,case))
+            add("one",True)
+            self.assertTrue(stores.read(b,case))
+            add("two",False)
+            self.assertIsNone(stores.read(b,case))
+            add("third",False)
+            self.assertFalse(stores.read(b,case))
+            self.assertEqual(len(next(iter(stores.receipts.values()))["receipts"]),3)

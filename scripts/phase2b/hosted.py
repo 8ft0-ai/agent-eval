@@ -50,7 +50,8 @@ def validate(config, digest, revision):
                     plan_sha256=integration.digest(integration.canonical(plan.plan())))
     if type(config.get("additional_expenditure_aud")) is not int or any(config.get(k) != v for k, v in expected.items()):
         raise ValueError("unapproved release")
-    if not SHA.fullmatch(config.get("grader_release_sha256", "")):
+    if (not SHA.fullmatch(config.get("grader_release_sha256", ""))
+            or not re.fullmatch(r"[0-9a-f]{40}", config.get("grader_revision", ""))):
         raise ValueError("evaluator not bound")
     arms = config["arms"]
     if set(arms) != {local_candidate.arm_key(*a) for a in plan.ARMS}:

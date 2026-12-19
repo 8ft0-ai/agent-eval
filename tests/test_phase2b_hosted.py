@@ -14,7 +14,7 @@ class HostedGateTests(unittest.TestCase):
             "accepted_live_evidence_sha256","free_eligibility_evidence_sha256")})
         return dict(schema=hosted.SCHEMA, repository=hosted.REPOSITORY, issue=101,
             runner_revision="a"*40, dispatch_authorised=True, additional_expenditure_aud=0, paid_fallback=False,
-            holdout_sha256=local_candidate.HOLDOUT_SHA256, grader_release_sha256="c"*64,
+            holdout_sha256=local_candidate.HOLDOUT_SHA256, grader_release_sha256="c"*64, grader_revision="d"*40,
             plan_sha256=integration.digest(integration.canonical(plan.plan())), arms=arms)
 
     def test_exact_dispatch(self):

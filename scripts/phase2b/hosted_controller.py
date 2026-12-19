@@ -32,7 +32,8 @@ def validate_private(config, acceptance, evidence, revision):
     metadata = manifest.get("metadata", {})
     if (manifest.get("schema") != "phase2_private_evaluator_release_v1"
             or metadata.get("runner_revision") != revision
-            or metadata.get("holdout_sha256") != local_candidate.HOLDOUT_SHA256 or not manifest.get("files")):
+            or metadata.get("holdout_sha256") != local_candidate.HOLDOUT_SHA256
+            or metadata.get("grader_revision") != config["grader_revision"] or not manifest.get("files")):
         raise ValueError("evaluator manifest mismatch")
     for agent, model in eligible:
         arm = config["arms"][local_candidate.arm_key(agent, model)]

@@ -72,3 +72,45 @@ def adjudicate(validated_decisions, *, adjudicator=None):
     if decisions and all(d is False for d in decisions):
         return False
     return adjudicator
+
+
+class IndependentReviewStore:
+    """Read already validated independent receipts under a frozen reviewer set.
+
+    One independent definitive assessment is sufficient; contradictory actual
+    receipts require a designated, distinct adjudicator. Missing receipts do
+    not count as votes and all available receipt identities are retained.
+    """
+    def __init__(self, root, *, reviewers, adjudicator, rubric_sha256):
+        from pathlib import Path
+        from scripts.phase2 import source_review
+        if not reviewers or len(set(reviewers)) != len(reviewers) or adjudicator in reviewers:
+            raise ValueError("reviewer independence configuration")
+        self.rubric_sha256 = rubric_sha256
+        self.stores = [source_review.Store(Path(root)/r, reviewer=r, rubric_sha256=rubric_sha256)
+                       for r in reviewers]
+        self.adjudicator = source_review.Store(Path(root)/adjudicator, reviewer=adjudicator,
+                                                rubric_sha256=rubric_sha256)
+        self.receipts = {}
+
+    def read(self, binding, case_digest):
+        from scripts.phase2 import source_review
+        key = source_review.review_key(binding, case_digest)
+        decisions, provenance = [], []
+        for store in [*self.stores, self.adjudicator]:
+            val = store.read(binding, case_digest)
+            if val is None:
+                continue
+            receipt = (store.root / key / "review.json").read_bytes()
+            provenance.append({"reviewer": store.reviewer, "passed": val,
+                               "receipt_sha256": integration.digest(receipt)})
+            if store is not self.adjudicator:
+                decisions.append(val)
+        adjudication = self.adjudicator.read(binding, case_digest)
+        result = adjudicate(decisions, adjudicator=adjudication)
+        # An adjudicator resolves conflicts or unavailable primary evidence;
+        # if contradicting a unanimous primary verdict, keep all evidence pending.
+        if decisions and len(set(decisions)) == 1 and adjudication is not None and adjudication != decisions[0]:
+            result = None
+        self.receipts[key] = {"case_sha256": case_digest, "receipts": provenance, "decision": result}
+        return result
