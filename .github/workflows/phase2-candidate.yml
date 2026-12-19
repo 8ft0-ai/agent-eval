@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/phase2-candidate.yml'
       - 'scripts/phase2/**'
+      - 'scripts/phase2b/**'
       - 'scripts/hosted-screen.py'
       - 'scripts/install-screen-cli.sh'
       - 'scripts/deepseek/**'
@@ -111,3 +112,75 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           retention-days: 7
           if-no-files-found: warn
+
+  qualify-phase2b:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [codex, claude]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SCREEN_AGENT: ${{ matrix.agent }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Install previously qualified pinned harness
+        run: bash scripts/install-screen-cli.sh
+      - name: Verify hosted environment and synthetic collection (no credential)
+        run: |
+          mkdir -p "$RUNNER_TEMP/phase2b-qualification" "$RUNNER_TEMP/phase2b-cli"
+          ln -s "$RUNNER_TEMP/cli" "$RUNNER_TEMP/phase2b-cli/$SCREEN_AGENT"
+          python3 -m scripts.phase2b.hosted environment > "$RUNNER_TEMP/phase2b-qualification/environment.json"
+          for profile in super ultra; do
+            python3 -m scripts.phase2b.qualify_local_candidate --cli-root "$RUNNER_TEMP/phase2b-cli" --agent "$SCREEN_AGENT" --profile "$profile" > "$RUNNER_TEMP/phase2b-qualification/$profile.json"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase2b-environment-${{ matrix.agent }}
+          path: ${{ runner.temp }}/phase2b-qualification/
+          retention-days: 7
+  evaluate-phase2b:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      startsWith(inputs.ordinal, 'b-') &&
+      vars.PHASE2B_APPROVED_RELEASE_SHA256 != '' &&
+      inputs.release_sha256 == vars.PHASE2B_APPROVED_RELEASE_SHA256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: standalone-eval
+      cancel-in-progress: false
+    env:
+      PHASE2B_RELEASE_JSON: ${{ inputs.release_json }}
+      PHASE2B_APPROVED_RELEASE_SHA256: ${{ vars.PHASE2B_APPROVED_RELEASE_SHA256 }}
+      PHASE2B_ORDINAL: ${{ inputs.ordinal }}
+      PHASE2B_ATTEMPT_ID: ${{ inputs.attempt_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact Phase 2B activation
+        run: python3 -m scripts.phase2b.hosted preflight
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Install pinned harness
+        run: bash scripts/install-screen-cli.sh
+      - name: Collect one isolated Phase 2B candidate
+        env:
+          PILOT_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python3 -m scripts.phase2b.hosted candidate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase2b-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase2b-evidence/
+          retention-days: 7
