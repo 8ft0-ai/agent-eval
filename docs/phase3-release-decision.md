@@ -23,6 +23,17 @@ Use `brief` for the candidate-visible schema, `replay < actions.json` for a
 synthetic receipt and `grade < receipt.json` to verify it. In any future
 hosted attempt the model must receive only the brief and observed simulator
 responses through typed actions, not this checkout, fixture answers, grader,
-real repository tools or credentials. This PR adds no hosted workflow. Live
-admission and the exact hosted runner binding are separate from offline
-qualification. It does not alter earlier cases, receipts or grades.
+real repository tools or credentials. It does not alter earlier cases, receipts
+or grades.
+
+## Hosted baseline (not activated by this change)
+
+`phase3-release-decision.yml` reuses the same bounded controller and NVIDIA
+Super transport. It admits only the first non-skipped owner dispatch on `main`,
+with the exact revision and the release-specific approval input. A prior
+closeout or recovery approval does not carry over. No retries or paid fallback;
+at most eight model requests. The archived transcript records admitted request
+identities, provider evidence, typed actions and the deterministic grade. Verify
+the hosted run identity and revision and replay the embedded receipt offline.
+Never treat successful workflow execution alone as a passing scientific result.
+Obtain separate exact owner approval before dispatching.

@@ -107,11 +107,20 @@ class Nvidia:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv not in ([], ["--recovery"]):
+    if argv not in ([], ["--recovery"], ["--release"]):
         return 2
-    is_recovery = bool(argv)
-    approval = "single-synthetic-recovery-free-only" if is_recovery else "single-synthetic-free-only"
-    if is_recovery and os.environ.get("GITHUB_WORKFLOW_REF") != (
+    case = {(): "closeout", ("--recovery",): "recovery", ("--release",): "release"}[tuple(argv)]
+    approval = {"closeout": "single-synthetic-free-only",
+                "recovery": "single-synthetic-recovery-free-only",
+                "release": "single-synthetic-release-free-only"}[case]
+    if case == "release" and (
+        os.environ.get("GITHUB_WORKFLOW_REF") !=
+        "8ft0-ai/agent-eval/.github/workflows/phase3-release-decision.yml@refs/heads/main"
+        or os.environ.get("GITHUB_ACTOR") != "8ft0-ai"
+        or os.environ.get("GITHUB_TRIGGERING_ACTOR") != "8ft0-ai"
+    ):
+        return 2
+    if case == "recovery" and os.environ.get("GITHUB_WORKFLOW_REF") != (
         "8ft0-ai/agent-eval/.github/workflows/phase3-interrupted-recovery.yml@refs/heads/main"
     ):
         return 2
@@ -131,9 +140,11 @@ def main(argv=None):
     if not key or not key.isascii() or not key.isprintable() or key != key.strip():
         print("Hosted NVIDIA credential unavailable.")
         return 2
-    output = Path(os.environ["RUNNER_TEMP"]) / "phase3-evidence" / ("recovery.json" if is_recovery else "closeout.json")
+    output = Path(os.environ["RUNNER_TEMP"]) / "phase3-evidence" / (case + ".json")
     output.parent.mkdir(mode=0o700, exist_ok=True)
-    result = {"schema": "phase3-live-closeout/v1", "case": "RECOVERY-1" if is_recovery else "CLOSEOUT-1", "scenario": "recover",
+    result = {"schema": "phase3-live-release/v1" if case == "release" else "phase3-live-closeout/v1",
+              "case": {"release": "RELEASE-1", "recovery": "RECOVERY-1", "closeout": "CLOSEOUT-1"}[case],
+              "scenario": "release" if case == "release" else "recover",
               "run_id": "gha-"+run_id, "hosted_revision": revision, "requested_model": MODEL,
               "status": "started", "issued_requests": 0, "evidence": [], "grade": None, "receipt": None}
     fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -143,7 +154,7 @@ def main(argv=None):
         os.fsync(out.fileno())
     try:
         asyncio.run(drive(Nvidia(key), result["run_id"], result,
-                          case="recovery" if is_recovery else "closeout"))
+                          case=case))
     except Stop as exc:
         result.update(status="ungraded", reason=str(exc))
     except (OSError, RecursionError, ValueError):

@@ -1,0 +1,62 @@
+name: Phase 3 release decision
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact independently accepted main revision
+        required: true
+        type: string
+      approval:
+        description: Authorise one synthetic call sequence on the approved free route
+        required: true
+        type: choice
+        options:
+          - disabled
+          - single-synthetic-release-free-only
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: phase3-release-decision-live-qualification
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.repository == '8ft0-ai/agent-eval' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      inputs.revision == github.sha && inputs.approval == 'single-synthetic-release-free-only'
+    timeout-minutes: 7
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact checkout and first qualification admission without inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Reject later dispatches even if the earlier first qualification was interrupted.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/phase3-release-decision.yml/runs?event=workflow_dispatch&branch=main&per_page=100" --paginate --slurp |
+          jq -e --argjson run "$GITHUB_RUN_ID" '
+            ([.[].workflow_runs[] | select(.id == $run)] | length == 1) and
+            ([.[].workflow_runs[] | select(.id < $run and .conclusion != "skipped")] | length == 0)
+          ' >/dev/null
+          python3 -m phase3.release_decision qualify >/dev/null
+          python3 -m unittest discover -s tests -p 'test_phase3*.py'
+      - name: Execute one isolated synthetic release decision
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          PHASE3_EXPECTED_SHA: ${{ inputs.revision }}
+          PHASE3_DISPATCH_APPROVAL: ${{ inputs.approval }}
+        run: python3 -m phase3.hosted --release
+      - name: Retain synthetic receipts and deterministic grade
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase3-release-decision-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase3-evidence/release.json
+          retention-days: 7
+          if-no-files-found: ignore
