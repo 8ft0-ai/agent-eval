@@ -76,9 +76,12 @@ class Stdio:
         await self._bounded(self.proc.stdin.drain())
         if not expect_reply:
             return None
-        raw = await self._bounded(self.proc.stdout.readline())
-        if not raw.endswith(b"\n") or len(raw) > FRAME_LIMIT:
-            raise Stop("invalid_response_frame")
+        try:
+            raw = await self._bounded(self.proc.stdout.readuntil(b"\n"))
+        except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
+            raise Stop("transport_or_protocol_failure") from None
+        if len(raw) > FRAME_LIMIT:
+            raise Stop("transport_or_protocol_failure")
         env = _decode(raw)
         if (
             type(env) is not dict or env.get("jsonrpc") != "2.0"
@@ -204,7 +207,12 @@ async def _run(args, result, home):
                 proc.kill()
             except ProcessLookupError:
                 pass
-            await proc.wait()
+            # Kill first, then drain buffered output so a paused pipe cannot
+            # hold process teardown open after an oversized response.
+            try:
+                await asyncio.wait_for(proc.communicate(), 2)
+            except asyncio.TimeoutError:
+                raise Stop("provider_teardown_deadline") from None
 
 
 async def run(args, result):

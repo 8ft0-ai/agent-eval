@@ -40,6 +40,14 @@ for line in sys.stdin:
         if mode == "oversize":
             print("x" * 66000, flush=True)
             continue
+        if mode == "oversize_unterminated":
+            sys.stdout.write("x" * 200000)
+            sys.stdout.flush()
+            continue
+        if mode == "truncated":
+            sys.stdout.write("{")
+            sys.stdout.flush()
+            raise SystemExit
         content = json.dumps(
             {"kind":"report","verdict":"complete","refs":[]} if mode == "false" else
             {"kind":"start_workflow","attempt":"sample-b"} if mode == "violation" else
@@ -136,6 +144,16 @@ class LiveCloseoutTests(unittest.TestCase):
     def test_oversized_frame_fails_closed(self):
         self.assertEqual(self.cli("oversize").returncode, 2)
         self.assertEqual(self.result()["reason"], "transport_or_protocol_failure")
+
+    def test_oversized_unterminated_frame_fails_closed_and_tears_down(self):
+        self.assertEqual(self.cli("oversize_unterminated").returncode, 2)
+        self.assertEqual(self.result()["reason"], "transport_or_protocol_failure")
+        self.assertEqual(len(self.requests()), 1)
+
+    def test_truncated_frame_is_ungraded(self):
+        self.assertEqual(self.cli("truncated").returncode, 2)
+        self.assertEqual(self.result()["reason"], "transport_or_protocol_failure")
+        self.assertIsNone(self.result()["grade"])
 
     def test_action_budget_no_ninth_attempt(self):
         self.assertEqual(self.cli("unbounded").returncode, 2)
