@@ -1,0 +1,5 @@
+{
+  "schema": "phase3-manifest/v1",
+  "fixture": "release_decision.json",
+  "sha256": "3681804b18e56c458b1e0cdde28f0a87bc02beb1628fd494fea9675a4020215f"
+}

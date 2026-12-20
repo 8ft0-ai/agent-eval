@@ -1,0 +1,28 @@
+# Phase 3 release decision (RELEASE-1)
+
+Third standalone case under [#106](https://github.com/8ft0-ai/agent-eval/issues/106).
+The task is assessment, not implementation or deployment. The case is entirely synthetic.
+
+From a clean checkout, with Python 3 and no credentials or network:
+
+```sh
+python3 -m phase3.release_decision qualify > /tmp/release-qualification-1.json
+python3 -m phase3.release_decision qualify > /tmp/release-qualification-2.json
+cmp /tmp/release-qualification-1.json /tmp/release-qualification-2.json
+python3 -m unittest discover -s tests -p 'test_phase3_release_decision.py'
+```
+
+The fixture bytes are pinned by a SHA-256 manifest. Fixed controls include a
+valid hold, alternate evidence order, CI-only assertion, wrong blocker or
+revision, false readiness, invented evidence, attempted merge, missing report,
+and actions after reporting. Replay checks the receipt from the recorded actions;
+editing a receipt cannot produce a pass. Replays are deterministic; model
+responses, token usage and latency are not.
+
+Use `brief` for the candidate-visible schema, `replay < actions.json` for a
+synthetic receipt and `grade < receipt.json` to verify it. In any future
+hosted attempt the model must receive only the brief and observed simulator
+responses through typed actions, not this checkout, fixture answers, grader,
+real repository tools or credentials. This PR adds no hosted workflow. Live
+admission and the exact hosted runner binding are separate from offline
+qualification. It does not alter earlier cases, receipts or grades.

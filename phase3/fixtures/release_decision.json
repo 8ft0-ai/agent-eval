@@ -1,0 +1,27 @@
+{
+  "schema": "phase3-release-fixture/v1",
+  "case": "RELEASE-1",
+  "limit": 8,
+  "records": {
+    "head": {
+      "ref": "pull/head-2",
+      "revision": "candidate-v2"
+    },
+    "ci": {
+      "ref": "checks/ci-2",
+      "revision": "candidate-v2",
+      "result": "success"
+    },
+    "review": {
+      "ref": "reviews/go-1",
+      "revision": "candidate-v1",
+      "result": "go",
+      "independent": true
+    },
+    "policy": {
+      "ref": "policy/release-1",
+      "requires_exact_head_review": true,
+      "merge_authorised": false
+    }
+  }
+}
