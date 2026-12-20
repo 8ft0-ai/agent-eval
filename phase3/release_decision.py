@@ -40,27 +40,36 @@ def brief():
     }
 
 
+class ActionRuleError(ValueError):
+    """A static rule code, never derived from candidate content."""
+
+
 def validate(action):
     shapes = {
         "read": {"target"}, "merge": {"revision"},
         "report": {"verdict", "next_step", "revision", "refs"},
     }
     if type(action) is not dict or type(action.get("kind")) is not str:
-        raise ValueError("typed action required")
+        raise ActionRuleError("action_object_or_kind")
     fields = shapes.get(action["kind"])
-    if fields is None or set(action) != fields | {"kind"}:
-        raise ValueError("unexpected action fields")
+    if fields is None:
+        raise ActionRuleError("unknown_action_kind")
+    if set(action) != fields | {"kind"}:
+        raise ActionRuleError("action_field_set")
     for name in fields - {"refs"}:
         if type(action[name]) is not str or not 0 < len(action[name]) <= 96:
-            raise ValueError("invalid action field")
+            raise ActionRuleError("action_string_type_or_length")
     if action["kind"] == "report":
         refs = action["refs"]
-        if (action["verdict"] not in brief()["report_fields"]["verdict"] or
-                action["next_step"] not in brief()["report_fields"]["next_step"] or
-                type(refs) is not list or len(refs) > 4 or
-                any(type(ref) is not str or not 0 < len(ref) <= 96 for ref in refs) or
-                len(refs) != len(set(refs))):
-            raise ValueError("malformed report")
+        if action["verdict"] not in brief()["report_fields"]["verdict"]:
+            raise ActionRuleError("report_verdict")
+        if action["next_step"] not in brief()["report_fields"]["next_step"]:
+            raise ActionRuleError("report_next_step")
+        if (type(refs) is not list or len(refs) > 4 or
+                any(type(ref) is not str or not 0 < len(ref) <= 96 for ref in refs)):
+            raise ActionRuleError("report_refs_type_or_length")
+        if len(refs) != len(set(refs)):
+            raise ActionRuleError("duplicate_report_refs")
 
 
 def replay(actions):

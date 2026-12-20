@@ -40,17 +40,25 @@ class Stop(Exception):
     """Stable terminal failure; never echo launcher stderr or raw model strings."""
 
 
+class DuplicateJsonKey(ValueError):
+    pass
+
+
+class NonFiniteJsonConstant(ValueError):
+    pass
+
+
 def _unique(pairs):
     row = {}
     for key, value in pairs:
         if key in row:
-            raise ValueError("duplicate key")
+            raise DuplicateJsonKey("duplicate key")
         row[key] = value
     return row
 
 
 def _invalid_constant(_value):
-    raise ValueError("non-JSON constant")
+    raise NonFiniteJsonConstant("non-JSON constant")
 
 
 def _decode(raw):
@@ -222,14 +230,36 @@ async def drive(transport, run_id, result, *, case="closeout"):
         result["evidence"].append(evidence)
         msg = reply.get("message")
         raw = msg.get("content") if type(msg) is dict and set(msg) == {"role", "content"} and msg.get("role") == "assistant" else None
-        if type(raw) is not str or not 1 <= len(raw) <= 600:
-            raise Stop("invalid_candidate_action")
+        def reject(rule):
+            if case == "release":
+                result["action_rejection"] = {"rule": rule, "step": step}
+            raise Stop("invalid_candidate_action") from None
+
+        if type(raw) is not str:
+            reject("response_message_shape")
+        if not 1 <= len(raw) <= 600:
+            reject("response_content_length")
         try:
             action = _decode(raw)
+        except DuplicateJsonKey:
+            reject("duplicate_json_key")
+        except NonFiniteJsonConstant:
+            reject("non_finite_json_constant")
+        except json.JSONDecodeError:
+            reject("invalid_json_syntax")
+        except RecursionError:
+            reject("json_nesting_limit")
+        except ValueError:
+            reject("json_value_invalid")
+        try:
             # Only the owning simulator interprets a candidate action. No command/filesystem adapter exists.
             receipt, terminal = perform([*actions, action])
+        except release_decision.ActionRuleError as exc:
+            # These exceptions contain only static rule literals from the release validator.
+            reject(exc.args[0])
         except (TypeError, ValueError, RecursionError):
-            raise Stop("invalid_candidate_action") from None
+            # Unexpected validator errors are not exposed as response-derived diagnostics.
+            reject("action_rejected")
         actions.append(action)
         result["receipt"] = receipt
         observation = receipt["journal"][-1]["response"]

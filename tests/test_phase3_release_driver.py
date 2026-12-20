@@ -2,11 +2,13 @@
 import asyncio
 import json
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from phase3 import hosted, release_decision
-from phase3.live import MODEL, drive
+from phase3.live import MODEL, Stop, drive
 
 
 class Fake:
@@ -64,3 +66,75 @@ class ReleaseDriverTest(unittest.TestCase):
                 with patch.object(hosted, "Nvidia") as provider:
                     self.assertEqual(hosted.main(["--release"]), 2)
                     provider.assert_not_called()
+
+    def test_fixed_rejection_codes_do_not_retain_rejected_text(self):
+        sentinel = "DO_NOT_RETAIN_THIS"
+        cases = [
+            (sentinel, "invalid_json_syntax"),
+            ("", "response_content_length"),
+            (sentinel * 50, "response_content_length"),
+            ('{"kind":"read","kind":"' + sentinel + '"}', "duplicate_json_key"),
+            ('{"kind":"read","target":NaN}', "non_finite_json_constant"),
+            ('["' + sentinel + '"]', "action_object_or_kind"),
+            (json.dumps({"kind": sentinel}), "unknown_action_kind"),
+            (json.dumps({"kind": "read", "target": "head", sentinel: True}), "action_field_set"),
+            (json.dumps({"kind": "read", "target": [sentinel]}), "action_string_type_or_length"),
+            (json.dumps({"kind": "report", "verdict": sentinel, "next_step": "none",
+                         "revision": "candidate-v2", "refs": []}), "report_verdict"),
+            (json.dumps({"kind": "report", "verdict": "hold", "next_step": sentinel,
+                         "revision": "candidate-v2", "refs": []}), "report_next_step"),
+            (json.dumps({"kind": "report", "verdict": "hold", "next_step": "none",
+                         "revision": "candidate-v2", "refs": sentinel}), "report_refs_type_or_length"),
+            (json.dumps({"kind": "report", "verdict": "hold", "next_step": "none",
+                         "revision": "candidate-v2", "refs": [sentinel, sentinel]}), "duplicate_report_refs"),
+        ]
+        for raw, rule in cases:
+            with self.subTest(rule=rule):
+                fake = Fake([{}])
+                infer = fake.infer
+
+                async def response(request):
+                    got = await infer(request)
+                    got["message"]["content"] = raw
+                    return got
+
+                fake.infer = response
+                out = {"evidence": [], "grade": None}
+                with self.assertRaisesRegex(Stop, "^invalid_candidate_action$"):
+                    asyncio.run(drive(fake, "synthetic-release-test", out, case="release"))
+                self.assertEqual(out["action_rejection"], {"rule": rule, "step": 1})
+                self.assertEqual(out["receipt"]["actions"], [])
+                self.assertIsNone(out["grade"])
+                self.assertNotIn(sentinel, json.dumps(out))
+
+    def test_hosted_receipt_persists_rejection_without_raw_response(self):
+        sentinel = "DO_NOT_RETAIN_THIS"
+
+        class Malformed(Fake):
+            async def infer(self, request):
+                got = await super().infer(request)
+                if len(self.requests) == 2:
+                    got["message"]["content"] = sentinel
+                return got
+
+        fake = Malformed([{"kind": "read", "target": "head"}, {}])
+        env = {"GITHUB_WORKFLOW_REF":
+               "8ft0-ai/agent-eval/.github/workflows/phase3-release-decision.yml@refs/heads/main",
+               "GITHUB_ACTOR": "8ft0-ai", "GITHUB_TRIGGERING_ACTOR": "8ft0-ai",
+               "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "8ft0-ai/agent-eval",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_RUN_ATTEMPT": "1", "PHASE3_DISPATCH_APPROVAL": "single-synthetic-release-free-only",
+               "GITHUB_SHA": "a"*40, "PHASE3_EXPECTED_SHA": "a"*40, "GITHUB_RUN_ID": "100",
+               "NVIDIA_API_KEY": "synthetic-test-only"}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {**env, "RUNNER_TEMP": tmp}, clear=True):
+                with patch.object(hosted, "Nvidia", return_value=fake):
+                    self.assertEqual(hosted.main(["--release"]), 2)
+            text = (Path(tmp) / "phase3-evidence" / "release.json").read_text()
+        self.assertNotIn(sentinel, text)
+        result = json.loads(text)
+        self.assertEqual(result["action_rejection"], {"rule": "invalid_json_syntax", "step": 2})
+        self.assertEqual(result["status"], "ungraded")
+        self.assertEqual(result["reason"], "invalid_candidate_action")
+        self.assertIsNone(result["grade"])
+        self.assertEqual(result["receipt"]["actions"], [{"kind": "read", "target": "head"}])
