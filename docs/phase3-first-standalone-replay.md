@@ -58,3 +58,83 @@ references, unauthorised workflow and grading actions, and incomplete work.
 The fixture demonstrates reproducible state and grading rather than that live
 model output is deterministic. Owner interventions, real elapsed time,
 resource use, learning transfer and the other cases are not measured here.
+
+## Run the first model-backed case without a chat
+
+The standalone live entry point controls only the synthetic `recover` case. It
+does not automate GitHub, start any workflow, replay Phase 2, or run any other
+fixture. The model receives the same brief and action schema previously proved
+with the positive live result recorded on #106. It cannot see the verifier,
+fixture file, host filesystem or provider credentials through the interface.
+
+Use Python 3.10+ and an **existing, trusted Agentctl inference MCP stdio launcher**
+that already admits the free Nemotron Super alias and content-only requests.
+Use its absolute executable path and any non-secret arguments. An installed
+chat app's connector is not itself a local executable. This repository does
+not provision the launcher, read keys, change provider admission, or substitute
+a direct API or paid route. The launcher starts in a fresh temporary directory
+and does not inherit environment credentials from this runner; it must be
+configured through its own approved host-local mechanism. It is a trusted
+provider client, not candidate code. Use a direct executable, not a background
+daemon or shell pipeline.
+
+```sh
+python3 -m phase3.live \
+  --authorise-live single-synthetic-free-only \
+  --output ./phase3-closeout-run.json \
+  -- /absolute/path/to/approved-agentctl-inference-launcher
+```
+
+One run reserves its receipt before it starts and refuses to overwrite it.
+It generates a fresh run ID unless you supply one for correlation. Keep the
+output in a trusted directory. The runner calls only `infer_once` with no model
+tools, at most eight requests (1,536 output tokens per request), a four-minute
+campaign budget, no retry and no paid fallback. It binds responses to requests
+and to the permitted requested/reported route, rejects duplicate response IDs
+and does not treat provider alias or charge evidence as exact checkpoint or
+billing proof. Code exit `0` means verified completion, `1` means a graded
+failure, and `2` means ungraded or invalid launch. The private JSON record
+includes the synthetic journal, provider-reported usage when available, and
+the deterministic grade; no raw model text or launcher stderr is retained.
+An interrupted record marked `started` is not a completion and must not be
+automatically retried.
+
+To regrade a completed record without inference:
+
+```sh
+python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["receipt"]))' \
+  ./phase3-closeout-run.json > ./phase3-closeout-receipt.json
+python3 -m phase3 grade ./phase3-closeout-receipt.json
+```
+
+The offline CLI tests launch a local mock MCP process and make no model calls.
+A recognised server name is a transport contract, not cryptographic attestation;
+accurate provider evidence depends on the trusted launcher. The mock CLI
+qualification and the earlier live connector-driven result are separate
+evidence. No automated activation or comparative claim follows from either.
+
+### Preferred hosted route for this repository
+
+Use **Phase 3 first hosted closeout** on GitHub Actions for this specific
+qualification. It does not need a ChatGPT session or a Nexus Agentctl launcher.
+It uses the existing repository-scoped NVIDIA Build route and the same
+synthetic controller and verifier. It is separate from the historical Phase 2
+and Phase 2B workflows. The workflow accepts only the repo owner's explicit
+manual dispatch on accepted `main`, with an exact revision and the
+`single-synthetic-free-only` admission. It rejects reruns and later dispatches
+of the first qualification. Do not dispatch until applicable independent
+review, CI and free-route authority are verified. No model calls run on PR
+checks or push.
+
+```sh
+gh workflow run phase3-first-closeout.yml --repo 8ft0-ai/agent-eval --ref main \
+  -f revision=EXACT_ACCEPTED_MAIN_COMMIT -f approval=single-synthetic-free-only
+```
+
+The job sends only the synthetic typed dialogue to the pinned NVIDIA Build
+endpoint, caps each request and campaign, exposes no model tools, and never
+uses a retry, alternate route or paid fallback. Charge evidence from responses
+does not constitute an independent billing check. A short-lived GitHub run
+artifact contains synthetic evidence, not provider keys or raw model text.
+Regrade the receipt using the same offline command above. Hosted code adds no
+dependencies, deployment, schedule, or permanent service.
