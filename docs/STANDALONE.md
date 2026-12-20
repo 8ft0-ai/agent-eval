@@ -68,3 +68,19 @@ container; candidate code never executes in the host grader process.
 private tests (/90). Scores are not pooled across the two protocols. The
 published visible tests can be overfitted, so use this as a reproducible
 regression benchmark, not a blind leaderboard.
+
+### Recovery handover check (offline, before closing)
+
+For a trusted synthetic Phase 3 interrupted-work receipt, run
+`python3 -m phase3.recovery_handover <receipt.json>`. Use the receipt object,
+not the enclosing hosted run record. Only `verified` exits zero.
+`handover_revision_needed` names observed proof links missing from the report
+when those links are the only defect. Return the handover for correction
+without repeating the work. `not_verified` means a handover-only repair was
+not proven. An invalid or tampered receipt is rejected.
+
+The check is a post-run, read-only operational aid, not a scored-agent tool.
+Do not pass its diagnosis into a frozen attempt, overwrite a receipt or score,
+or rerun a baseline to improve its result. For ordinary engineering recovery,
+apply the same closeout rule against the owning issue and its authoritative
+artefacts: link the new result and the accepted work that was preserved.
