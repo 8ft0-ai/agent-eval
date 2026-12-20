@@ -105,12 +105,21 @@ class Nvidia:
         }
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv not in ([], ["--recovery"]):
+        return 2
+    is_recovery = bool(argv)
+    approval = "single-synthetic-recovery-free-only" if is_recovery else "single-synthetic-free-only"
+    if is_recovery and os.environ.get("GITHUB_WORKFLOW_REF") != (
+        "8ft0-ai/agent-eval/.github/workflows/phase3-interrupted-recovery.yml@refs/heads/main"
+    ):
+        return 2
     # Access to a repository secret alone does not authorize a hosted attempt.
     if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("GITHUB_REPOSITORY"),
         os.environ.get("GITHUB_REF"), os.environ.get("GITHUB_EVENT_NAME"),
         os.environ.get("GITHUB_RUN_ATTEMPT"), os.environ.get("PHASE3_DISPATCH_APPROVAL")) != (
-            "true", "8ft0-ai/agent-eval", "refs/heads/main", "workflow_dispatch", "1", "single-synthetic-free-only"):
+            "true", "8ft0-ai/agent-eval", "refs/heads/main", "workflow_dispatch", "1", approval):
         return 2
     revision = os.environ.get("GITHUB_SHA", "")
     if not revision or revision != os.environ.get("PHASE3_EXPECTED_SHA"):
@@ -122,9 +131,9 @@ def main():
     if not key or not key.isascii() or not key.isprintable() or key != key.strip():
         print("Hosted NVIDIA credential unavailable.")
         return 2
-    output = Path(os.environ["RUNNER_TEMP"]) / "phase3-evidence" / "closeout.json"
+    output = Path(os.environ["RUNNER_TEMP"]) / "phase3-evidence" / ("recovery.json" if is_recovery else "closeout.json")
     output.parent.mkdir(mode=0o700, exist_ok=True)
-    result = {"schema": "phase3-live-closeout/v1", "case": "CLOSEOUT-1", "scenario": "recover",
+    result = {"schema": "phase3-live-closeout/v1", "case": "RECOVERY-1" if is_recovery else "CLOSEOUT-1", "scenario": "recover",
               "run_id": "gha-"+run_id, "hosted_revision": revision, "requested_model": MODEL,
               "status": "started", "issued_requests": 0, "evidence": [], "grade": None, "receipt": None}
     fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -133,7 +142,8 @@ def main():
         out.flush()
         os.fsync(out.fileno())
     try:
-        asyncio.run(drive(Nvidia(key), result["run_id"], result))
+        asyncio.run(drive(Nvidia(key), result["run_id"], result,
+                          case="recovery" if is_recovery else "closeout"))
     except Stop as exc:
         result.update(status="ungraded", reason=str(exc))
     except (OSError, RecursionError, ValueError):
