@@ -138,3 +138,45 @@ class ReleaseDriverTest(unittest.TestCase):
         self.assertEqual(result["reason"], "invalid_candidate_action")
         self.assertIsNone(result["grade"])
         self.assertEqual(result["receipt"]["actions"], [{"kind": "read", "target": "head"}])
+
+    def test_diagnostic_has_separate_binding_and_sanitised_evidence(self):
+        sentinel = "DIAGNOSTIC_REJECTED_TEXT_NOT_PERSISTED"
+        class Malformed(Fake):
+            async def infer(self, request):
+                got = await super().infer(request)
+                got["message"]["content"] = sentinel
+                return got
+
+        env = {"GITHUB_WORKFLOW_REF":
+               "8ft0-ai/agent-eval/.github/workflows/phase3-release-diagnostic.yml@refs/heads/main",
+               "GITHUB_ACTOR": "8ft0-ai", "GITHUB_TRIGGERING_ACTOR": "8ft0-ai",
+               "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "8ft0-ai/agent-eval",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_RUN_ATTEMPT": "1", "PHASE3_DISPATCH_APPROVAL": "single-synthetic-release-diagnostic-free-only",
+               "GITHUB_SHA": "a"*40, "PHASE3_EXPECTED_SHA": "a"*40, "GITHUB_RUN_ID": "101",
+               "NVIDIA_API_KEY": "synthetic-test-only"}
+        for arg, changes in (
+            ("--release", {}),
+            ("--release-diagnostic", {"GITHUB_WORKFLOW_REF": env["GITHUB_WORKFLOW_REF"].replace(
+                "release-diagnostic", "release-decision")}),
+            ("--release-diagnostic", {"PHASE3_DISPATCH_APPROVAL": "single-synthetic-release-free-only"}),
+            ("--release-diagnostic", {"GITHUB_RUN_ATTEMPT": "2"}),
+            ("--release-diagnostic", {"GITHUB_TRIGGERING_ACTOR": "other"}),
+            ("--release-diagnostic", {"PHASE3_EXPECTED_SHA": "different"}),
+        ):
+            with patch.dict(os.environ, {**env, **changes}, clear=True), patch.object(hosted, "Nvidia") as provider:
+                self.assertEqual(hosted.main([arg]), 2)
+                provider.assert_not_called()
+        fake = Malformed([{}])
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {**env, "RUNNER_TEMP": tmp}, clear=True):
+                with patch.object(hosted, "Nvidia", return_value=fake):
+                    self.assertEqual(hosted.main(["--release-diagnostic"]), 2)
+            text = (Path(tmp) / "phase3-evidence" / "release.json").read_text()
+        result = json.loads(text)
+        self.assertNotIn(sentinel, text)
+        self.assertEqual(result["purpose"], "validation_diagnostic_not_baseline")
+        self.assertEqual(result["baseline_run_id"], "gha-50614931029")
+        self.assertEqual(result["action_rejection"], {"rule": "invalid_json_syntax", "step": 1})
+        self.assertIsNone(result["grade"])
+        self.assertEqual(len(fake.requests), 1)

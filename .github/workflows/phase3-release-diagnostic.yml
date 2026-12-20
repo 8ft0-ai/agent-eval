@@ -1,0 +1,71 @@
+name: Phase 3 release rejection diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact independently accepted main revision
+        required: true
+        type: string
+      approval:
+        description: Authorise one separate RELEASE-1 diagnostic on the approved free route
+        required: true
+        type: choice
+        options:
+          - disabled
+          - single-synthetic-release-diagnostic-free-only
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: phase3-release-decision-live-qualification
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.repository == '8ft0-ai/agent-eval' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      inputs.revision == github.sha && inputs.approval == 'single-synthetic-release-diagnostic-free-only'
+    timeout-minutes: 7
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify baseline provenance and one-shot diagnostic admission without inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # The original single-attempt workflow is unchanged and remains consumed.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50614931029" |
+          jq -e '
+            .id == 50614931029 and .workflow_id == 461239856 and .run_attempt == 1 and
+            .head_sha == "4219abdf65670639986089582fe894690d6c328d" and
+            .head_branch == "main" and .event == "workflow_dispatch" and
+            .actor.login == "8ft0-ai" and .triggering_actor.login == "8ft0-ai" and
+            .status == "completed" and .conclusion == "failure"
+          ' >/dev/null
+          # Every earlier diagnostic dispatch consumes admission, even if skipped.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/phase3-release-diagnostic.yml/runs?event=workflow_dispatch&per_page=100" --paginate --slurp |
+          jq -e --argjson run "$GITHUB_RUN_ID" '
+            ([.[].workflow_runs[] | select(.id == $run)] | length == 1) and
+            ([.[].workflow_runs[] | select(.id < $run)] | length == 0)
+          ' >/dev/null
+          python3 -m phase3.release_decision qualify >/dev/null
+          python3 -m unittest discover -s tests -p 'test_phase3*.py'
+      - name: Execute one isolated synthetic release decision
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          PHASE3_EXPECTED_SHA: ${{ inputs.revision }}
+          PHASE3_DISPATCH_APPROVAL: ${{ inputs.approval }}
+        run: python3 -m phase3.hosted --release-diagnostic
+      - name: Retain synthetic receipts and deterministic grade
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase3-release-diagnostic-${{ github.run_id }}
+          path: ${{ runner.temp }}/phase3-evidence/release.json
+          retention-days: 7
+          if-no-files-found: ignore
