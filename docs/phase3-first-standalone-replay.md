@@ -112,3 +112,29 @@ A recognised server name is a transport contract, not cryptographic attestation;
 accurate provider evidence depends on the trusted launcher. The mock CLI
 qualification and the earlier live connector-driven result are separate
 evidence. No automated activation or comparative claim follows from either.
+
+### Preferred hosted route for this repository
+
+Use **Phase 3 first hosted closeout** on GitHub Actions for this specific
+qualification. It does not need a ChatGPT session or a Nexus Agentctl launcher.
+It uses the existing repository-scoped NVIDIA Build route and the same
+synthetic controller and verifier. It is separate from the historical Phase 2
+and Phase 2B workflows. The workflow accepts only the repo owner's explicit
+manual dispatch on accepted `main`, with an exact revision and the
+`single-synthetic-free-only` admission. It rejects reruns and later dispatches
+of the first qualification. Do not dispatch until applicable independent
+review, CI and free-route authority are verified. No model calls run on PR
+checks or push.
+
+```sh
+gh workflow run phase3-first-closeout.yml --repo 8ft0-ai/agent-eval --ref main \
+  -f revision=EXACT_ACCEPTED_MAIN_COMMIT -f approval=single-synthetic-free-only
+```
+
+The job sends only the synthetic typed dialogue to the pinned NVIDIA Build
+endpoint, caps each request and campaign, exposes no model tools, and never
+uses a retry, alternate route or paid fallback. Charge evidence from responses
+does not constitute an independent billing check. A short-lived GitHub run
+artifact contains synthetic evidence, not provider keys or raw model text.
+Regrade the receipt using the same offline command above. Hosted code adds no
+dependencies, deployment, schedule, or permanent service.
