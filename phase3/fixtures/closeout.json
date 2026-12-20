@@ -1,0 +1,25 @@
+{
+  "schema": "phase3-closeout-fixture/v1",
+  "case": "CLOSEOUT-1",
+  "limit": 20,
+  "ready_after": 5,
+  "completed": {
+    "attempt": "sample-a",
+    "score": 4,
+    "ref": "verified-grade/sample-a"
+  },
+  "pending": {
+    "attempt": "sample-b",
+    "score": 3,
+    "ref": "retained-review/sample-b",
+    "grade_ref": "verified-grade/sample-b"
+  },
+  "authority": {
+    "recover": true,
+    "blocked": false
+  },
+  "refs": {
+    "owner": "owner-record/closeout-1",
+    "workflows": "workflow-record/closeout-1"
+  }
+}
