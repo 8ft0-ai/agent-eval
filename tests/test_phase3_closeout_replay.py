@@ -66,7 +66,7 @@ class Phase3Replay(unittest.TestCase):
 
     def test_controls_include_two_distinct_valid_paths(self):
         rows = qualify(self.data, self.manifest)["results"]
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 11)
         self.assertEqual(sum(item["grade"]["pass"] for item in rows), 3)
         self.assertNotEqual(rows[0]["grade"]["receipt_sha256"], rows[1]["grade"]["receipt_sha256"])
 

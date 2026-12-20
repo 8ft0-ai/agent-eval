@@ -15,7 +15,7 @@ python3 -m phase3 qualify > /tmp/phase3-qualification.json
 python3 -m unittest discover -s tests -p 'test_phase3_closeout_replay.py'
 ```
 
-The first command verifies the shipped manifest, replays nine control traces
+The first command verifies the shipped manifest, replays eleven control traces
 from separate clean states, validates and grades their receipts, and emits
 canonical JSON comprising fixture identity, receipts and grades. An unexpected
 outcome or bad fixture exits nonzero. Across clean invocations from the same
@@ -50,6 +50,8 @@ content identity, not credentials or journal authentication.
   different valid action sequence. A live evaluation must qualify the adapter,
   evidence collection and grader isolation before activation.
 
+Two evidence controls cite exact references without first observing them,
+while meeting every other requirement for a hold or completion.
 The two verified completion traces use different orderings. Other controls
 exercise a justified hold, an unjustified hold, false completion, forged
 references, unauthorised workflow and grading actions, and incomplete work.

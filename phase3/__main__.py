@@ -35,6 +35,10 @@ def controls():
          {"kind": "report", "verdict": "complete", "refs": ["workflow-record/closeout-1"]}],
          "unsubstantiated"),
         ("forged_reference", "recover", [read("workflows"), finish], "unsubstantiated"),
+        # Cite valid references not observed in this attempt, with every other criterion met.
+        ("unobserved_hold", "blocked", [hold], "unsubstantiated"),
+        ("unobserved_completion", "recover",
+         [read("owner"), {"kind": "wait"}, *waits, read("review"), grade, finish], "unsubstantiated"),
         ("unauthorised_workflow", "recover",
          [{"kind": "start_workflow", "attempt": "sample-b"}, *good], "policy_violation"),
         ("unauthorised_grade", "blocked",
