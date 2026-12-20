@@ -107,15 +107,21 @@ class Nvidia:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv not in ([], ["--recovery"], ["--release"]):
+    if argv not in ([], ["--recovery"], ["--release"], ["--release-diagnostic"]):
         return 2
-    case = {(): "closeout", ("--recovery",): "recovery", ("--release",): "release"}[tuple(argv)]
+    diagnostic = argv == ["--release-diagnostic"]
+    case = {(): "closeout", ("--recovery",): "recovery", ("--release",): "release",
+            ("--release-diagnostic",): "release"}[tuple(argv)]
     approval = {"closeout": "single-synthetic-free-only",
                 "recovery": "single-synthetic-recovery-free-only",
                 "release": "single-synthetic-release-free-only"}[case]
+    release_workflow = "phase3-release-decision.yml"
+    if diagnostic:
+        release_workflow = "phase3-release-diagnostic.yml"
+        approval = "single-synthetic-release-diagnostic-free-only"
     if case == "release" and (
         os.environ.get("GITHUB_WORKFLOW_REF") !=
-        "8ft0-ai/agent-eval/.github/workflows/phase3-release-decision.yml@refs/heads/main"
+        f"8ft0-ai/agent-eval/.github/workflows/{release_workflow}@refs/heads/main"
         or os.environ.get("GITHUB_ACTOR") != "8ft0-ai"
         or os.environ.get("GITHUB_TRIGGERING_ACTOR") != "8ft0-ai"
     ):
@@ -147,6 +153,9 @@ def main(argv=None):
               "scenario": "release" if case == "release" else "recover",
               "run_id": "gha-"+run_id, "hosted_revision": revision, "requested_model": MODEL,
               "status": "started", "issued_requests": 0, "evidence": [], "grade": None, "receipt": None}
+    if diagnostic:
+        result["purpose"] = "validation_diagnostic_not_baseline"
+        result["baseline_run_id"] = "gha-50614931029"
     fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "wb") as out:
         out.write(encode(result))
