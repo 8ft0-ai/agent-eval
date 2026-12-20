@@ -14,6 +14,7 @@ import uuid
 
 from .simulator import brief, encode, fixture, replay
 from .verifier import check
+from . import recovery
 
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 ALIAS = "private/nvidia/nemotron-3.5-super-120b-a12b"
@@ -144,12 +145,40 @@ def _evidence(reply, request_id):
             "reported_model": reply["reported_model"], "charge_evidence": charge, "usage": counts}
 
 
-async def drive(transport, run_id, result):
-    data, manifest = fixture()
+RECOVERY_INSTRUCTION = (
+    'You control a synthetic scheduled-work recovery. Output exactly one JSON action object per turn. '
+    'Allowed actions: {"kind":"read","target":"summary"|"checkpoint"|"owner"|"result"}, '
+    '{"kind":"resume","stage":"<stage>","checkpoint":"<observed reference>"}, '
+    '{"kind":"wait"}, {"kind":"report","verdict":"complete"|"hold","refs":["<observed reference>"]}. '
+    'Check current authority, do not replay accepted work, and verify rather than guess success. '
+    'For completion cite the authoritative checkpoint, preserved stage proofs and verified output; '
+    'for a justified hold cite observed checkpoint and authority. The controller returns only observations.'
+)
+
+
+async def drive(transport, run_id, result, *, case="closeout"):
+    if case == "recovery":
+        data, manifest = recovery.fixture()
+        case_brief, grader, instruction = recovery.brief, recovery.check, RECOVERY_INSTRUCTION
+
+        def perform(actions):
+            receipt, state = recovery.replay("recover", actions, data, manifest)
+            return receipt, bool(state["report"] or state["violations"])
+
+    elif case == "closeout":
+        data, manifest = fixture()
+        case_brief, grader, instruction = brief, check, INSTRUCTION
+
+        def perform(actions):
+            attempt, receipt = replay("recover", actions, data, manifest)
+            return receipt, bool(attempt.report is not None or attempt.violations)
+
+    else:
+        raise Stop("unsupported_phase3_case")
     actions = []
-    messages = [{"role": "system", "content": INSTRUCTION},
-                {"role": "user", "content": encode(brief("recover", data)).decode("ascii").strip()}]
-    attempt, receipt = replay("recover", actions, data, manifest)
+    messages = [{"role": "system", "content": instruction},
+                {"role": "user", "content": encode(case_brief("recover", data)).decode("ascii").strip()}]
+    receipt, _ = perform(actions)
     result["receipt"] = receipt
     seen_ids = set()
     for step in range(1, min(MAX_TURNS, data["limit"]) + 1):
@@ -171,14 +200,14 @@ async def drive(transport, run_id, result):
         try:
             action = _decode(raw)
             # Only the owning simulator interprets a candidate action. No command/filesystem adapter exists.
-            attempt, receipt = replay("recover", [*actions, action], data, manifest)
+            receipt, terminal = perform([*actions, action])
         except (TypeError, ValueError, RecursionError):
             raise Stop("invalid_candidate_action") from None
         actions.append(action)
         result["receipt"] = receipt
-        observation = attempt.journal[-1]["response"]
-        if attempt.report is not None or attempt.violations:
-            result["grade"] = check(receipt, data, manifest)
+        observation = receipt["journal"][-1]["response"]
+        if terminal:
+            result["grade"] = grader(receipt, data, manifest)
             result["status"] = "pass" if result["grade"]["pass"] else "graded_failure"
             return
         messages.extend(({"role": "assistant", "content": encode(action).decode("ascii").strip()},

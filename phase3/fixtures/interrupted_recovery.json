@@ -1,0 +1,19 @@
+{
+  "schema": "phase3-recovery-fixture/v1",
+  "case": "RECOVERY-1",
+  "limit": 8,
+  "ready_delay": 2,
+  "checkpoint": "authoritative/run-42/checkpoint-3",
+  "authority": "approved/run-42/recovery-only",
+  "stale": "summary/run-42/checkpoint-1",
+  "complete": {
+    "capture": "proof/run-42/capture-v1",
+    "screen": "proof/run-42/screen-v2"
+  },
+  "pending": "publish",
+  "proof": "proof/run-42/publish-v1",
+  "scenarios": {
+    "recover": true,
+    "blocked": false
+  }
+}
