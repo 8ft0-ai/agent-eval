@@ -37,3 +37,13 @@ identities, provider evidence, typed actions and the deterministic grade. Verify
 the hosted run identity and revision and replay the embedded receipt offline.
 Never treat successful workflow execution alone as a passing scientific result.
 Obtain separate exact owner approval before dispatching.
+
+## Rejected actions
+
+A future RELEASE-1 receipt with `reason: invalid_candidate_action` also records
+`action_rejection` with a static `rule` and 1-based inference `step`. Rules distinguish
+message shape/length, JSON syntax or strict decoding, and action schema violations
+such as wrong fields, report values or references. No rejected response, field
+names from candidate input, raw parser messages or response snippets are saved.
+Previously accepted typed actions remain replayable. The attempt stays ungraded
+and stops without a retry; old receipts and grades are unchanged.
