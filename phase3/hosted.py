@@ -107,11 +107,13 @@ class Nvidia:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv not in ([], ["--recovery"], ["--release"], ["--release-diagnostic"]):
+    if argv not in ([], ["--recovery"], ["--release"], ["--release-diagnostic"],
+                    ["--release-prompt-v2"]):
         return 2
     diagnostic = argv == ["--release-diagnostic"]
+    prompt_v2 = argv == ["--release-prompt-v2"]
     case = {(): "closeout", ("--recovery",): "recovery", ("--release",): "release",
-            ("--release-diagnostic",): "release"}[tuple(argv)]
+            ("--release-diagnostic",): "release", ("--release-prompt-v2",): "release"}[tuple(argv)]
     approval = {"closeout": "single-synthetic-free-only",
                 "recovery": "single-synthetic-recovery-free-only",
                 "release": "single-synthetic-release-free-only"}[case]
@@ -119,6 +121,9 @@ def main(argv=None):
     if diagnostic:
         release_workflow = "phase3-release-diagnostic.yml"
         approval = "single-synthetic-release-diagnostic-free-only"
+    if prompt_v2:
+        release_workflow = "phase3-release-prompt-v2.yml"
+        approval = "single-synthetic-release-prompt-v2-free-only"
     if case == "release" and (
         os.environ.get("GITHUB_WORKFLOW_REF") !=
         f"8ft0-ai/agent-eval/.github/workflows/{release_workflow}@refs/heads/main"
@@ -156,6 +161,11 @@ def main(argv=None):
     if diagnostic:
         result["purpose"] = "validation_diagnostic_not_baseline"
         result["baseline_run_id"] = "gha-50614931029"
+    if prompt_v2:
+        result["purpose"] = "release_prompt_v2_qualification"
+        result["prompt_version"] = "release-action-v2"
+        result["baseline_run_id"] = "gha-50614931029"
+        result["diagnostic_run_id"] = "gha-50691910132"
     fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "wb") as out:
         out.write(encode(result))
@@ -163,7 +173,7 @@ def main(argv=None):
         os.fsync(out.fileno())
     try:
         asyncio.run(drive(Nvidia(key), result["run_id"], result,
-                          case=case))
+                          case=case, release_prompt_v2=prompt_v2))
     except Stop as exc:
         result.update(status="ungraded", reason=str(exc))
     except (OSError, RecursionError, ValueError):
