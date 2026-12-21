@@ -59,6 +59,8 @@ def _wire_case(case):
             if case == "hard_deadline":
                 # A child in its own process group announces readiness, then
                 # waits for bytes on the synthetic transport. Only that group is killed.
+                # settimeout() sets O_NONBLOCK on the inherited FD.
+                peer.setblocking(True)
                 worker = subprocess.Popen(
                     [sys.executable, "-I", "-c",
                      "import os,sys; fd=int(sys.argv[1]); os.write(fd,b'R'); os.read(fd,1)",
