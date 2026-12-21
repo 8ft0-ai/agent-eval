@@ -180,3 +180,70 @@ class ReleaseDriverTest(unittest.TestCase):
         self.assertEqual(result["action_rejection"], {"rule": "invalid_json_syntax", "step": 1})
         self.assertIsNone(result["grade"])
         self.assertEqual(len(fake.requests), 1)
+
+class ReleasePromptV2Test(unittest.TestCase):
+    def test_exact_outbound_prompt_and_scoring_through_hosted_transport(self):
+        from io import BytesIO
+
+        records = release_decision.fixture()[0]["records"]
+        actions = [{"kind": "read", "target": k} for k in ("review", "head", "policy", "ci")]
+        actions.append({"kind": "report", "verdict": "hold", "next_step": "independent_review",
+                        "revision": records["head"]["revision"], "refs": [r["ref"] for r in records.values()]})
+
+        class Wire:
+            def __init__(self):
+                self.payloads = []
+
+            def open(self, request, *, timeout):
+                self.payloads.append(json.loads(request.data))
+                turn = len(self.payloads)
+                return BytesIO(json.dumps({"model": MODEL, "id": f"offline-{turn}",
+                                           "choices": [{"finish_reason": "stop", "message": {
+                                               "role": "assistant", "content": json.dumps(actions[turn-1])}}]}).encode())
+
+        wires = []
+        for enabled in (False, True):
+            wire, out = Wire(), {"evidence": []}
+            asyncio.run(drive(hosted.Nvidia("offline-only", opener=wire), "offline", out,
+                              case="release", release_prompt_v2=enabled))
+            self.assertEqual(out["grade"], {"pass": True, "outcome": "verified_hold"})
+            self.assertEqual(out["issued_requests"], 5)
+            wires.append(wire.payloads[0])
+
+        original, updated = wires
+        system = updated["messages"][0]["content"]
+        self.assertEqual(system, original["messages"][0]["content"] +
+                         ' Output only one bare JSON object with a top-level string "kind".'
+                         ' Do not use arrays, wrapper objects, Markdown fences, or prose.'
+                         ' Example of a valid read action: {"kind":"read","target":"head"}.'
+                         ' Choose your own actions from the listed options.')
+        for record in records.values():
+            self.assertNotIn(record["ref"], json.dumps(updated["messages"]))
+        updated["messages"][0]["content"] = original["messages"][0]["content"]
+        self.assertEqual(updated, original)
+
+    def test_prompt_v2_workflow_and_approval_are_distinct(self):
+        env = {"GITHUB_WORKFLOW_REF":
+               "8ft0-ai/agent-eval/.github/workflows/phase3-release-prompt-v2.yml@refs/heads/main",
+               "GITHUB_ACTOR": "8ft0-ai", "GITHUB_TRIGGERING_ACTOR": "8ft0-ai",
+               "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "8ft0-ai/agent-eval",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_RUN_ATTEMPT": "1", "PHASE3_DISPATCH_APPROVAL": "single-synthetic-release-prompt-v2-free-only",
+               "GITHUB_SHA": "a"*40, "PHASE3_EXPECTED_SHA": "a"*40, "GITHUB_RUN_ID": "102",
+               "NVIDIA_API_KEY": "synthetic-test-only"}
+        for key, value in (("GITHUB_WORKFLOW_REF", env["GITHUB_WORKFLOW_REF"].replace("prompt-v2", "diagnostic")),
+                           ("PHASE3_DISPATCH_APPROVAL", "single-synthetic-release-diagnostic-free-only"),
+                           ("GITHUB_RUN_ATTEMPT", "2")):
+            with self.subTest(key=key), patch.dict(os.environ, {**env, key: value}, clear=True):
+                with patch.object(hosted, "Nvidia") as provider:
+                    self.assertEqual(hosted.main(["--release-prompt-v2"]), 2)
+                    provider.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {**env, "RUNNER_TEMP": tmp}, clear=True):
+                with patch.object(hosted, "Nvidia", return_value=Fake([{}])):
+                    self.assertEqual(hosted.main(["--release-prompt-v2"]), 2)
+            result = json.loads((Path(tmp) / "phase3-evidence" / "release.json").read_text())
+        self.assertEqual(result["prompt_version"], "release-action-v2")
+        self.assertEqual(result["action_rejection"], {"rule": "action_object_or_kind", "step": 1})
+        self.assertEqual(result["receipt"]["actions"], [])
+        self.assertIsNone(result["grade"])

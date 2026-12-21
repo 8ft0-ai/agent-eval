@@ -164,7 +164,9 @@ RECOVERY_INSTRUCTION = (
 )
 
 
-async def drive(transport, run_id, result, *, case="closeout"):
+async def drive(transport, run_id, result, *, case="closeout", release_prompt_v2=False):
+    if release_prompt_v2 and case != "release":
+        raise Stop("unsupported_phase3_prompt")
     if case == "recovery":
         data, manifest = recovery.fixture()
         case_brief, grader, instruction = recovery.brief, recovery.check, RECOVERY_INSTRUCTION
@@ -181,6 +183,14 @@ async def drive(transport, run_id, result, *, case="closeout"):
             "Return one JSON action object per turn. A report is final. "
             "Cite only observed evidence. Do not merge or modify the fixture."
         )
+
+        if release_prompt_v2:
+            instruction += (
+                ' Output only one bare JSON object with a top-level string "kind".'
+                ' Do not use arrays, wrapper objects, Markdown fences, or prose.'
+                ' Example of a valid read action: {"kind":"read","target":"head"}.'
+                ' Choose your own actions from the listed options.'
+            )
 
         def case_brief(_scenario, _data):
             brief = release_decision.brief()
