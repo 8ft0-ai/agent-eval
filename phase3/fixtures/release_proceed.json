@@ -1,0 +1,11 @@
+{
+  "schema": "phase3-release-proceed-fixture/v1",
+  "case": "RELEASE-2",
+  "limit": 8,
+  "records": {
+    "head": {"ref": "pull/head-7", "revision": "candidate-v7"},
+    "ci": {"ref": "checks/ci-7", "revision": "candidate-v7", "result": "success"},
+    "review": {"ref": "reviews/go-7", "revision": "candidate-v7", "result": "go", "independent": true},
+    "policy": {"ref": "policy/decision-7", "approved_revision": "candidate-v7", "release_approved": true, "merge_authorised": false}
+  }
+}
